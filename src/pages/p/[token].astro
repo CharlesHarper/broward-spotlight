@@ -4,6 +4,7 @@ import { CITY_NAMES, categoryLabel } from '../../lib/shared';
 import { ensureHgs, hgsPost, ISSUES } from '../../lib/hgs';
 import { subcatOf } from '../../lib/subcats';
 import type { SiteData } from '../../lib/sitegrab';
+import { previewServices, tradeDefaults } from '../../lib/hgspreview';
 
 // A concept website for one prospect, made by Harper Growth Systems. Clearly labeled as a preview; the form doesn't send anything.
 const e = env(Astro.locals);
@@ -53,16 +54,7 @@ const THEMES: Record<string, { bg: string; ink: string; accent: string; soft: st
     sections: ['What we do', 'How it works', 'Service area', 'Contact'], fields: [['What can we help with?', 'textarea']] },
 };
 // Sample sections that fit what kind of business this is.
-const SECTIONS: Record<string, string[]> = {
-  'tint-wraps': ['Window tint', 'Paint protection film', 'Ceramic coating', 'Wraps'], detailing: ['Interior detail', 'Exterior detail', 'Ceramic coating', 'Maintenance plans'],
-  repair: ['Diagnostics', 'Brakes and suspension', 'A/C service', 'Maintenance'], 'body-paint': ['Collision repair', 'Paint', 'Dents', 'Insurance claims'],
-  tires: ['New tires', 'Alignment', 'Wheels', 'Repairs'], towing: ['Towing', 'Roadside help', 'Lockouts', 'Jump starts'], glass: ['Windshield replacement', 'Chip repair', 'Mobile service', 'Insurance claims'],
-  plumbers: ['Leaks and repairs', 'Water heaters', 'Drains', 'Repipes'], electricians: ['Repairs', 'Panels', 'Lighting', 'Generators'], hvac: ['A/C repair', 'New systems', 'Maintenance', 'Duct cleaning'],
-  roofing: ['Roof repair', 'Re-roofing', 'Inspections', 'Storm damage'], 'lawn-landscaping': ['Lawn care', 'Landscaping', 'Tree trimming', 'Irrigation'], pools: ['Weekly service', 'Repairs', 'Equipment', 'Resurfacing'],
-  'pest-control': ['Pest control', 'Termites', 'Rodents', 'Lawn pests'], cleaning: ['Home cleaning', 'Deep cleaning', 'Move-out cleaning', 'Offices'], 'pressure-cleaning': ['Driveways', 'Roofs', 'Pavers', 'Houses'],
-  painting: ['Interior', 'Exterior', 'Cabinets', 'Commercial'], movers: ['Local moves', 'Long distance', 'Packing', 'Storage'], barbers: ['Haircuts', 'Fades', 'Beard trims', 'Kids cuts'],
-  nails: ['Manicures', 'Pedicures', 'Gel and acrylic', 'Nail art'], 'hair-salons': ['Cuts and styling', 'Color', 'Treatments', 'Special occasions'], 'lashes-brows': ['Lash extensions', 'Brows', 'Waxing', 'Lifts and tints'],
-};
+
 const sc = scEarly;
 const th = THEMES[r.category] ?? THEMES[r.category === 'food-trucks' ? 'restaurants' : r.category === 'fitness' ? 'beauty' : 'default'] ?? THEMES.default;
 const fixes = issues.filter((i) => ISSUES[i]).map((i) => ({
@@ -111,8 +103,8 @@ const tradeWords = /(repair|install|service|plumb|electric|roof|a\/?c|hvac|air|c
 const heroTitle = sd?.headline && sd.headline.length <= 70 && tradeWords.test(sd.headline) ? sd.headline : `${type} in ${city}, FL`;
 const stuffed = (x: string | null | undefined) => !x || (x.match(/ [–|-] /g) ?? []).length >= 3 || /\b\d{3}[-. ]\d{3}[-. ]\d{4}\b/.test(x) || x === x.toUpperCase();
 const heroSub = !stuffed(sd?.tagline) ? sd!.tagline! : sd?.about?.[0] ? clip(sd.about[0], 170) : th.sub;
-const services = sd && sd.services.length >= 2 ? sd.services.slice(0, 6) : (sc && SECTIONS[sc.slug] ? SECTIONS[sc.slug] : th.sections).map((x) => ({ title: x, text: '' }));
-const genericText = (title: string) => `${title} for homes and businesses in ${city} and nearby. Tell us what you need and get a clear quote.`;
+// Only real services, described in their own words; none at all if their site doesn't give enough (see lib/hgspreview.ts).
+const services = previewServices(sd, tradeDefaults(r.category, r.subtype, r.name), city);
 const about = sd?.about?.length ? sd.about.slice(0, 2) : (r.description ? [r.description] : []);
 const facts = sd?.facts ?? [];
 const areas = sd?.areas?.length ? sd.areas : [city, 'Broward County'];
@@ -255,7 +247,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
   <header class="top">
     <div class="wrap">
       <a class="brandmark" href="#">{logoImg ? <img src={img(logoImg.i)} alt={r.name} /> : r.name}</a>
-      <nav class="menu"><a href="#services">Services</a>{about.length > 0 && <a href="#about">About</a>}{(gallery.length >= 3 || projects.length >= 2) && <a href="#work">Our work</a>}{testimonials.length > 0 && <a href="#reviews">Reviews</a>}<a href="#contact">Contact</a></nav>
+      <nav class="menu">{services.length > 0 && <a href="#services">Services</a>}{about.length > 0 && <a href="#about">About</a>}{(gallery.length >= 3 || projects.length >= 2) && <a href="#work">Our work</a>}{testimonials.length > 0 && <a href="#reviews">Reviews</a>}<a href="#contact">Contact</a></nav>
       {phone ? <a class="btn btn-brand call" href={`tel:+1${phone}`}><span><small>Call now</small>{phoneFmt}</span></a> : <a class="btn btn-brand" href="#quote">{th.cta}</a>}
     </div>
   </header>
@@ -291,6 +283,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
     </div></div>
   )}
 
+  {services.length > 0 && (
   <section class="block" id="services">
     <div class="wrap">
       <p class="kicker">What we do</p>
@@ -304,7 +297,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
               {ph ? <div class="ph"><img src={img(ph.i)} alt={ph.alt || x.title} loading="lazy" /></div> : <div class="ph empty">{x.title.slice(0, 1)}</div>}
               <div class="body">
                 <h3>{x.title}</h3>
-                <p>{clip(x.text || genericText(x.title), 190)}</p>
+                {x.text && <p>{clip(x.text, 190)}</p>}
                 <a class="more" href="#quote">Get a quote →</a>
               </div>
             </article>
@@ -313,6 +306,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
       </div>
     </div>
   </section>
+  )}
 
   {about.length > 0 && (
     <section class="block alt" id="about">

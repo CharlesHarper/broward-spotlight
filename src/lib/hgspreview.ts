@@ -1,0 +1,175 @@
+/**
+ * Harper Growth Systems previews, start to finish: build a preview from the prospect's own website, check it's good enough
+ * to send without anyone looking at it, and send it through HighLevel. Used by the admin page and by the autopilot
+ * (importer, weekday mornings).
+ */
+import { CITY_NAMES, categoryLabel } from './shared';
+import { ensureHgs, hgsPost, hgsWebhook, topPitch, ISSUES, cleanEmail, BIG_NAMES } from './hgs';
+import { grabSite, type SiteData, type Service } from './sitegrab';
+import { subcatOf } from './subcats';
+
+// Typical services for each kind of business, used only when their site mentions them (or they have no site).
+export const SECTIONS: Record<string, string[]> = {
+  'tint-wraps': ['Window tint', 'Paint protection film', 'Ceramic coating', 'Wraps'], detailing: ['Interior detail', 'Exterior detail', 'Ceramic coating', 'Maintenance plans'],
+  repair: ['Diagnostics', 'Brakes and suspension', 'A/C service', 'Maintenance'], 'body-paint': ['Collision repair', 'Paint', 'Dents', 'Insurance claims'],
+  tires: ['New tires', 'Alignment', 'Wheels', 'Repairs'], towing: ['Towing', 'Roadside help', 'Lockouts', 'Jump starts'], glass: ['Windshield replacement', 'Chip repair', 'Mobile service', 'Insurance claims'],
+  plumbers: ['Leaks and repairs', 'Water heaters', 'Drains', 'Repipes'], electricians: ['Repairs', 'Panels', 'Lighting', 'Generators'], hvac: ['A/C repair', 'New systems', 'Maintenance', 'Duct cleaning'],
+  roofing: ['Roof repair', 'Re-roofing', 'Inspections', 'Storm damage'], 'lawn-landscaping': ['Lawn care', 'Landscaping', 'Tree trimming', 'Irrigation'], pools: ['Weekly service', 'Repairs', 'Equipment', 'Resurfacing'],
+  'pest-control': ['Pest control', 'Termites', 'Rodents', 'Lawn pests'], cleaning: ['Home cleaning', 'Deep cleaning', 'Move-out cleaning', 'Offices'], 'pressure-cleaning': ['Driveways', 'Roofs', 'Pavers', 'Houses'],
+  painting: ['Interior', 'Exterior', 'Cabinets', 'Commercial'], movers: ['Local moves', 'Long distance', 'Packing', 'Storage'], barbers: ['Haircuts', 'Fades', 'Beard trims', 'Kids cuts'],
+  nails: ['Manicures', 'Pedicures', 'Gel and acrylic', 'Nail art'], 'hair-salons': ['Cuts and styling', 'Color', 'Treatments', 'Special occasions'], 'lashes-brows': ['Lash extensions', 'Brows', 'Waxing', 'Lifts and tints'],
+};
+const BY_CATEGORY: Record<string, string[]> = {
+  auto: ['Services', 'Repairs', 'Maintenance', 'Detailing'], 'home-services': ['Repairs', 'Installations', 'Maintenance', 'Emergency calls'],
+  beauty: ['Cuts and styling', 'Color', 'Treatments', 'Special occasions'], restaurants: ['Menu', 'Catering', 'Private events', 'Takeout'],
+  health: ['New patients', 'Services', 'Insurance', 'Appointments'],
+};
+export function tradeDefaults(category: string, subtype: string | null, name: string) {
+  const sc = subcatOf(category, subtype, name);
+  return (sc && SECTIONS[sc.slug]) || BY_CATEGORY[category] || ['Consultations', 'Quotes', 'Service calls', 'Support'];
+}
+
+type Env = { DB: D1Database; PHOTOS?: R2Bucket; SITE_URL: string };
+const tok = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+const STOP = new Set(['service', 'services', 'and', 'the', 'for', 'our', 'with', 'your', 'from', 'more', 'other', 'general', 'new', 'all']);
+const stem = (w: string) => w.replace(/(ies)$/, 'y').replace(/(ing|es|s)$/, '');
+const keywords = (title: string) => title.toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').split(/[\s/]+/).filter((w) => w.length > 2 && !STOP.has(w)).map(stem).filter((w) => w.length > 2);
+
+/** A sentence from their own site that talks about this service, if there is one. */
+export function sentenceFor(sd: SiteData | null, title: string): string | null {
+  const ws = keywords(title);
+  if (!sd?.sentences?.length || !ws.length) return null;
+  const has = (s: string, w: string) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(s);
+  return sd.sentences.find((s) => ws.every((w) => has(s, w))) ?? (ws.length > 1 ? sd.sentences.find((s) => ws.filter((w) => has(s, w)).length >= Math.ceil(ws.length / 2)) ?? null : null);
+}
+
+/**
+ * The service cards for a preview. Only real services: the ones their site lists, plus typical ones for the trade that their
+ * site actually mentions, each described in their own words. Returns [] when there isn't enough to show (the section is hidden).
+ * Businesses with no website get the trade's typical services with plain descriptions.
+ */
+export function previewServices(sd: SiteData | null, defaults: string[], city: string): Service[] {
+  if (!sd) {
+    const lines = [(t: string) => `Fast, reliable ${t.toLowerCase()} in ${city} and nearby.`, (t: string) => `${t} done right the first time, with a clear quote up front.`,
+      (t: string) => `Tell us what you need and we'll schedule ${t.toLowerCase()} at a time that works for you.`, (t: string) => `Upfront pricing and friendly service for ${t.toLowerCase()}.`];
+    return defaults.map((t, i) => ({ title: t, text: lines[i % lines.length](t) }));
+  }
+  const own = sd.services.map((x) => ({ ...x, text: x.text || sentenceFor(sd, x.title) || '' }));
+  const seen = new Set(own.map((x) => x.title.toLowerCase()));
+  const mentioned = defaults.filter((t) => !seen.has(t.toLowerCase())).map((t) => ({ title: t, text: sentenceFor(sd, t) ?? '' })).filter((x) => x.text);
+  const out = [...own.filter((x) => x.text), ...mentioned, ...own.filter((x) => !x.text)].slice(0, 6);
+  return out.filter((x) => x.text).length >= 2 ? out : [];
+}
+
+/** Can this preview go out with no one looking at it? Returns the reasons it can't (empty means it's fine). */
+export function previewProblems(row: { site_status: string; website: string | null }, sd: SiteData | null, services: Service[]) {
+  const out: string[] = [];
+  const hasSite = row.website && row.site_status === 'weak';
+  if (hasSite) {
+    if (!sd) out.push('could not read their website');
+    else {
+      const photos = sd.images.filter((x) => x.i !== sd.logo);
+      if (!photos.length) out.push('no usable photos on their site');
+      if (services.length < 2 && (sd.projects?.length ?? 0) < 2) out.push('not enough real services or projects on their site');
+      if (!sd.about.length && !sd.tagline) out.push('no description of the business on their site');
+    }
+  }
+  return out;
+}
+
+/** Builds (or rebuilds) the preview for one prospect. Returns its token. */
+export async function buildPreview(env: Env, businessId: number, opts: { first?: string | null; refresh?: boolean } = {}) {
+  const db = env.DB;
+  await ensureHgs(db);
+  const r = await db.prepare(`SELECT h.*, b.website FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE h.business_id = ?`).bind(businessId).first<any>();
+  if (!r) return null;
+  const t = r.token ?? tok();
+  await db.prepare(`UPDATE hgs_prospects SET token = ?, first_name = COALESCE(?, first_name), picked_at = COALESCE(picked_at, datetime('now')) WHERE business_id = ?`).bind(t, opts.first || null, businessId).run();
+  const stale = r.site_data ? Date.parse(JSON.parse(r.site_data).fetched_at ?? 0) < Date.now() - 30 * 864e5 : true;
+  if (r.website && r.site_status !== 'dead' && r.site_status !== 'blocked' && (opts.refresh || stale)) {
+    try {
+      const data = await grabSite(r.final_url ?? r.website, t, env.PHOTOS);
+      if (data) await db.prepare(`UPDATE hgs_prospects SET site_data = ? WHERE business_id = ?`).bind(JSON.stringify(data), businessId).run();
+    } catch (err) { console.log('site read failed', businessId, String(err)); }
+  }
+  return t;
+}
+
+/** Sends a built preview through HighLevel. Never sends twice to the same inbox. */
+export async function sendPreview(env: Env, businessId: number): Promise<'sent' | 'no_email' | 'duplicate' | 'failed'> {
+  const db = env.DB;
+  const r = await db.prepare(`SELECT h.*, b.name, b.city_slug, b.category, b.phone, b.website, b.contact_email FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE h.business_id = ?`).bind(businessId).first<any>();
+  if (!r?.token) return 'failed';
+  const email = cleanEmail(r.email ?? r.contact_email);
+  if (!email) return 'no_email';
+  const already = await db.prepare(`SELECT 1 FROM hgs_prospects WHERE sent_at IS NOT NULL AND lower(email) = ? AND business_id != ? LIMIT 1`).bind(email, businessId).first();
+  if (already) return 'duplicate';
+  const issues: string[] = JSON.parse(r.issues ?? '[]');
+  const site = env.SITE_URL.replace(/\/$/, '');
+  const ok = await hgsPost(db, 'hgs_preview', {
+    email, first_name: r.first_name ?? '', business_name: r.name, city: r.city_slug ? CITY_NAMES[r.city_slug] : 'Broward', category: categoryLabel(r.category),
+    phone: r.phone ?? '', website: r.website ?? '', preview_url: `${site}/p/${r.token}`, problem: topPitch(issues),
+    problems: issues.map((i) => ISSUES[i]?.label ?? i).join(', '), has_website: r.site_status === 'none' ? 'no' : 'yes',
+    tags: ['hgs-preview', 'broward-prospect'],
+  });
+  if (!ok) return 'failed';
+  await db.prepare(`UPDATE hgs_prospects SET sent_at = datetime('now'), email = ? WHERE business_id = ?`).bind(email, businessId).run();
+  return 'sent';
+}
+
+// ---- Autopilot ----
+export interface AutoSettings { on: boolean; per_day: number }
+export async function autoSettings(db: D1Database): Promise<AutoSettings> {
+  const v = await db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_auto'`).first<{ value: string }>().catch(() => null);
+  try { return { on: false, per_day: 10, ...(v ? JSON.parse(v.value) : {}) }; } catch { return { on: false, per_day: 10 }; }
+}
+export async function saveAutoSettings(db: D1Database, s: AutoSettings) {
+  await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_auto', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(s)).run();
+}
+const SKIP_CATS = ['hotels', 'restaurants', 'food-trucks'];
+
+/**
+ * Weekday mornings (9 to noon Eastern), a few per run until the day's limit: pick the best prospects, build each preview,
+ * check it, and send the good ones. Ones that fail the check are set aside with the reason.
+ */
+export async function hgsAutopilot(env: Env, perRun = 4) {
+  const db = env.DB;
+  await ensureHgs(db);
+  const s = await autoSettings(db);
+  if (!s.on || !(await hgsWebhook(db))) return { read: 0, kept: 0, note: 'autopilot off' };
+  const now = new Date();
+  const et = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hour12: false }).formatToParts(now);
+  const hour = Number(et.find((p) => p.type === 'hour')?.value), day = et.find((p) => p.type === 'weekday')?.value ?? '';
+  if (['Sat', 'Sun'].includes(day) || hour < 9 || hour >= 12) return { read: 0, kept: 0, note: 'outside sending hours' };
+  const today = await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE sent_at >= datetime('now', '-14 hours')`).first<{ n: number }>();
+  let room = Math.min(perRun, Math.max(0, s.per_day - (today?.n ?? 0)));
+  if (!room) return { read: 0, kept: 0, note: 'daily limit reached' };
+  const { results } = await db.prepare(`SELECT h.business_id, h.email, h.site_status, b.name, b.category, b.subtype, b.website, b.contact_email, b.city_slug
+    FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
+    WHERE b.status = 'active' AND h.skip = 0 AND h.sent_at IS NULL AND h.site_status IN ('weak', 'dead', 'none') AND h.score >= 40
+      AND b.category NOT IN (${SKIP_CATS.map(() => '?').join(',')})
+    ORDER BY h.score DESC, b.claimed DESC, h.business_id LIMIT 40`).bind(...SKIP_CATS).all<any>();
+  let read = 0, sent = 0;
+  const notes: string[] = [];
+  for (const r of results) {
+    if (!room) break;
+    const email = cleanEmail(r.email ?? r.contact_email);
+    const setAside = async (why: string) => { await db.prepare(`UPDATE hgs_prospects SET skip = 2, outcome = ? WHERE business_id = ?`).bind(`auto: ${why}`, r.business_id).run(); notes.push(`${r.name}: ${why}`); };
+    if (!email) { await setAside('no usable email'); continue; }
+    if (BIG_NAMES.test(r.name)) { await setAside('big brand'); continue; }
+    read++;
+    await buildPreview(env, r.business_id);
+    const row = await db.prepare(`SELECT site_status, site_data FROM hgs_prospects WHERE business_id = ?`).bind(r.business_id).first<any>();
+    const sd: SiteData | null = row?.site_data ? JSON.parse(row.site_data) : null;
+    const city = r.city_slug && r.city_slug !== 'unincorporated-broward' ? CITY_NAMES[r.city_slug] : 'Broward County';
+    const problems = previewProblems({ site_status: row.site_status, website: r.website }, sd, previewServices(sd, tradeDefaults(r.category, r.subtype, r.name), city));
+    if (problems.length) { await setAside(problems.join('; ')); continue; }
+    const res = await sendPreview(env, r.business_id);
+    if (res === 'sent') { sent++; room--; }
+    else if (res === 'duplicate') await setAside('that inbox already got a preview');
+    else if (res === 'no_email') await setAside('no usable email');
+    else { notes.push(`${r.name}: HighLevel didn't accept it`); break; }
+  }
+  return { read, kept: sent, note: `autopilot sent ${sent}${notes.length ? `; ${notes.slice(0, 5).join(' | ')}` : ''}` };
+}

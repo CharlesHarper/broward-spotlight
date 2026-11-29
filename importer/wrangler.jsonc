@@ -8,6 +8,8 @@
   "observability": { "enabled": true },
   "limits": { "cpu_ms": 300000 },
   "triggers": { "crons": ["17 11 * * 2", "*/20 * * * *"] },
+  // Photos copied from prospects' websites for their Harper Growth Systems previews.
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "broward-spotlight-photos" }],
   "d1_databases": [
     {
       "binding": "DB",

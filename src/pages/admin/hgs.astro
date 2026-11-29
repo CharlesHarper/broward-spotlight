@@ -3,6 +3,7 @@ import Base from '../../layouts/Base.astro';
 import { env } from '../../lib/util';
 import { CATEGORIES, CITY_NAMES, categoryLabel } from '../../lib/shared';
 import { ensureHgs, hgsWebhook, ISSUES, cleanEmail, BIG_NAMES } from '../../lib/hgs';
+import { autoSettings } from '../../lib/hgspreview';
 
 // Harper Growth Systems prospects found from Broward Spotlight listings.
 const e = env(Astro.locals);
@@ -20,7 +21,7 @@ const binds: unknown[] = [];
 if (view === 'new') where.push(`h.skip = 0 AND h.sent_at IS NULL AND h.picked_at IS NULL AND h.site_status IN ('weak', 'dead', 'none') AND h.score >= 25`);
 if (view === 'ready') where.push(`h.picked_at IS NOT NULL AND h.sent_at IS NULL AND h.skip = 0`);
 if (view === 'sent') where.push(`h.sent_at IS NOT NULL`);
-if (view === 'skipped') where.push(`h.skip = 1`);
+if (view === 'skipped') where.push(`h.skip >= 1`);
 if (cat) { where.push(`b.category = ?`); binds.push(cat); }
 if (city) { where.push(`b.city_slug = ?`); binds.push(city); }
 if (kind) { where.push(`h.site_status = ?`); binds.push(kind); }
@@ -42,6 +43,8 @@ const rows = rawRows.filter((r) => {
 const stats = await db.prepare(`SELECT COUNT(*) AS checked, SUM(site_status = 'weak') AS weak, SUM(site_status = 'dead') AS dead, SUM(site_status = 'none') AS none,
   SUM(sent_at IS NOT NULL) AS sent, SUM(views > 0) AS viewed, SUM(email IS NOT NULL) AS emails FROM hgs_prospects`).first<any>();
 const hook = await hgsWebhook(db);
+const auto = await autoSettings(db);
+const sentToday = (await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE sent_at >= datetime('now', '-14 hours')`).first<{ n: number }>())?.n ?? 0;
 const site = e.SITE_URL.replace(/\/$/, '');
 const pickable = view === 'new' || view === 'ready';
 const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ view, category: cat, city, kind, ...p }).toString()}`;
@@ -59,6 +62,17 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
         <div class="stat"><b>{stats?.sent ?? 0}</b><span>Previews sent · {stats?.viewed ?? 0} opened</span></div>
       </div>
       {msg && <p class="notice notice-ok" role="status">{msg}</p>}
+      {hook && (
+        <form method="post" action="/api/admin/hgs" class="panel stack">
+          <input type="hidden" name="action" value="auto" />
+          <p><strong>Autopilot is {auto.on ? 'ON' : 'OFF'}.</strong> {auto.on ? `Sent today: ${sentToday} of ${auto.per_day}.` : 'Nothing is sent unless you send it.'}</p>
+          <p class="small muted">When on, every weekday between 9 and noon Eastern it takes the best prospects (score 40+, a real email, not a big brand or restaurant), builds each preview from their website, checks it has real services or projects, photos and a description, and sends the good ones through HighLevel. Ones that don't pass are set aside under "Skipped" with the reason. The same inbox never gets two.</p>
+          <div class="row-actions">
+            <label class="small">Per day <input name="per_day" type="number" min="1" max="40" value={auto.per_day} style="width:70px" /></label>
+            <button class="btn btn-sm" name="on" value={auto.on ? '0' : '1'}>{auto.on ? 'Turn autopilot off' : 'Turn autopilot on'}</button>
+          </div>
+        </form>
+      )}
       {!hook && (
         <form method="post" action="/api/admin/hgs" class="panel stack">
           <input type="hidden" name="action" value="hook" />
@@ -92,7 +106,7 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
               <tr>
                 <td>{pickable ? <input type="checkbox" name="id" value={r.business_id} aria-label={`Pick ${r.name}`} /> : r.sent_at?.slice(0, 10)}</td>
                 <td><a href={`/business/${r.slug}`} target="_blank">{r.name}</a><br /><small class="muted">{categoryLabel(r.category)} · {r.city_slug ? CITY_NAMES[r.city_slug] : ''}{r.website ? <> · <a href={r.final_url ?? r.website} target="_blank" rel="noopener noreferrer">site</a></> : ''}{r.builder ? ` · ${r.builder}` : ''}</small></td>
-                <td><small>{issues.map((i) => ISSUES[i]?.label ?? i).join(', ')}</small><br /><small class="muted">score {r.score}</small></td>
+                <td><small>{issues.map((i) => ISSUES[i]?.label ?? i).join(', ')}</small><br /><small class="muted">score {r.score}{r.outcome ? ` · ${r.outcome}` : ''}</small></td>
                 <td><small>{email ?? '—'}</small></td>
                 <td>{pickable ? <input name={`first_${r.business_id}`} maxlength="40" placeholder="optional" value={r.first_name ?? ''} style="width:110px" /> : (r.first_name ?? '')}</td>
                 {view !== 'new' && <td><small>{r.token ? <a href={`${site}/p/${r.token}?me=1`} target="_blank">open</a> : ''}{r.views ? ` · ${r.views} views` : ''}</small></td>}

@@ -18,11 +18,13 @@ interface Env {
   SITE_URL: string;
   GHL_WEBHOOK_URL?: string;
   INVITES_PER_DAY?: string;
+  PHOTOS?: R2Bucket;
 }
 
 import { refreshCityFeeds, refreshStationNews } from '../../src/lib/citynews';
 import { hgsCheckBatch } from '../../src/lib/hgs';
 import { queueSocial } from '../../src/lib/social';
+import { hgsAutopilot } from '../../src/lib/hgspreview';
 
 const BATCH = 80;
 const UA = 'BrowardSpotlightImporter/1.0 (+https://browardspotlight.com/how-it-works)';
@@ -266,6 +268,11 @@ async function routine(env: Env) {
     const b = await sendBadgeEmails(env, env.SITE_URL.replace(/\/$/, ''));
     if (b.kept) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('badge-emails', datetime('now'), datetime('now'), ?, ?, ?)`).bind(b.read, b.kept, b.note).run();
   } catch (e) { console.log('badge emails failed', String(e)); }
+  // Harper Growth Systems autopilot: weekday mornings, build and send a few previews (only when turned on in admin).
+  try {
+    const a = await hgsAutopilot(env, 4);
+    if (a.read) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('hgs-autopilot', datetime('now'), datetime('now'), ?, ?, ?)`).bind(a.read, a.kept, a.note.slice(0, 500)).run();
+  } catch (e) { console.log('hgs autopilot failed', String(e)); }
   // Facebook and Instagram: queue closures, reopenings, newly verified businesses and city news into the day's posting slots.
   try {
     const s = await queueSocial(env.DB, env.SITE_URL.replace(/\/$/, ''));

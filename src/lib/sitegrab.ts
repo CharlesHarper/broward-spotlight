@@ -13,7 +13,7 @@ export interface SiteData {
   images: { i: number; w: number; h: number; alt: string }[];
   colors: string[];             // brand colors, most used first
   headline: string | null; tagline: string | null;
-  services: Service[]; projects?: Service[]; about: string[]; testimonials: string[]; facts: string[]; areas: string[];
+  services: Service[]; projects?: Service[]; about: string[]; sentences?: string[]; testimonials: string[]; facts: string[]; areas: string[];
   email: string | null; hours: string | null;
   debug?: string[];
 }
@@ -202,6 +202,10 @@ export async function grabSite(website: string, token: string, bucket: R2Bucket 
   const about = [...new Set(aboutSrc.flatMap((p) => paragraphs(p.html)))].slice(0, 3);
   const testimonials = [...new Set(all.flatMap((p) => testimonialsOf(p.html)))].slice(0, 3);
   const bodyText = all.map((p) => text(contentOf(p.html))).join(' ');
+  // Their own sentences, used to describe services in their words.
+  const sentences = [...new Set(all.flatMap((p) => paragraphs(p.html).concat([...contentOf(p.html).matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)].map((m) => text(m[1]))))
+    .flatMap((t) => t.split(/(?<=[.!?])\s+(?=[A-Z])/)).map((t) => t.trim())
+    .filter((t) => t.length >= 40 && t.length <= 240 && /[a-z]/.test(t) && !/\d{3}[-. )]+\d{3}[-. ]\d{4}|@|copyright|©|cookie|click here/i.test(t) && (t.match(/ [–|-] /g) ?? []).length < 3))].slice(0, 300);
   const facts = [...new Set(FACTS.map(([re, f]) => { const m = bodyText.match(re); return m ? f(m) : null; }).filter((x): x is string => !!x))].slice(0, 5);
   const areas = CITIES.filter((c) => new RegExp(`\\b${c}\\b`, 'i').test(bodyText)).slice(0, 12);
   const email = (bodyText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] ?? null);
@@ -260,6 +264,6 @@ export async function grabSite(website: string, token: string, bucket: R2Bucket 
   return {
     v: 1, fetched_at: new Date().toISOString(), source: base, logo, images: ordered, colors,
     headline: h1 ?? firstHeading, tagline: tagline && tagline.length >= 30 ? tagline.slice(0, 300) : null,
-    services, projects, about, testimonials, facts, areas, email, hours: hoursM ? hoursM[1].slice(0, 200) : null, debug: debug.slice(0, 30),
+    services, projects, about, sentences, testimonials, facts, areas, email, hours: hoursM ? hoursM[1].slice(0, 200) : null, debug: debug.slice(0, 30),
   };
 }
