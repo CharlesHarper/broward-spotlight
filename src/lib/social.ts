@@ -9,8 +9,9 @@ import { CITY_NAMES, categoryLabel, plainDisposition, plainInspectionType } from
 import { cityPhotoUrl } from '../data/cities';
 import { inspectionWindow } from './digest';
 import { eventDay } from './citynews';
+import type { Card } from './card';
 
-export interface SocialPost { id: number; guid: string; kind: string; title: string; description: string; link: string; image: string | null; post_at: string; hidden: number; created_at: string }
+export interface SocialPost { id: number; guid: string; kind: string; title: string; description: string; link: string; image: string | null; post_at: string; hidden: number; created_at: string; card: string | null }
 
 export async function ensureSocial(db: D1Database) {
   await db.batch([
@@ -18,6 +19,8 @@ export async function ensureSocial(db: D1Database) {
       link TEXT NOT NULL, image TEXT, post_at TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))`),
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_social_post ON social_queue(hidden, post_at DESC)`),
   ]);
+  // Added later: what the post's picture says (JSON). Fails harmlessly once the column exists.
+  await db.prepare(`ALTER TABLE social_queue ADD COLUMN card TEXT`).run().catch(() => {});
 }
 
 /** Posting times each day, Eastern time (hours). */
@@ -59,7 +62,7 @@ const firstSentence = (s: string, max = 220) => {
   return out.length > max ? out.slice(0, max - 1).replace(/\s+\S*$/, '') + '…' : out;
 };
 
-interface Candidate { guid: string; kind: string; title: string; description: string; link: string; image: string | null }
+interface Candidate { guid: string; kind: string; title: string; description: string; link: string; image: string | null; card?: Card }
 
 /** Finds new things worth posting and gives each the next open time slot. Run by the importer every 20 minutes. */
 export async function queueSocial(db: D1Database, site: string) {
@@ -105,8 +108,10 @@ export async function queueSocial(db: D1Database, site: string) {
     if (!slot) return false;
     taken.add(slot);
     if (PER_DAY[c.kind]) perDay[dayKey(c.kind, slot)] = (perDay[dayKey(c.kind, slot)] ?? 0) + 1;
-    stmts.push(db.prepare(`INSERT INTO social_queue (guid, kind, title, description, link, image, post_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(guid) DO NOTHING`)
-      .bind(c.guid, c.kind, c.title.slice(0, 280), c.description.slice(0, 900), c.link, c.image, slot));
+    // With a card, the post's picture is drawn for it (1080×1350); otherwise the plain photo is used.
+    const image = c.card ? `${site}/social-card/${c.guid}.png` : c.image;
+    stmts.push(db.prepare(`INSERT INTO social_queue (guid, kind, title, description, link, image, post_at, card) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(guid) DO NOTHING`)
+      .bind(c.guid, c.kind, c.title.slice(0, 280), c.description.slice(0, 900), c.link, image, slot, c.card ? JSON.stringify(c.card) : null));
     return true;
   };
 
@@ -128,6 +133,8 @@ export async function queueSocial(db: D1Database, site: string) {
       const hp = Number(r.high_priority) || 0, total = Number(r.total_violations) || 0;
       const counts = total ? `The report lists ${total} violation${total === 1 ? '' : 's'}${hp ? `, ${hp} of them high priority (the kind the state says can directly lead to foodborne illness or injury)` : ''}.` : '';
       inspC.push({ guid, kind: 'closure', link, image,
+        card: { badge: 'ORDERED CLOSED', tone: 'alert', headline: r.name, sub: `${city} · State inspection, ${day}`, city: r.city_slug,
+          detail: `${total ? `${total} violation${total === 1 ? '' : 's'}${hp ? `, ${hp} high priority` : ''}. ` : ''}Closed until it fixes the problems and passes a follow-up visit.` },
         title: pick(guid, [
           `${city}: state inspectors ordered ${r.name} closed on ${day}.`,
           `Ordered closed: ${r.name} in ${city} (state inspection, ${day}).`,
@@ -140,6 +147,8 @@ export async function queueSocial(db: D1Database, site: string) {
       const recheck = plain.startsWith('Recheck');
       const hp = Number(r.high_priority) || 0;
       inspC.push({ guid, kind: 'case', link, image,
+        card: { badge: 'POSSIBLE STATE FINE', tone: 'warn', headline: r.name, sub: `${city} · State inspection, ${day}`, city: r.city_slug,
+          detail: `${recheck ? 'Violations still not fixed on a follow-up visit. ' : ''}The inspector recommended a formal state case. The business stays open.` },
         title: pick(guid, [
           `${city}: a state inspector recommended a formal case for ${r.name} on ${day}.`,
           `${r.name} in ${city} could face a state fine after its ${day} inspection.`,
@@ -148,6 +157,8 @@ export async function queueSocial(db: D1Database, site: string) {
     } else if (plain === 'Fixed and allowed to reopen') {
       const guid = `reopen-${r.id}`;
       inspC.push({ guid, kind: 'reopen', link, image,
+        card: { badge: 'BACK OPEN', tone: 'ok', headline: r.name, sub: `${city} · Passed its recheck, ${day}`, city: r.city_slug,
+          detail: 'State inspectors came back after an emergency closure and found the problems fixed.' },
         title: pick(guid, [
           `Back open: ${r.name} in ${city} passed its follow-up inspection on ${day}.`,
           `${r.name} in ${city} is cleared to reopen after a state recheck on ${day}.`,
@@ -170,6 +181,8 @@ export async function queueSocial(db: D1Database, site: string) {
     const kind = b.category && b.category !== 'other' ? categoryLabel(b.category).toLowerCase() : '';
     const a = /^[aeiou]/.test(kind) ? 'An' : 'A';
     return { guid, kind: 'claim', link: `${site}/business/${b.slug}`, image: abs(b.photo ? `/photo/${b.photo}.jpg` : cityPhotoUrl(b.city_slug)),
+      card: { badge: 'NEW ON SPOTLIGHT', tone: 'spot', headline: b.name, sub: kind ? `${city} · ${categoryLabel(b.category)}` : city, city: b.city_slug, photoKey: b.photo ?? undefined,
+        detail: b.description ? firstSentence(b.description, 200) : 'The owner verified this listing, so the details come straight from the business.' } as Card,
       title: pick(guid, [
         `Now verified on Broward Spotlight: ${b.name} in ${city}.`,
         kind ? `Welcome to Broward Spotlight, ${b.name}! ${a} ${kind} business in ${city}.` : `Welcome to Broward Spotlight, ${b.name} in ${city}!`,
@@ -194,6 +207,7 @@ export async function queueSocial(db: D1Database, site: string) {
     const guid = `news-${n.id}`;
     const headline = String(n.title).replace(/\s+/g, ' ').trim();
     newsC.push({ guid, kind: 'news', link: county ? `${site}/news` : `${site}/city/${n.city_slug}/news`, image: county ? `${site}/og.png` : abs(cityPhotoUrl(n.city_slug)),
+      card: { badge: station ? 'IN THE NEWS' : 'CITY NEWS', tone: 'brand', headline, sub: `${county ? 'Broward County' : city} · ${n.source ?? ''}`.replace(/ · $/, ''), city: county ? undefined : n.city_slug },
       title: station ? pick(guid, [`${city} in the news: ${headline}`, `${headline} (${city})`]) : pick(guid, [`From ${/^broward/i.test(n.source ?? '') ? 'Broward County' : `the ${n.source ?? city}`}: ${headline}`, `${city} update: ${headline}`]),
       description: station ? `Reported by ${n.source}. The story and more ${city} news:` : `${n.summary ? firstSentence(n.summary, 200) + ' ' : ''}More from ${city}:` });
     cityDone.add(n.city_slug);
@@ -208,6 +222,8 @@ export async function queueSocial(db: D1Database, site: string) {
   const w = await inspectionWindow(db, from, to);
   if (w.all.total >= 20) {
     weekly.push({ guid: `roundup-insp-${week}`, kind: 'weekly', link: `${site}/inspections`, image: `${site}/og.png`,
+      card: { badge: 'THIS WEEK', tone: 'spot', headline: 'Broward restaurant inspections', sub: `Last 7 days · ${w.all.total.toLocaleString()} visits`,
+        detail: `${w.all.ok.toLocaleString()} passed, ${w.all.warn.toLocaleString()} got warnings, ${w.all.alert.toLocaleString()} ordered closed. Look up any restaurant on browardspotlight.com.` },
       title: `Broward restaurant inspections, last 7 days: ${w.all.ok.toLocaleString()} passed, ${w.all.warn.toLocaleString()} got warnings, ${w.all.alert.toLocaleString()} ordered closed.`,
       description: `State inspectors visited ${w.all.total.toLocaleString()} Broward food businesses. Look up any restaurant's results, explained in plain words:` });
   }
@@ -223,6 +239,8 @@ export async function queueSocial(db: D1Database, site: string) {
     const top = uniq.slice(0, 3).map(([t, s]) => `${t} (${eventDay(s)})`);
     const more = uniq.length - 3;
     weekly.push({ guid: `week-events-${c.city_slug}-${week}`, kind: 'weekly', link: `${site}/city/${c.city_slug}/events`, image: abs(cityPhotoUrl(c.city_slug)),
+      card: { badge: 'THIS WEEK', tone: 'spot', headline: `What's on in ${city}`, sub: `${uniq.length} events on the city calendar`, city: c.city_slug,
+        detail: uniq.slice(0, 3).map(([t, s]) => `${t} (${eventDay(s).replace(/,.*$/, '')})`).join(' · ') },
       title: `This week in ${city}: ${top.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`, description: `Times and places for everything on the ${city} calendar:` });
   }
   // Only one weekly batch per week, even if the first one went out late in the week.

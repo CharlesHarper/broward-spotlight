@@ -9,6 +9,8 @@ interface Env {
   GOOGLE_MAPS_KEY?: string;
   /** Cloudflare R2 bucket for owner photos. Until it is bound, photos are kept in the database. */
   PHOTOS?: R2Bucket;
+  /** Static files in dist (fonts for post pictures). */
+  ASSETS: Fetcher;
   /** HighLevel payment links (public URLs). A plan's Buy button appears once its link is set. */
   GHL_LINK_FEATURED?: string;
   GHL_LINK_SPOTLIGHT?: string;
