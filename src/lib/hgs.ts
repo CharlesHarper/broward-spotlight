@@ -131,7 +131,7 @@ export async function hgsCheckBatch(db: D1Database, perRun = 10) {
   const { results } = await db.prepare(`SELECT b.id, b.website FROM businesses b LEFT JOIN hgs_prospects h ON h.business_id = b.id
     WHERE b.status = 'active' AND b.website IS NOT NULL AND TRIM(b.website) != '' AND b.category NOT IN ${SKIP_CATS}
       AND (h.business_id IS NULL OR (h.sent_at IS NULL AND h.checked_at < datetime('now', '-30 days')))
-      AND (SELECT COUNT(*) FROM businesses x WHERE x.website = b.website) < 3
+      AND b.website NOT IN (SELECT website FROM businesses WHERE website IS NOT NULL AND TRIM(website) != '' GROUP BY website HAVING COUNT(*) >= 3)
     ORDER BY h.business_id IS NOT NULL, b.claimed DESC, b.id LIMIT ?`).bind(perRun).all<{ id: number; website: string }>();
   const stmts: D1PreparedStatement[] = [];
   let weak = 0;
