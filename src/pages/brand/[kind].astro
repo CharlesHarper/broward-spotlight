@@ -1,0 +1,24 @@
+---
+// Plain brand images for social profiles (screenshotted at these exact sizes). Not linked from the site.
+const kind = Astro.params.kind;
+if (kind !== 'profile' && kind !== 'cover') return Astro.rewrite('/404');
+Astro.response.headers.set('X-Robots-Tag', 'noindex');
+const logo = `<svg viewBox="0 0 64 64" width="100%" height="100%" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#0F2A33"/><path d="M10 54 L40 15 L51 26 Z" fill="#FFC72C"/><circle cx="46" cy="20" r="8" fill="#FFC72C"/><circle cx="46" cy="20" r="3.2" fill="#0F2A33"/></svg>`;
+---
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8" /><meta name="robots" content="noindex" /><title>Broward Spotlight</title>
+<style>
+  html, body { margin: 0; background: #0F2A33; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .profile { width: 640px; height: 640px; display: grid; place-items: center; background: #0F2A33; }
+  .profile .mark { width: 420px; height: 420px; }
+  .cover { width: 1640px; height: 624px; display: flex; align-items: center; gap: 56px; padding: 0 120px; box-sizing: border-box; background: linear-gradient(120deg, #0F2A33 0%, #0D5563 100%); color: #fff; }
+  .cover .mark { width: 220px; height: 220px; flex: none; }
+  .cover h1 { font-size: 92px; margin: 0 0 12px; letter-spacing: -.02em; }
+  .cover h1 span { color: #FFC72C; }
+  .cover p { font-size: 38px; margin: 0; color: #E6EEEE; }
+</style></head>
+<body>
+  {kind === 'profile' ? <div class="profile"><div class="mark" set:html={logo} /></div> : (
+    <div class="cover"><div class="mark" set:html={logo} /><div><h1>Broward <span>Spotlight</span></h1><p>Local businesses, events, news and restaurant inspections across Broward County</p></div></div>
+  )}
+</body></html>
