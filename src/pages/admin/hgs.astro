@@ -3,7 +3,7 @@ import Base from '../../layouts/Base.astro';
 import { env } from '../../lib/util';
 import { CATEGORIES, CITY_NAMES, categoryLabel } from '../../lib/shared';
 import { ensureHgs, hgsWebhook, ISSUES, cleanEmail, BIG_NAMES } from '../../lib/hgs';
-import { autoSettings } from '../../lib/hgspreview';
+import { autoSettings, previewProblems, previewServices, tradeDefaults } from '../../lib/hgspreview';
 
 // Harper Growth Systems prospects found from Broward Spotlight listings.
 const e = env(Astro.locals);
@@ -109,7 +109,10 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
                 <td><small>{issues.map((i) => ISSUES[i]?.label ?? i).join(', ')}</small><br /><small class="muted">score {r.score}{r.outcome ? ` · ${r.outcome}` : ''}</small></td>
                 <td><small>{email ?? '—'}</small></td>
                 <td>{pickable ? <input name={`first_${r.business_id}`} maxlength="40" placeholder="optional" value={r.first_name ?? ''} style="width:110px" /> : (r.first_name ?? '')}</td>
-                {view !== 'new' && <td><small>{r.token ? <a href={`${site}/p/${r.token}?me=1`} target="_blank">open</a> : ''}{r.views ? ` · ${r.views} views` : ''}</small></td>}
+                {view !== 'new' && <td><small>{r.token ? <a href={`${site}/p/${r.token}?me=1`} target="_blank">open</a> : ''}{r.views ? ` · ${r.views} views` : ''}
+                  {view === 'ready' && (() => { const sd = r.site_data ? JSON.parse(r.site_data) : null; const city = r.city_slug && r.city_slug !== 'unincorporated-broward' ? CITY_NAMES[r.city_slug] : 'Broward County';
+                    const p = previewProblems({ site_status: r.site_status, website: r.website }, sd, previewServices(sd, tradeDefaults(r.category, r.subtype, r.name), city));
+                    return <><br />{p.length ? <span style="color:#9E3127">Not ready: {p.join('; ')}</span> : <span style="color:#1E6E46">Passes the check</span>}</>; })()}</small></td>}
               </tr>
             );
           })}</tbody>
