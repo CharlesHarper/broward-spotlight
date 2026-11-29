@@ -216,9 +216,13 @@ export async function queueSocial(db: D1Database, site: string) {
       ORDER BY starts_at) GROUP BY city_slug HAVING n >= 3 ORDER BY n DESC LIMIT 4`).all<{ city_slug: string; n: number; list: string }>();
   for (const c of cals) {
     const city = CITY_NAMES[c.city_slug]; if (!city) continue;
-    const top = c.list.split(' | ').slice(0, 3).map((x) => { const [t, s] = x.split('~'); return `${t} (${eventDay(s)})`; });
+    const seenT = new Set<string>();
+    const uniq = c.list.split(' | ').map((x) => x.split('~')).filter(([t]) => { const k = t.toLowerCase().trim(); if (seenT.has(k)) return false; seenT.add(k); return true; });
+    if (uniq.length < 3) continue;
+    const top = uniq.slice(0, 3).map(([t, s]) => `${t} (${eventDay(s)})`);
+    const more = uniq.length - 3;
     weekly.push({ guid: `week-events-${c.city_slug}-${week}`, kind: 'weekly', link: `${site}/city/${c.city_slug}/events`, image: abs(cityPhotoUrl(c.city_slug)),
-      title: `This week in ${city}: ${top.join(', ')}${c.n > 3 ? ` and ${c.n - 3} more` : ''}.`, description: `Times and places for everything on the ${city} calendar:` });
+      title: `This week in ${city}: ${top.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`, description: `Times and places for everything on the ${city} calendar:` });
   }
   // Only one weekly batch per week, even if the first one went out late in the week.
   const lastWeekly = await db.prepare(`SELECT 1 FROM social_queue WHERE kind = 'weekly' AND created_at >= datetime('now', '-6 days') LIMIT 1`).first();
