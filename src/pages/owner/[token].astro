@@ -46,6 +46,7 @@ const featuredWhere = `${categoryLabel(b.category).toLowerCase()} in ${b.city_sl
       <label class="field"><span>Website</span><input name="website" type="url" value={b.website ?? ''} placeholder="https://" /></label>
       <label class="field"><span>Public email (optional)</span><input name="email" type="email" value={b.email ?? ''} /></label>
       <label class="field"><span>Hours</span><textarea name="hours" maxlength="500" placeholder="Mon–Fri 9–6&#10;Sat 10–4&#10;Sun closed">{b.hours ?? ''}</textarea></label>
+      <label class="field"><span>In business since</span><input name="owner_since" type="date" value={(b as any).owner_since ?? ''} /><small>Shown as "In business since" on your listing. Leave blank to use the Broward County tax record date.</small></label>
       <label class="field"><span>About your business</span><textarea name="description" maxlength="2000">{b.description ?? ''}</textarea><small>Shown with the note "Written by the business owner".</small></label>
       <label class="field"><span>Facebook page URL</span><input name="facebook" type="url" value={b.facebook ?? ''} /></label>
       <label class="field"><span>Instagram profile URL</span><input name="instagram" type="url" value={b.instagram ?? ''} /></label>

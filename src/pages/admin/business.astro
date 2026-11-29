@@ -28,6 +28,7 @@ const v = (k: string) => (b?.[k] ?? '') as string;
       <label class="field"><span>Facebook</span><input name="facebook" value={v('facebook')} /></label>
       <label class="field"><span>Instagram</span><input name="instagram" value={v('instagram')} /></label>
       <label class="field"><span>Hours</span><textarea name="hours">{v('hours')}</textarea></label>
+      <label class="field"><span>In business since (owner's date)</span><input name="owner_since" type="date" value={v('owner_since')} /><small>Overrides the county tax start date at the top of the listing. Leave blank to use the county record.</small></label>
       <label class="field"><span>Description</span><textarea name="description">{v('description')}</textarea></label>
       <label class="field"><span>Status</span><select name="status">{['active', 'pending', 'hidden'].map((s) => <option selected={s === (v('status') || 'active')}>{s}</option>)}</select></label>
       {b && <label class="field"><span>Owner email (gets the owner link)</span><input name="owner_email" value={v('owner_email')} /></label>}

@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { env, str, token, ghl, normUrl, isEmail, stopInviteReminders, grantOwnership } from '../../../lib/util';
+import { env, str, token, ghl, normUrl, isEmail, stopInviteReminders, grantOwnership, ensureOwnerSince, ownerSinceValue } from '../../../lib/util';
 import { CATEGORIES, CITY_NAMES, slugify } from '../../../lib/shared';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -93,6 +93,8 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
         const ownerEmail = str(f.get('owner_email'), 200);
         await db.prepare(`UPDATE businesses SET name=?, category=?, subtype=?, address=?, city=?, city_slug=?, zip=?, phone=?, website=?, facebook=?, instagram=?, hours=?, description=?, status=?, owner_email=?, updated_at=datetime('now') WHERE id=?`)
           .bind(vals.name, vals.category, vals.subtype, vals.address, vals.city, vals.city_slug, vals.zip, vals.phone, vals.website, vals.facebook, vals.instagram, vals.hours, vals.description, vals.status, isEmail(ownerEmail) ? ownerEmail : null, id).run();
+        await ensureOwnerSince(db);
+        await db.prepare(`UPDATE businesses SET owner_since = ? WHERE id = ?`).bind(ownerSinceValue(f.get('owner_since')), id).run();
         return redirect(`/admin/business?id=${id}`, 303);
       }
       const base = slugify(`${name} ${vals.city ?? ''}`);

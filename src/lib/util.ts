@@ -103,3 +103,15 @@ export async function grantOwnership(e: Env, businessId: number, email: string, 
   if (b.contact_email && b.contact_email.toLowerCase() !== email.toLowerCase()) await stopInviteReminders(e, businessId);
   return t;
 }
+
+// Owner-given "in business since" date. Overrides the county tax start date on the listing; the county record is still shown beside it.
+export async function ensureOwnerSince(db: D1Database) {
+  await db.prepare(`ALTER TABLE businesses ADD COLUMN owner_since TEXT`).run().catch(() => {});
+}
+export function ownerSinceValue(raw: unknown): string | null {
+  const v = String(raw ?? '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(v + 'T12:00:00Z');
+  if (isNaN(d.getTime()) || d.getUTCFullYear() < 1850 || d > new Date()) return null;
+  return v;
+}
