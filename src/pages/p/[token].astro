@@ -83,8 +83,10 @@ Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 const sd: SiteData | null = r.site_data ? JSON.parse(r.site_data) : null;
 const img = (i: number) => `/p/img/${t}/${i}`;
 const photos = (sd?.images ?? []).filter((x) => x.i !== sd?.logo);
-const heroImg = photos.find((x) => x.w >= 700) ?? photos[0] ?? null;
-const rest = photos.filter((x) => x !== heroImg);
+const ratio = (x: { w: number; h: number }) => x.w / x.h;
+const heroImg = photos.filter((x) => x.w >= 700 && ratio(x) <= 3.2).sort((a, b) => b.w * b.h - a.w * a.h)[0] ?? photos.find((x) => x.w >= 700) ?? photos[0] ?? null;
+// Card-shaped photos for services, about and the gallery; each photo is used once.
+const pool = photos.filter((x) => x !== heroImg && ratio(x) >= 0.6 && ratio(x) <= 2.4);
 const logoImg = sd && sd.logo !== null ? sd.images.find((x) => x.i === sd.logo) : null;
 
 // Brand colors: theirs when we found any, otherwise the theme's. Buttons get a shade dark enough for white text.
@@ -96,7 +98,13 @@ for (let k = 0; k < 8 && lum(brand) > 0.18; k++) brand = shade(brand, 0.85);
 const brand2 = sd?.colors?.find((c) => /^#[0-9a-f]{6}$/i.test(c) && c !== sd?.colors?.[0]) ?? null;
 const ink = shade(brand, 0.28);
 
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s);
+/** Shortens text, ending on a full sentence when one fits. */
+const clip = (s: string, n: number) => {
+  if (s.length <= n) return s;
+  const cut = s.slice(0, n);
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+  return end > n * 0.5 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, '') + '…';
+};
 const tradeWords = /(repair|install|service|plumb|electric|roof|a\/?c|hvac|air|clean|pool|lawn|landscap|pest|paint|tint|detail|salon|barber|nail|dental|law|legal|account|insur|realt|clinic|therapy|care|construction|contractor|remodel|cabinet|floor|glass|tire|tow|auto|body|moving|movers|storage|fitness|gym|school|academy|vet|pet|groom|restaurant|cafe|bakery|catering)/i;
 const heroTitle = sd?.headline && sd.headline.length <= 70 && tradeWords.test(sd.headline) ? sd.headline : `${type} in ${city}, FL`;
 const heroSub = sd?.tagline ?? (sd?.about?.[0] ? clip(sd.about[0], 170) : th.sub);
@@ -106,9 +114,12 @@ const about = sd?.about?.length ? sd.about.slice(0, 2) : (r.description ? [r.des
 const facts = sd?.facts ?? [];
 const areas = sd?.areas?.length ? sd.areas : [city, 'Broward County'];
 const testimonials = sd?.testimonials ?? [];
-const gallery = rest.slice(services.length >= 3 ? 3 : 0, (services.length >= 3 ? 3 : 0) + 6);
+const svcPhotos = services.map((_, i) => pool[i] ?? null);
+const aboutPhoto = pool[services.length] ?? heroImg;
+const gallery = pool.slice(services.length + 1, services.length + 7);
 const year = new Date().getUTCFullYear();
-const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?key=${e.GOOGLE_MAPS_KEY}&q=${encodeURIComponent([r.name, r.address, city, 'FL', r.zip].filter(Boolean).join(', '))}` : null;
+const mapQ = encodeURIComponent([r.name, r.address, city, 'FL', r.zip].filter(Boolean).join(', '));
+const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?key=${e.GOOGLE_MAPS_KEY}&q=${mapQ}` : `https://maps.google.com/maps?q=${mapQ}&z=14&output=embed`;
 ---
 <!doctype html>
 <html lang="en">
@@ -273,7 +284,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
       <p class="intro">{sd?.about?.[1] ? clip(sd.about[1], 200) : `Trusted by customers across ${areas.slice(0, 2).join(' and ')}. Pick a service to get a quote.`}</p>
       <div class="services">
         {services.map((x, i) => {
-          const ph = rest[i] ?? (i === 0 ? heroImg : null);
+          const ph = svcPhotos[i];
           return (
             <article class="svc">
               {ph ? <div class="ph"><img src={img(ph.i)} alt={ph.alt || x.title} loading="lazy" /></div> : <div class="ph empty">{x.title.slice(0, 1)}</div>}
@@ -298,7 +309,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
           {about.map((p) => <p>{clip(p, 520)}</p>)}
           <div class="actions" style="margin-top:20px"><a class="btn btn-brand" href="#quote">{th.cta}</a></div>
         </div>
-        {(rest[services.length] ?? heroImg) && <div class="pic"><img src={img((rest[services.length] ?? heroImg)!.i)} alt={r.name} loading="lazy" /></div>}
+        {aboutPhoto && <div class="pic"><img src={img(aboutPhoto.i)} alt={r.name} loading="lazy" /></div>}
       </div>
     </section>
   )}

@@ -41,6 +41,7 @@ function contentOf(html: string) {
   return html.replace(/<(script|style|noscript|svg|nav|form|iframe)[\s\S]*?<\/\1>/gi, ' ').replace(/<(header|footer)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ');
 }
 
+const UI_NAME = /(arrow|chevron|button|btn[-_]|[-_/]bg[-_.]|background|hover|bullet|divider|shadow|gradient|overlay|pattern|texture|placeholder|loader|spinner)/i;
 const GENERIC = /^(home|menu|contact( us)?|about( us)?|services?|our services|reach us( quickly)?|recent (projects|posts|news)|news|blog|faqs?|testimonials?|reviews?|follow us|quick links|get in touch|call (us )?(now|today)|learn more|read more|request (a )?(quote|service)|schedule.*|search|login|cart|privacy|sitemap|copyright.*|welcome.*|gallery|photos|location|hours|map|directions|areas? (we )?serve[d]?|service areas?|why choose us\??|subscribe.*|newsletter)$/i;
 
 function headingsWithText(html: string) {
@@ -228,6 +229,9 @@ export async function grabSite(website: string, token: string, bucket: R2Bucket 
     if (buf.length > 4_000_000) continue;
     const size = imageSize(buf);
     if (!size) { debug.push(`unknown ${c.url.slice(-60)}`); continue; }
+    // Flat graphics (arrows, buttons, backgrounds) compress far smaller than photos.
+    const flat = size.type !== 'image/jpeg' && buf.length / (size.w * size.h) < 0.3;
+    if (!c.logo && (flat || UI_NAME.test(c.url))) { debug.push(`graphic ${c.url.slice(-50)}`); continue; }
     if (!c.logo && (size.w < 200 || size.h < 120 || size.w / size.h > 5 || size.h / size.w > 2.5)) { debug.push(`small ${size.w}x${size.h} ${c.url.slice(-50)}`); continue; } // icons, badges, thin banners
     const i = n++;
     if (bucket) await bucket.put(`hgs/${token}/${i}`, buf, { httpMetadata: { contentType: size.type } });
