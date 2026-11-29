@@ -15,6 +15,7 @@ export interface SiteData {
   headline: string | null; tagline: string | null;
   services: Service[]; about: string[]; testimonials: string[]; facts: string[]; areas: string[];
   email: string | null; hours: string | null;
+  debug?: string[];
 }
 
 const decode = (s: string) => s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&#x27;|&rsquo;|&lsquo;/g, "'")
@@ -65,7 +66,7 @@ function testimonialsOf(html: string) {
     ...[...c.matchAll(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi)].map((m) => text(m[1])),
     ...[...c.matchAll(/<(div|p)[^>]*class=["'][^"']*(testimonial|review|quote)[^"']*["'][^>]*>([\s\S]*?)<\/\1>/gi)].map((m) => text(m[3])),
     ...paragraphs(html).filter((t) => /^["“]/.test(t)),
-  ].map((t) => t.replace(/^["“\s]+|["”\s]+$/g, '')).filter((t) => t.length >= 50 && t.length <= 420);
+  ].map((t) => t.replace(/^["“\s]+|["”\s]+$/g, '')).filter((t) => t.length >= 50 && t.length <= 420 && !/\b(said|says|stated|according to|founder|president|ceo)\b/i.test(t));
   return [...new Set(found)];
 }
 
@@ -174,7 +175,9 @@ export async function grabSite(website: string, token: string, bucket: R2Bucket 
   const tagline = meta('description') ?? meta('og:description');
   const serviceSrc = [...all.filter((p) => p.kind === 0), all[0]];
   const svcSeen = new Set<string>();
-  let services = serviceSrc.flatMap((p) => headingsWithText(p.html)).filter((s) => { const k = s.title.toLowerCase(); if (svcSeen.has(k)) return false; svcSeen.add(k); return true; });
+  const norm = (t: string) => t.replace(/^(our|the)\s+/i, '').replace(/\b\w/, (c) => c.toUpperCase());
+  let services = serviceSrc.flatMap((p) => headingsWithText(p.html)).map((x) => ({ ...x, title: norm(x.title) }))
+    .filter((s) => { const k = s.title.toLowerCase().replace(/s$/, ''); if (svcSeen.has(k)) return false; svcSeen.add(k); return true; });
   services = [...services.filter((s) => s.text), ...services.filter((s) => !s.text)].slice(0, 6);
   // When pages have no headings, use the services menu links.
   if (services.length < 3) {
@@ -211,17 +214,18 @@ export async function grabSite(website: string, token: string, bucket: R2Bucket 
   const logos = cands.filter((c) => c.logo).slice(0, 1);
   const photos = cands.filter((c) => !c.logo).slice(0, 18);
   const images: SiteData['images'] = [];
+  const debug: string[] = [`pages ${all.length}`, `candidates ${cands.length} (logos ${logos.length})`];
   let logo: number | null = null;
   let n = 0;
   for (const c of [...logos, ...photos]) {
     if (images.length >= 10) break;
     const r = await get(c.url, 7000);
-    if (!r?.ok) continue;
+    if (!r?.ok) { debug.push(`fail ${r?.status ?? 'net'} ${c.url.slice(-60)}`); continue; }
     const buf = new Uint8Array(await r.arrayBuffer());
     if (buf.length > 4_000_000) continue;
     const size = imageSize(buf);
-    if (!size) continue;
-    if (!c.logo && (size.w < 360 || size.h < 220 || size.w / size.h > 4)) continue; // icons, badges, thin banners
+    if (!size) { debug.push(`unknown ${c.url.slice(-60)}`); continue; }
+    if (!c.logo && (size.w < 360 || size.h < 220 || size.w / size.h > 4)) { debug.push(`small ${size.w}x${size.h} ${c.url.slice(-50)}`); continue; } // icons, badges, thin banners
     const i = n++;
     if (bucket) await bucket.put(`hgs/${token}/${i}`, buf, { httpMetadata: { contentType: size.type } });
     images.push({ i, w: size.w, h: size.h, alt: c.alt.slice(0, 120) });
@@ -233,6 +237,6 @@ export async function grabSite(website: string, token: string, bucket: R2Bucket 
   return {
     v: 1, fetched_at: new Date().toISOString(), source: base, logo, images: ordered, colors,
     headline: h1 ?? firstHeading, tagline: tagline && tagline.length >= 30 ? tagline.slice(0, 300) : null,
-    services, about, testimonials, facts, areas, email, hours: hoursM ? hoursM[1].slice(0, 200) : null,
+    services, about, testimonials, facts, areas, email, hours: hoursM ? hoursM[1].slice(0, 200) : null, debug: debug.slice(0, 30),
   };
 }

@@ -356,6 +356,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
     </div>
   </section>
 
+  {Astro.url.searchParams.get('debug') === '1' && <pre style="white-space:pre-wrap;font-size:12px;padding:20px">{JSON.stringify(sd, null, 1)}</pre>}
   <footer class="site"><div class="wrap"><span>© {year} {r.name}. All rights reserved.</span><span>{city}, Florida</span></div></footer>
 
   <section class="hgs" id="hgs">
