@@ -93,7 +93,9 @@ const logoImg = sd && sd.logo !== null ? sd.images.find((x) => x.i === sd.logo) 
 const hexToRgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const lum = (h: string) => { const [r_, g, b] = hexToRgb(h).map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r_ + 0.7152 * g + 0.0722 * b; };
 const shade = (h: string, f: number) => `#${hexToRgb(h).map((v) => Math.round(v * f).toString(16).padStart(2, '0')).join('')}`;
-let brand = sd?.colors?.find((c) => /^#[0-9a-f]{6}$/i.test(c)) ?? th.accent;
+// Prefer one of their colors that's already dark enough for buttons (a navy over a yellow); otherwise darken their main color.
+const valid = (sd?.colors ?? []).filter((c) => /^#[0-9a-f]{6}$/i.test(c));
+let brand = valid.find((c) => lum(c) <= 0.2) ?? valid.find((c) => lum(c) <= 0.35) ?? valid[0] ?? th.accent;
 for (let k = 0; k < 8 && lum(brand) > 0.18; k++) brand = shade(brand, 0.85);
 const brand2 = sd?.colors?.find((c) => /^#[0-9a-f]{6}$/i.test(c) && c !== sd?.colors?.[0]) ?? null;
 const ink = shade(brand, 0.28);
@@ -115,9 +117,17 @@ const about = sd?.about?.length ? sd.about.slice(0, 2) : (r.description ? [r.des
 const facts = sd?.facts ?? [];
 const areas = sd?.areas?.length ? sd.areas : [city, 'Broward County'];
 const testimonials = sd?.testimonials ?? [];
-const svcPhotos = services.map((_, i) => pool[i] ?? null);
-const aboutPhoto = pool[services.length] ?? heroImg;
-const gallery = pool.slice(services.length + 1, services.length + 7);
+// Each service keeps the photo that sat next to it on their site; the rest are handed out once each.
+const byIndex = new Map(photos.map((x) => [x.i, x]));
+const used = new Set<number>();
+const projects = (sd?.projects ?? []).map((x) => ({ ...x, photo: x.img !== undefined ? byIndex.get(x.img) ?? null : null }));
+const own = services.map((x: any) => (x.img !== undefined ? byIndex.get(x.img) ?? null : null));
+[...own, ...projects.map((x) => x.photo)].forEach((x) => x && used.add(x.i));
+if (heroImg) used.add(heroImg.i);
+const free = () => { const x = pool.find((p) => !used.has(p.i)); if (x) used.add(x.i); return x ?? null; };
+const svcPhotos = own.map((x) => x ?? free());
+const aboutPhoto = free() ?? heroImg;
+const gallery = projects.length >= 2 ? [] : Array.from({ length: 6 }, free).filter(Boolean) as typeof photos;
 const year = new Date().getUTCFullYear();
 const mapQ = encodeURIComponent([r.name, r.address, city, 'FL', r.zip].filter(Boolean).join(', '));
 const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?key=${e.GOOGLE_MAPS_KEY}&q=${mapQ}` : `https://maps.google.com/maps?q=${mapQ}&z=14&output=embed`;
@@ -203,6 +213,9 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
     .gallery { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
     .gallery figure { margin: 0; border-radius: 14px; overflow: hidden; aspect-ratio: 4/3; background: #eef1f4; }
     .gallery img { width: 100%; height: 100%; object-fit: cover; transition: transform .4s; }
+    .gallery figure.proj { position: relative; aspect-ratio: 4/3; }
+    .gallery figure.proj .noimg { width: 100%; height: 100%; background: linear-gradient(135deg, var(--brand), var(--ink)); }
+    .gallery figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 16px 14px; color: #fff; font-weight: 700; font-size: 15px; line-height: 1.3; background: linear-gradient(transparent, rgba(0,0,0,.78)); }
     .gallery figure:hover img { transform: scale(1.05); }
     .reviews { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
     .review { background: #f4f6f8; border-radius: 16px; padding: 26px; }
@@ -242,7 +255,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
   <header class="top">
     <div class="wrap">
       <a class="brandmark" href="#">{logoImg ? <img src={img(logoImg.i)} alt={r.name} /> : r.name}</a>
-      <nav class="menu"><a href="#services">Services</a>{about.length > 0 && <a href="#about">About</a>}{(gallery.length >= 3) && <a href="#work">Our work</a>}{testimonials.length > 0 && <a href="#reviews">Reviews</a>}<a href="#contact">Contact</a></nav>
+      <nav class="menu"><a href="#services">Services</a>{about.length > 0 && <a href="#about">About</a>}{(gallery.length >= 3 || projects.length >= 2) && <a href="#work">Our work</a>}{testimonials.length > 0 && <a href="#reviews">Reviews</a>}<a href="#contact">Contact</a></nav>
       {phone ? <a class="btn btn-brand call" href={`tel:+1${phone}`}><span><small>Call now</small>{phoneFmt}</span></a> : <a class="btn btn-brand" href="#quote">{th.cta}</a>}
     </div>
   </header>
@@ -315,6 +328,17 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
     </section>
   )}
 
+  {projects.length >= 2 && (
+    <section class="block" id="work">
+      <div class="wrap">
+        <p class="kicker">Our work</p>
+        <h2 class="title">Recent projects</h2>
+        <div class="gallery">{projects.map((pj) => { const ph = pj.photo ?? free(); return (
+          <figure class="proj">{ph ? <img src={img(ph.i)} alt={pj.title} loading="lazy" /> : <div class="noimg" />}<figcaption>{pj.title}</figcaption></figure>
+        ); })}</div>
+      </div>
+    </section>
+  )}
   {gallery.length >= 3 && (
     <section class="block" id="work">
       <div class="wrap">

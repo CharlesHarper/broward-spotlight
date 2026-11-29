@@ -6,14 +6,14 @@
  */
 import { HGS_UA } from './hgs';
 
-export interface Service { title: string; text: string }
+export interface Service { title: string; text: string; img?: number; src?: string }
 export interface SiteData {
   v: 1; fetched_at: string; source: string;
   logo: number | null;          // index into images
   images: { i: number; w: number; h: number; alt: string }[];
   colors: string[];             // brand colors, most used first
   headline: string | null; tagline: string | null;
-  services: Service[]; about: string[]; testimonials: string[]; facts: string[]; areas: string[];
+  services: Service[]; projects?: Service[]; about: string[]; testimonials: string[]; facts: string[]; areas: string[];
   email: string | null; hours: string | null;
   debug?: string[];
 }
@@ -44,7 +44,7 @@ function contentOf(html: string) {
 const UI_NAME = /(arrow|chevron|button|btn[-_]|[-_/]bg[-_.]|background|hover|bullet|divider|shadow|gradient|overlay|pattern|texture|placeholder|loader|spinner)/i;
 const GENERIC = /^(home|menu|contact( us)?|about( us)?|services?|our services|reach us( quickly)?|recent (projects|posts|news)|news|blog|faqs?|testimonials?|reviews?|follow us|quick links|get in touch|call (us )?(now|today)|learn more|read more|request (a )?(quote|service)|schedule.*|search|login|cart|privacy|sitemap|copyright.*|welcome.*|gallery|photos|location|hours|map|directions|areas? (we )?serve[d]?|service areas?|why choose us\??|subscribe.*|newsletter|(our )?clients|(our )?partners|careers|jobs|employment|(our |meet the )?team|staff|specials|coupons|resources|links|portfolio|(recent |our )?(work|projects)|events|press|media|affiliations|certifications|payment.*|social|connect.*|stay connected|what we do|who we are|how it works|our (story|mission|vision|values)|mission|vision|values|why us|why choose .*)$/i;
 
-function headingsWithText(html: string) {
+function headingsWithText(html: string, resolve: (u: string | null) => string | null = () => null) {
   const c = contentOf(html);
   const out: Service[] = [];
   const re = /<h([2-4])[^>]*>([\s\S]*?)<\/h\1>([\s\S]{0,2500}?)(?=<h[1-4][\s>]|$)/gi;
@@ -53,10 +53,13 @@ function headingsWithText(html: string) {
     let title = text(m[2]).replace(/[:.!]+$/, '');
     // ALL-CAPS headings read as shouting; title-case them. Slogans aren't services.
     if (/[A-Z]/.test(title) && title === title.toUpperCase()) title = title.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
-    if (/\b(no job too|call (us|now|today)|free (estimate|quote)s?|satisfaction|guarantee[d]?|we('re| are) (here|the)|best in|#1|number one)\b/i.test(title)) continue;
+    if (/\b(no job too|call (us|now|today)|free (estimate|quote)s?|satisfaction|guarantee[d]?|we('re| are) (here|the)|best in|#1|number one|years of experience|powered by|recommendations?|trusted by|serving .* since)\b/i.test(title)) continue;
     if (title.length < 3 || title.length > 60 || GENERIC.test(title) || /\d{3}.\d{3}.\d{4}/.test(title)) continue;
     const paras = [...m[3].matchAll(/<(p|li|div)[^>]*>([\s\S]*?)<\/\1>/gi)].map((x) => text(x[2])).filter((t) => t.length >= 40 && t.length < 900);
-    out.push({ title, text: paras[0] ?? '' });
+    // The photo that goes with this heading: the first image right after it (or just before it).
+    const imgTag = m[3].match(/<img\b[^>]*>/i)?.[0] ?? c.slice(Math.max(0, m.index - 700), m.index).match(/<img\b[^>]*>(?![\s\S]*<img)/i)?.[0];
+    const src = imgTag ? resolve(attr(imgTag, 'data-src') ?? attr(imgTag, 'src')) ?? undefined : undefined;
+    out.push({ title, text: paras[0] ?? '', src });
   }
   return out;
 }
@@ -183,8 +186,12 @@ export async function grabSite(website: string, token: string, bucket: R2Bucket 
   const serviceSrc = [...all.filter((p) => p.kind === 0), all[0]];
   const svcSeen = new Set<string>();
   const norm = (t: string) => t.replace(/^(our|the)\s+/i, '').replace(/\b\w/, (c) => c.toUpperCase());
-  let services = serviceSrc.flatMap((p) => headingsWithText(p.html)).map((x) => ({ ...x, title: norm(x.title) }))
+  const heads = [...serviceSrc, ...all.filter((p) => p.kind === 3)].flatMap((p) => headingsWithText(p.html, abs).map((x) => ({ ...x, title: norm(x.title), kind: p.kind })))
     .filter((s) => { const k = s.title.toLowerCase().replace(/s$/, ''); if (svcSeen.has(k)) return false; svcSeen.add(k); return true; });
+  // Named jobs ("Bank of America Las Olas – 19th Floor Remodel") are projects, not services.
+  const isProject = (h: { title: string; kind: number }) => h.kind === 3 || /\s[–—-]\s|\bproject\b/i.test(h.title);
+  const projects: Service[] = heads.filter(isProject).slice(0, 6).map(({ title, text: t, src }) => ({ title, text: t, src }));
+  let services: Service[] = heads.filter((h) => !isProject(h)).map(({ title, text: t, src }) => ({ title, text: t, src }));
   services = [...services.filter((s) => s.text), ...services.filter((s) => !s.text)].slice(0, 6);
   // When pages have no headings, use the services menu links.
   if (services.length < 3) {
@@ -219,13 +226,17 @@ export async function grabSite(website: string, token: string, bucket: R2Bucket 
   }
   addC(abs(meta('og:image')), '');
   const logos = cands.filter((c) => c.logo).slice(0, 1);
-  const photos = cands.filter((c) => !c.logo).slice(0, 18);
+  // Photos that belong to a service or project first, so each card gets its own picture.
+  const wanted = new Set([...services, ...projects].map((x) => x.src).filter(Boolean) as string[]);
+  for (const u of wanted) if (!cands.some((c) => c.url === u)) addC(u, '');
+  const photos = [...cands.filter((c) => !c.logo && wanted.has(c.url)), ...cands.filter((c) => !c.logo && !wanted.has(c.url))].slice(0, 20);
+  const byUrl = new Map<string, number>();
   const images: SiteData['images'] = [];
   const debug: string[] = [`pages ${all.length}`, `candidates ${cands.length} (logos ${logos.length})`];
   let logo: number | null = null;
   let n = 0;
   for (const c of [...logos, ...photos]) {
-    if (images.length >= 12) break;
+    if (images.length >= 14) break;
     const r = await get(c.url, 7000, base);
     if (!r?.ok) { debug.push(`fail ${r?.status ?? 'net'} ${c.url.slice(-60)}`); continue; }
     const buf = new Uint8Array(await r.arrayBuffer());
@@ -240,13 +251,15 @@ export async function grabSite(website: string, token: string, bucket: R2Bucket 
     if (bucket) await bucket.put(`hgs/${token}/${i}`, buf, { httpMetadata: { contentType: size.type } });
     images.push({ i, w: size.w, h: size.h, alt: c.alt.slice(0, 120) });
     if (c.logo && logo === null) logo = i;
+    byUrl.set(c.url, i);
   }
+  for (const x of [...services, ...projects]) { if (x.src && byUrl.has(x.src)) x.img = byUrl.get(x.src); delete x.src; }
   // Biggest photos first (logo stays where it is).
   const ordered = [...images.filter((x) => x.i === logo), ...images.filter((x) => x.i !== logo).sort((a, b) => b.w * b.h - a.w * a.h)];
 
   return {
     v: 1, fetched_at: new Date().toISOString(), source: base, logo, images: ordered, colors,
     headline: h1 ?? firstHeading, tagline: tagline && tagline.length >= 30 ? tagline.slice(0, 300) : null,
-    services, about, testimonials, facts, areas, email, hours: hoursM ? hoursM[1].slice(0, 200) : null, debug: debug.slice(0, 30),
+    services, projects, about, testimonials, facts, areas, email, hours: hoursM ? hoursM[1].slice(0, 200) : null, debug: debug.slice(0, 30),
   };
 }
