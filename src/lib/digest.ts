@@ -1,7 +1,5 @@
-import { CITY_NAMES } from './shared';
 import { cityPhotoUrl } from '../data/cities';
 import { eventDay } from './citynews';
-import { weekStart } from './newsletter';
 
 export interface DigestItem { guid: string; title: string; link: string; description: string; pubDate: string; image: string | null; kind: 'event' | 'news' | 'inspections' | 'city' }
 
@@ -57,36 +55,6 @@ export async function weeklyItems(db: D1Database, site: string): Promise<DigestI
     items.push({ guid: `news-${n.id}`, kind: 'news', link: n.url, image: abs(site, cityPhotoUrl(n.city_slug, 640)), pubDate: new Date((n.fetched_at as string).replace(' ', 'T') + 'Z').toUTCString(),
       title: `${n.city_name ?? 'Broward'}: ${n.title}`, description: n.source ?? '' });
     if (items.filter((x) => x.kind === 'news').length >= 10) break;
-  }
-  return items;
-}
-
-/**
- * Social posts: one per city per week for the inspection roundup and for what's coming up, linking back to our pages.
- * Dated through the week so the Social Planner publishes a few a day instead of all at once.
- */
-export async function socialItems(db: D1Database, site: string): Promise<DigestItem[]> {
-  const now = new Date();
-  const from = new Date(now.getTime() - 7 * 864e5).toISOString().slice(0, 10);
-  const to = now.toISOString().slice(0, 10);
-  const week = weekStart(now);
-  const insp = await inspectionWindow(db, from, to);
-  const items: DigestItem[] = [];
-  let slot = 0;
-  const at = () => new Date(now.getTime() - (slot++ % 6) * 3600e3).toUTCString();
-  const { results: evCounts } = await db.prepare(`SELECT city_slug, COUNT(*) AS n, GROUP_CONCAT(title, ' | ') AS titles FROM (SELECT city_slug, title FROM city_items WHERE kind = 'event'
-    AND starts_at >= datetime('now', '-5 hours') AND starts_at < datetime('now', '+8 days') ORDER BY starts_at) GROUP BY city_slug HAVING n >= 3`).all<{ city_slug: string; n: number; titles: string }>();
-  for (const e of evCounts) {
-    const name = CITY_NAMES[e.city_slug]; if (!name) continue;
-    const top = e.titles.split(' | ').filter((t) => !/\b(meeting|board|committee|hearing|agenda)\b/i.test(t)).slice(0, 3);
-    items.push({ guid: `social-ev-${e.city_slug}-${week}`, kind: 'city', link: `${site}/city/${e.city_slug}/events?week=${week}`, image: abs(site, cityPhotoUrl(e.city_slug)), pubDate: at(),
-      title: `What's happening in ${name} this week: ${e.n} events on the city calendar`, description: top.length ? `Including ${top.join(', ')}. Full list and times:` : 'Full list and times:' });
-  }
-  for (const [city, c] of Object.entries(insp.byCity)) {
-    const name = CITY_NAMES[city]; if (!name || c.total < 4) continue;
-    const parts = [`${c.ok} passed`, c.warn ? `${c.warn} got warnings or follow-ups` : '', c.alert ? `${c.alert} ${c.alert === 1 ? 'was' : 'were'} ordered closed` : ''].filter(Boolean);
-    items.push({ guid: `social-insp-${city}-${week}`, kind: 'inspections', link: `${site}/city/${city}?week=${week}#inspections`, image: abs(site, cityPhotoUrl(city)), pubDate: at(),
-      title: `${name} restaurant inspections this week: ${parts.join(', ')}`, description: `State inspectors checked ${c.total} ${name} food businesses in the last 7 days. See every result in plain words:` });
   }
   return items;
 }

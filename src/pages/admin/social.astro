@@ -1,0 +1,55 @@
+---
+import Base from '../../layouts/Base.astro';
+import { env } from '../../lib/util';
+import { ensureSocial, postTime, SLOTS_ET, type SocialPost } from '../../lib/social';
+
+// Facebook and Instagram posts: what's coming up, what went out, and a way to hide or reword any post before its time.
+const e = env(Astro.locals);
+const db = e.DB;
+await ensureSocial(db);
+const site = e.SITE_URL.replace(/\/$/, '');
+const msg = Astro.url.searchParams.get('msg');
+const { results: upcoming } = await db.prepare(`SELECT * FROM social_queue WHERE post_at > datetime('now') ORDER BY post_at LIMIT 80`).all<SocialPost>();
+const { results: posted } = await db.prepare(`SELECT * FROM social_queue WHERE post_at <= datetime('now') ORDER BY post_at DESC LIMIT 40`).all<SocialPost>();
+const KIND: Record<string, string> = { closure: 'Closure', reopen: 'Reopened', claim: 'New verified business', news: 'City news', weekly: 'Weekly' };
+const when = (s: string) => postTime(s).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const slotText = SLOTS_ET.map((h) => `${Math.floor(h) % 12 || 12}:${h % 1 ? '30' : '00'} ${h < 12 ? 'am' : 'pm'}`).join(', ');
+---
+<Base title="Social posts" noindex>
+  <div class="wrap stack-lg" style="max-width:900px">
+    <header class="stack">
+      <p class="label"><a href="/admin">Admin</a> / <a href="/admin/growth">Growth</a> / Social posts</p>
+      <h1>Facebook and Instagram posts</h1>
+      {msg && <p class="notice notice-ok">{msg}</p>}
+      <p class="small">Every 20 minutes the site looks for restaurant closures and reopenings (state inspection records), newly verified businesses, and city and TV-station news,
+        then gives each one the next open posting time ({slotText} Eastern, at most 2 news posts a day). Weekly roundups are added on Mondays.
+        HighLevel's Social Planner reads <code>{site}/feeds/social.xml</code> and publishes each post when its time comes. Hide or reword anything before then.</p>
+      <form method="post" action="/api/admin/social"><input type="hidden" name="action" value="queue" /><button class="btn btn-sm">Check for new posts now</button></form>
+    </header>
+    <section class="stack">
+      <h2>Coming up ({upcoming.length})</h2>
+      {upcoming.length === 0 && <p class="small">Nothing queued yet.</p>}
+      {upcoming.map((p) => (
+        <div class="panel stack" style={p.hidden ? 'opacity:.55' : ''}>
+          <p class="small"><b>{when(p.post_at)}</b> · {KIND[p.kind] ?? p.kind}{p.hidden ? ' · HIDDEN' : ''} · <a href={p.link} target="_blank" rel="noopener">link</a>{p.image && <> · <a href={p.image} target="_blank" rel="noopener">image</a></>}</p>
+          <form method="post" action="/api/admin/social" class="stack">
+            <input type="hidden" name="action" value="edit" /><input type="hidden" name="id" value={p.id} />
+            <textarea name="title" rows="2" maxlength="280">{p.title}</textarea>
+            <textarea name="description" rows="3" maxlength="900">{p.description}</textarea>
+            <div class="row-actions">
+              <button class="btn btn-sm">Save wording</button>
+              <button class="btn btn-sm" name="action" value={p.hidden ? 'show' : 'hide'}>{p.hidden ? 'Put back' : 'Hide this post'}</button>
+            </div>
+          </form>
+        </div>
+      ))}
+    </section>
+    <section class="stack">
+      <h2>Already out</h2>
+      {posted.length === 0 && <p class="small">None yet.</p>}
+      <ul class="small stack">
+        {posted.map((p) => <li><b>{when(p.post_at)}</b> · {KIND[p.kind] ?? p.kind}{p.hidden ? ' · hidden' : ''}: {p.title} <a href={p.link} target="_blank" rel="noopener">link</a></li>)}
+      </ul>
+    </section>
+  </div>
+</Base>

@@ -1,0 +1,226 @@
+/**
+ * Automatic Facebook and Instagram posts, written from what actually happened in Broward:
+ * restaurant closures and reopenings from state inspection records, newly verified local businesses, city and TV-station news,
+ * plus a short weekly roundup. The importer queues posts every 20 minutes into set daily time slots (Eastern time), so the page
+ * never floods. HighLevel's Social Planner reads /feeds/social.xml and publishes each post once its time comes.
+ * Each queued post can be hidden in /admin/social before it goes out.
+ */
+import { CITY_NAMES, categoryLabel, plainDisposition, plainInspectionType } from './shared';
+import { cityPhotoUrl } from '../data/cities';
+import { inspectionWindow } from './digest';
+import { eventDay } from './citynews';
+
+export interface SocialPost { id: number; guid: string; kind: string; title: string; description: string; link: string; image: string | null; post_at: string; hidden: number; created_at: string }
+
+export async function ensureSocial(db: D1Database) {
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS social_queue (id INTEGER PRIMARY KEY, guid TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL,
+      link TEXT NOT NULL, image TEXT, post_at TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS idx_social_post ON social_queue(hidden, post_at DESC)`),
+  ]);
+}
+
+/** Posting times each day, Eastern time (hours). */
+export const SLOTS_ET = [8.5, 11, 13, 15.5, 18, 20];
+/** Most news posts in one day, so closures and new businesses aren't crowded out. */
+const NEWS_PER_DAY = 2;
+
+const sql = (d: Date) => d.toISOString().replace('T', ' ').slice(0, 19);
+const fromSql = (s: string) => new Date(s.replace(' ', 'T') + 'Z');
+
+function etOffsetHours(d: Date) {
+  const part = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' }).formatToParts(d).find((p) => p.type === 'timeZoneName')?.value ?? 'GMT-5';
+  const m = part.match(/GMT([+-]\d+)/);
+  return m ? Number(m[1]) : -5;
+}
+/** Eastern calendar date (YYYY-MM-DD) for a moment. */
+export function etDate(d: Date) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+/** The UTC moment for an Eastern date and hour. */
+function etToUtc(date: string, hour: number) {
+  const guess = new Date(`${date}T00:00:00Z`);
+  guess.setUTCMinutes(Math.round((hour + 5) * 60));
+  const off = etOffsetHours(guess);
+  return new Date(guess.getTime() - (off + 5) * 3600e3);
+}
+
+/** A stable pick from a few phrasings, so posts don't all read the same. */
+function pick<T>(key: string, options: T[]): T {
+  let h = 0;
+  for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return options[h % options.length];
+}
+const shortDate = (ymd: string) => new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const firstSentence = (s: string, max = 220) => {
+  const t = s.replace(/\s+/g, ' ').trim();
+  const m = t.match(/^.{20,}?[.!?](\s|$)/);
+  const out = (m ? m[0] : t).trim();
+  return out.length > max ? out.slice(0, max - 1).replace(/\s+\S*$/, '') + '…' : out;
+};
+
+interface Candidate { guid: string; kind: string; title: string; description: string; link: string; image: string | null }
+
+/** Finds new things worth posting and gives each the next open time slot. Run by the importer every 20 minutes. */
+export async function queueSocial(db: D1Database, site: string) {
+  await ensureSocial(db);
+  const now = new Date();
+  const abs = (p: string | null) => (p ? (p.startsWith('http') ? p : `${site}${p}`) : null);
+  const { results: queued } = await db.prepare(`SELECT post_at, kind FROM social_queue WHERE post_at >= datetime('now', '-1 day')`).all<{ post_at: string; kind: string }>();
+  const taken = new Set(queued.map((q) => q.post_at));
+  const newsByDay: Record<string, number> = {};
+  for (const q of queued) if (q.kind === 'news') newsByDay[etDate(fromSql(q.post_at))] = (newsByDay[etDate(fromSql(q.post_at))] ?? 0) + 1;
+
+  const known = async (guids: string[]) => {
+    if (!guids.length) return new Set<string>();
+    const out = new Set<string>();
+    for (let i = 0; i < guids.length; i += 50) {
+      const part = guids.slice(i, i + 50);
+      const { results } = await db.prepare(`SELECT guid FROM social_queue WHERE guid IN (${part.map(() => '?').join(',')})`).bind(...part).all<{ guid: string }>();
+      results.forEach((r) => out.add(r.guid));
+    }
+    return out;
+  };
+
+  /** The next open slot from 45 minutes from now, up to `days` ahead. News only fills a slot today-ish and within the daily cap. */
+  const slotFor = (kind: string, days: number) => {
+    const earliest = now.getTime() + 45 * 60e3;
+    for (let d = 0; d <= days; d++) {
+      const date = etDate(new Date(now.getTime() + d * 864e5));
+      if (kind === 'news' && (newsByDay[date] ?? 0) >= NEWS_PER_DAY) continue;
+      for (const h of SLOTS_ET) {
+        const t = etToUtc(date, h);
+        if (t.getTime() < earliest) continue;
+        const s = sql(t);
+        if (!taken.has(s)) return s;
+      }
+    }
+    return null;
+  };
+
+  const stmts: D1PreparedStatement[] = [];
+  const add = (c: Candidate, days: number) => {
+    const slot = slotFor(c.kind, days);
+    if (!slot) return false;
+    taken.add(slot);
+    if (c.kind === 'news') { const d = etDate(fromSql(slot)); newsByDay[d] = (newsByDay[d] ?? 0) + 1; }
+    stmts.push(db.prepare(`INSERT INTO social_queue (guid, kind, title, description, link, image, post_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(guid) DO NOTHING`)
+      .bind(c.guid, c.kind, c.title.slice(0, 280), c.description.slice(0, 900), c.link, c.image, slot));
+    return true;
+  };
+
+  // 1. Restaurant closures and reopenings from state inspection records (imported weekly, so they are spread over the days after).
+  const { results: insp } = await db.prepare(`SELECT i.id, i.date, i.type, i.disposition, i.total_violations, i.high_priority, b.name, b.slug, b.city_slug, b.subtype
+    FROM inspections i JOIN businesses b ON b.id = i.business_id
+    WHERE i.date >= date('now', '-12 days') AND b.status = 'active' AND b.city_slug IS NOT NULL
+      AND UPPER(i.disposition) LIKE '%EMERGENCY ORDER%' ORDER BY i.date, i.id`).all<any>();
+  const inspC: Candidate[] = [];
+  for (const r of insp) {
+    const plain = plainDisposition(r.disposition)?.short;
+    const city = CITY_NAMES[r.city_slug]; if (!city) continue;
+    const link = `${site}/business/${r.slug}`;
+    const image = abs(cityPhotoUrl(r.city_slug));
+    const day = shortDate(r.date);
+    const why = plainInspectionType(r.type);
+    if (plain === 'Ordered closed') {
+      const guid = `closed-${r.id}`;
+      const hp = Number(r.high_priority) || 0, total = Number(r.total_violations) || 0;
+      const counts = total ? `The report lists ${total} violation${total === 1 ? '' : 's'}${hp ? `, ${hp} of them high priority (the kind the state says can directly lead to foodborne illness or injury)` : ''}.` : '';
+      inspC.push({ guid, kind: 'closure', link, image,
+        title: pick(guid, [
+          `${city}: state inspectors ordered ${r.name} closed on ${day}.`,
+          `Ordered closed: ${r.name} in ${city} (state inspection, ${day}).`,
+          `${r.name} in ${city} was temporarily closed by Florida food inspectors on ${day}.`,
+        ]),
+        description: [`A Florida inspector issued an emergency closure order${why ? ` during a ${why.toLowerCase()}` : ''}.`, counts,
+          `A closure lasts until the business fixes the problems and passes a follow-up visit. From the state's public inspection records. Full history:`].filter(Boolean).join(' ') });
+    } else if (plain === 'Fixed and allowed to reopen') {
+      const guid = `reopen-${r.id}`;
+      inspC.push({ guid, kind: 'reopen', link, image,
+        title: pick(guid, [
+          `Back open: ${r.name} in ${city} passed its follow-up inspection on ${day}.`,
+          `${r.name} in ${city} is cleared to reopen after a state recheck on ${day}.`,
+          `${city}: ${r.name} fixed the problems from its closure and can reopen (state recheck, ${day}).`,
+        ]),
+        description: `Florida inspectors came back after an emergency closure and found the issues fixed, so the business was allowed to reopen. From the state's public inspection records. Full history:` });
+    }
+  }
+  const seenInsp = await known(inspC.map((c) => c.guid));
+  for (const c of inspC) if (!seenInsp.has(c.guid)) add(c, 6);
+
+  // 2. Newly verified businesses: the owner claimed the listing and checked the details.
+  const { results: claims } = await db.prepare(`SELECT b.id, b.name, b.slug, b.city_slug, b.category, b.description,
+      (SELECT p.key FROM photos p WHERE p.business_id = b.id AND p.status = 'live' ORDER BY p.id LIMIT 1) AS photo
+    FROM businesses b WHERE b.claimed = 1 AND b.status = 'active' AND b.city_slug IS NOT NULL
+      AND EXISTS (SELECT 1 FROM claims c WHERE c.business_id = b.id AND c.status = 'approved' AND c.created_at >= datetime('now', '-14 days'))`).all<any>();
+  const claimC: Candidate[] = claims.filter((b) => CITY_NAMES[b.city_slug]).map((b) => {
+    const city = CITY_NAMES[b.city_slug];
+    const guid = `claimed-${b.id}`;
+    const kind = categoryLabel(b.category).toLowerCase();
+    return { guid, kind: 'claim', link: `${site}/business/${b.slug}`, image: abs(b.photo ? `/photo/${b.photo}.jpg` : cityPhotoUrl(b.city_slug)),
+      title: pick(guid, [
+        `Now verified on Broward Spotlight: ${b.name} in ${city}.`,
+        `Welcome to Broward Spotlight, ${b.name}! A ${kind} business in ${city}.`,
+        `${city} ${kind}: ${b.name} just verified its Broward Spotlight listing.`,
+      ]),
+      description: b.description ? `${firstSentence(b.description)} Hours, contact details and more, straight from the owner:` : `The owner verified the listing, so the hours and contact details come straight from the business. See it here:` };
+  });
+  const seenClaims = await known(claimC.map((c) => c.guid));
+  for (const c of claimC) if (!seenClaims.has(c.guid)) add(c, 4);
+
+  // 3. City news: official city websites and Broward headlines from local TV newsrooms. At most one per city every three days.
+  const { results: news } = await db.prepare(`SELECT i.id, i.city_slug, i.title, i.source, i.summary FROM city_items i
+    WHERE i.kind = 'news' AND i.city_slug IS NOT NULL AND COALESCE(i.published_at, i.fetched_at) >= datetime('now', '-20 hours')
+    ORDER BY COALESCE(i.published_at, i.fetched_at) DESC LIMIT 40`).all<any>();
+  const { results: recentNews } = await db.prepare(`SELECT link FROM social_queue WHERE kind = 'news' AND post_at >= datetime('now', '-3 days')`).all<{ link: string }>();
+  const cityDone = new Set(recentNews.map((r) => r.link.match(/\/city\/([^/]+)\//)?.[1]).filter(Boolean));
+  const newsC: Candidate[] = [];
+  for (const n of news) {
+    const city = CITY_NAMES[n.city_slug]; if (!city || cityDone.has(n.city_slug)) continue;
+    const station = /news|nbc|wsvn|local 10/i.test(n.source ?? '') && !/^(city|town|village) of/i.test(n.source ?? '');
+    const guid = `news-${n.id}`;
+    const headline = String(n.title).replace(/\s+/g, ' ').trim();
+    newsC.push({ guid, kind: 'news', link: `${site}/city/${n.city_slug}/news`, image: abs(cityPhotoUrl(n.city_slug)),
+      title: station ? pick(guid, [`${city} in the news: ${headline}`, `${headline} (${city})`]) : pick(guid, [`From ${/^broward/i.test(n.source ?? '') ? 'Broward County' : `the ${n.source ?? city}`}: ${headline}`, `${city} update: ${headline}`]),
+      description: station ? `Reported by ${n.source}. The story and more ${city} news:` : `${n.summary ? firstSentence(n.summary, 200) + ' ' : ''}More from ${city}:` });
+    cityDone.add(n.city_slug);
+  }
+  const seenNews = await known(newsC.map((c) => c.guid));
+  for (const c of newsC) if (!seenNews.has(c.guid)) add(c, 0);
+
+  // 4. Once a week (from Monday): the countywide inspection roundup and the busiest city calendars.
+  const week = etDate(new Date(now.getTime() - ((now.getUTCDay() + 6) % 7) * 864e5));
+  const weekly: Candidate[] = [];
+  const from = new Date(now.getTime() - 7 * 864e5).toISOString().slice(0, 10), to = now.toISOString().slice(0, 10);
+  const w = await inspectionWindow(db, from, to);
+  if (w.all.total >= 20) {
+    weekly.push({ guid: `roundup-insp-${week}`, kind: 'weekly', link: `${site}/inspections`, image: `${site}/og.png`,
+      title: `Broward restaurant inspections, last 7 days: ${w.all.ok.toLocaleString()} passed, ${w.all.warn.toLocaleString()} got warnings, ${w.all.alert.toLocaleString()} ordered closed.`,
+      description: `State inspectors visited ${w.all.total.toLocaleString()} Broward food businesses. Look up any restaurant's results, explained in plain words:` });
+  }
+  const { results: cals } = await db.prepare(`SELECT city_slug, COUNT(*) AS n, GROUP_CONCAT(title || '~' || starts_at, ' | ') AS list FROM (SELECT city_slug, title, starts_at FROM city_items WHERE kind = 'event'
+      AND starts_at >= datetime('now') AND starts_at < datetime('now', '+7 days')
+      AND NOT (title LIKE '%meeting%' OR title LIKE '%board%' OR title LIKE '%committee%' OR title LIKE '%hearing%' OR title LIKE '%agenda%' OR title LIKE '%workshop%')
+      ORDER BY starts_at) GROUP BY city_slug HAVING n >= 3 ORDER BY n DESC LIMIT 4`).all<{ city_slug: string; n: number; list: string }>();
+  for (const c of cals) {
+    const city = CITY_NAMES[c.city_slug]; if (!city) continue;
+    const top = c.list.split(' | ').slice(0, 3).map((x) => { const [t, s] = x.split('~'); return `${t} (${eventDay(s)})`; });
+    weekly.push({ guid: `week-events-${c.city_slug}-${week}`, kind: 'weekly', link: `${site}/city/${c.city_slug}/events`, image: abs(cityPhotoUrl(c.city_slug)),
+      title: `This week in ${city}: ${top.join(', ')}${c.n > 3 ? ` and ${c.n - 3} more` : ''}.`, description: `Times and places for everything on the ${city} calendar:` });
+  }
+  const seenWeekly = await known(weekly.map((c) => c.guid));
+  for (const c of weekly) if (!seenWeekly.has(c.guid)) add(c, 4);
+
+  if (stmts.length) await db.batch(stmts);
+  return { read: inspC.length + claimC.length + newsC.length + weekly.length, kept: stmts.length, note: `queued ${stmts.length} social posts` };
+}
+
+/** Posts whose time has come, newest first, for the Social Planner feed. */
+export async function duePosts(db: D1Database, limit = 40) {
+  await ensureSocial(db);
+  const { results } = await db.prepare(`SELECT * FROM social_queue WHERE hidden = 0 AND post_at <= datetime('now') AND post_at >= datetime('now', '-10 days')
+    ORDER BY post_at DESC LIMIT ?`).bind(limit).all<SocialPost>();
+  return results;
+}
+
+export const postTime = (s: string) => fromSql(s);

@@ -22,6 +22,7 @@ interface Env {
 
 import { refreshCityFeeds, refreshStationNews } from '../../src/lib/citynews';
 import { hgsCheckBatch } from '../../src/lib/hgs';
+import { queueSocial } from '../../src/lib/social';
 
 const BATCH = 80;
 const UA = 'BrowardSpotlightImporter/1.0 (+https://browardspotlight.com/how-it-works)';
@@ -265,6 +266,11 @@ async function routine(env: Env) {
     const b = await sendBadgeEmails(env, env.SITE_URL.replace(/\/$/, ''));
     if (b.kept) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('badge-emails', datetime('now'), datetime('now'), ?, ?, ?)`).bind(b.read, b.kept, b.note).run();
   } catch (e) { console.log('badge emails failed', String(e)); }
+  // Facebook and Instagram: queue closures, reopenings, newly verified businesses and city news into the day's posting slots.
+  try {
+    const s = await queueSocial(env.DB, env.SITE_URL.replace(/\/$/, ''));
+    if (s.kept) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('social-queue', datetime('now'), datetime('now'), ?, ?, ?)`).bind(s.read, s.kept, s.note).run();
+  } catch (e) { console.log('social queue failed', String(e)); }
   const county = await countySlice(env);
   if (!(county as { skipped?: boolean }).skipped) return county;
   const started = new Date().toISOString().replace('T', ' ').slice(0, 19);
