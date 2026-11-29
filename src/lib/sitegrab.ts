@@ -221,14 +221,14 @@ export async function grabSite(website: string, token: string, bucket: R2Bucket 
   let logo: number | null = null;
   let n = 0;
   for (const c of [...logos, ...photos]) {
-    if (images.length >= 10) break;
+    if (images.length >= 12) break;
     const r = await get(c.url, 7000, base);
     if (!r?.ok) { debug.push(`fail ${r?.status ?? 'net'} ${c.url.slice(-60)}`); continue; }
     const buf = new Uint8Array(await r.arrayBuffer());
     if (buf.length > 4_000_000) continue;
     const size = imageSize(buf);
     if (!size) { debug.push(`unknown ${c.url.slice(-60)}`); continue; }
-    if (!c.logo && (size.w < 360 || size.h < 220 || size.w / size.h > 4)) { debug.push(`small ${size.w}x${size.h} ${c.url.slice(-50)}`); continue; } // icons, badges, thin banners
+    if (!c.logo && (size.w < 200 || size.h < 120 || size.w / size.h > 5 || size.h / size.w > 2.5)) { debug.push(`small ${size.w}x${size.h} ${c.url.slice(-50)}`); continue; } // icons, badges, thin banners
     const i = n++;
     if (bucket) await bucket.put(`hgs/${token}/${i}`, buf, { httpMetadata: { contentType: size.type } });
     images.push({ i, w: size.w, h: size.h, alt: c.alt.slice(0, 120) });
