@@ -104,7 +104,7 @@ const heroTitle = sd?.headline && sd.headline.length <= 70 && tradeWords.test(sd
 const stuffed = (x: string | null | undefined) => !x || (x.match(/ [–|-] /g) ?? []).length >= 3 || /\b\d{3}[-. ]\d{3}[-. ]\d{4}\b/.test(x) || x === x.toUpperCase();
 const heroSub = !stuffed(sd?.tagline) ? sd!.tagline! : sd?.about?.[0] ? clip(sd.about[0], 170) : th.sub;
 // Only real services, described in their own words; none at all if their site doesn't give enough (see lib/hgspreview.ts).
-const services = previewServices(sd, tradeDefaults(r.category, r.subtype, r.name), city);
+const services = previewServices(sd, tradeDefaults(r.category, r.subtype, r.name), city, r.name);
 const about = sd?.about?.length ? sd.about.slice(0, 2) : (r.description ? [r.description] : []);
 const facts = sd?.facts ?? [];
 const areas = sd?.areas?.length ? sd.areas : [city, 'Broward County'];

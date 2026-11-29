@@ -37,11 +37,13 @@ const stem = (w: string) => w.replace(/(ies)$/, 'y').replace(/(ing|es|s)$/, '');
 const keywords = (title: string) => title.toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').split(/[\s/]+/).filter((w) => w.length > 2 && !STOP.has(w)).map(stem).filter((w) => w.length > 2);
 
 /** A sentence from their own site that talks about this service, if there is one. */
-export function sentenceFor(sd: SiteData | null, title: string): string | null {
+export function sentenceFor(sd: SiteData | null, title: string, used: Set<string> = new Set()): string | null {
   const ws = keywords(title);
   if (!sd?.sentences?.length || !ws.length) return null;
   const has = (s: string, w: string) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(s);
-  return sd.sentences.find((s) => ws.every((w) => has(s, w))) ?? (ws.length > 1 ? sd.sentences.find((s) => ws.filter((w) => has(s, w)).length >= Math.ceil(ws.length / 2)) ?? null : null);
+  const hit = sd.sentences.find((s) => !used.has(s) && ws.every((w) => has(s, w))) ?? null;
+  if (hit) used.add(hit);
+  return hit;
 }
 
 /**
@@ -49,15 +51,18 @@ export function sentenceFor(sd: SiteData | null, title: string): string | null {
  * site actually mentions, each described in their own words. Returns [] when there isn't enough to show (the section is hidden).
  * Businesses with no website get the trade's typical services with plain descriptions.
  */
-export function previewServices(sd: SiteData | null, defaults: string[], city: string): Service[] {
+export function previewServices(sd: SiteData | null, defaults: string[], city: string, name = ''): Service[] {
   if (!sd) {
     const lines = [(t: string) => `Fast, reliable ${t.toLowerCase()} in ${city} and nearby.`, (t: string) => `${t} done right the first time, with a clear quote up front.`,
       (t: string) => `Tell us what you need and we'll schedule ${t.toLowerCase()} at a time that works for you.`, (t: string) => `Upfront pricing and friendly service for ${t.toLowerCase()}.`];
     return defaults.map((t, i) => ({ title: t, text: lines[i % lines.length](t) }));
   }
-  const own = sd.services.map((x) => ({ ...x, text: x.text || sentenceFor(sd, x.title) || '' }));
+  const used = new Set<string>(sd.services.map((x) => x.text).filter(Boolean));
+  const nameKey = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const isName = (t: string) => { const k = t.toLowerCase().replace(/[^a-z0-9]/g, ''); return !!nameKey && (k === nameKey || nameKey.includes(k) || k.includes(nameKey)); };
+  const own = sd.services.filter((x) => !isName(x.title)).map((x) => ({ ...x, text: x.text || sentenceFor(sd, x.title, used) || '' }));
   const seen = new Set(own.map((x) => x.title.toLowerCase()));
-  const mentioned = defaults.filter((t) => !seen.has(t.toLowerCase())).map((t) => ({ title: t, text: sentenceFor(sd, t) ?? '' })).filter((x) => x.text);
+  const mentioned = defaults.filter((t) => !seen.has(t.toLowerCase())).map((t) => ({ title: t, text: sentenceFor(sd, t, used) ?? '' })).filter((x) => x.text);
   const out = [...own.filter((x) => x.text), ...mentioned, ...own.filter((x) => !x.text)].slice(0, 6);
   return out.filter((x) => x.text).length >= 2 ? out : [];
 }
@@ -163,7 +168,7 @@ export async function hgsAutopilot(env: Env, perRun = 4) {
     const row = await db.prepare(`SELECT site_status, site_data FROM hgs_prospects WHERE business_id = ?`).bind(r.business_id).first<any>();
     const sd: SiteData | null = row?.site_data ? JSON.parse(row.site_data) : null;
     const city = r.city_slug && r.city_slug !== 'unincorporated-broward' ? CITY_NAMES[r.city_slug] : 'Broward County';
-    const problems = previewProblems({ site_status: row.site_status, website: r.website }, sd, previewServices(sd, tradeDefaults(r.category, r.subtype, r.name), city));
+    const problems = previewProblems({ site_status: row.site_status, website: r.website }, sd, previewServices(sd, tradeDefaults(r.category, r.subtype, r.name), city, r.name));
     if (problems.length) { await setAside(problems.join('; ')); continue; }
     const res = await sendPreview(env, r.business_id);
     if (res === 'sent') { sent++; room--; }
