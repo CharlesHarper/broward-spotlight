@@ -16,7 +16,7 @@ if (!r || (r.picked_at && Date.parse(r.picked_at.replace(' ', 'T') + 'Z') < Date
 // Count real visits. Link scanners and our own admin checks don't count.
 const ua = Astro.request.headers.get('user-agent') ?? '';
 const bot = /bot|crawl|spider|preview|scanner|proofpoint|mimecast|barracuda|safelinks|headless|curl|python|go-http/i.test(ua);
-if (!bot && Astro.url.searchParams.get('me') !== '1') {
+if (!bot && r.sent_at && Astro.url.searchParams.get('me') !== '1') {
   const due = !r.viewed_at || Date.parse(r.viewed_at.replace(' ', 'T') + 'Z') < Date.now() - 6 * 3600e3;
   await db.prepare(`UPDATE hgs_prospects SET views = views + 1, viewed_at = datetime('now') WHERE business_id = ?`).bind(r.business_id).run();
   if (due) await hgsPost(db, 'hgs_preview_viewed', { email: r.email ?? '', business_name: r.name, preview_url: Astro.url.toString().split('?')[0], views: r.views + 1 });

@@ -95,7 +95,7 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
                 <td><small>{issues.map((i) => ISSUES[i]?.label ?? i).join(', ')}</small><br /><small class="muted">score {r.score}</small></td>
                 <td><small>{email ?? '—'}</small></td>
                 <td>{pickable ? <input name={`first_${r.business_id}`} maxlength="40" placeholder="optional" value={r.first_name ?? ''} style="width:110px" /> : (r.first_name ?? '')}</td>
-                {view !== 'new' && <td><small>{r.token ? <a href={`${site}/p/${r.token}`} target="_blank">open</a> : ''}{r.views ? ` · ${r.views} views` : ''}</small></td>}
+                {view !== 'new' && <td><small>{r.token ? <a href={`${site}/p/${r.token}?me=1`} target="_blank">open</a> : ''}{r.views ? ` · ${r.views} views` : ''}</small></td>}
               </tr>
             );
           })}</tbody>
