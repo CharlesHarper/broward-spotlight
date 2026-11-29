@@ -42,7 +42,7 @@ function contentOf(html: string) {
 }
 
 const UI_NAME = /(arrow|chevron|button|btn[-_]|[-_/]bg[-_.]|background|hover|bullet|divider|shadow|gradient|overlay|pattern|texture|placeholder|loader|spinner)/i;
-const GENERIC = /^(home|menu|contact( us)?|about( us)?|services?|our services|reach us( quickly)?|recent (projects|posts|news)|news|blog|faqs?|testimonials?|reviews?|follow us|quick links|get in touch|call (us )?(now|today)|learn more|read more|request (a )?(quote|service)|schedule.*|search|login|cart|privacy|sitemap|copyright.*|welcome.*|gallery|photos|location|hours|map|directions|areas? (we )?serve[d]?|service areas?|why choose us\??|subscribe.*|newsletter)$/i;
+const GENERIC = /^(home|menu|contact( us)?|about( us)?|services?|our services|reach us( quickly)?|recent (projects|posts|news)|news|blog|faqs?|testimonials?|reviews?|follow us|quick links|get in touch|call (us )?(now|today)|learn more|read more|request (a )?(quote|service)|schedule.*|search|login|cart|privacy|sitemap|copyright.*|welcome.*|gallery|photos|location|hours|map|directions|areas? (we )?serve[d]?|service areas?|why choose us\??|subscribe.*|newsletter|(our )?clients|(our )?partners|careers|jobs|employment|(our |meet the )?team|staff|specials|coupons|resources|links|portfolio|(recent |our )?(work|projects)|events|press|media|affiliations|certifications|payment.*|social|connect.*|stay connected)$/i;
 
 function headingsWithText(html: string) {
   const c = contentOf(html);
