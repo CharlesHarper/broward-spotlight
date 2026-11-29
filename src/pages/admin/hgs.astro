@@ -2,7 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import { env } from '../../lib/util';
 import { CATEGORIES, CITY_NAMES, categoryLabel } from '../../lib/shared';
-import { ensureHgs, hgsWebhook, ISSUES } from '../../lib/hgs';
+import { ensureHgs, hgsWebhook, ISSUES, cleanEmail, BIG_NAMES } from '../../lib/hgs';
 
 // Harper Growth Systems prospects found from Broward Spotlight listings.
 const e = env(Astro.locals);
@@ -25,9 +25,20 @@ if (cat) { where.push(`b.category = ?`); binds.push(cat); }
 if (city) { where.push(`b.city_slug = ?`); binds.push(city); }
 if (kind) { where.push(`h.site_status = ?`); binds.push(kind); }
 if (view === 'new' && withEmail) where.push(`COALESCE(h.email, b.contact_email) IS NOT NULL`);
-const { results: rows } = await db.prepare(`SELECT h.*, b.name, b.slug, b.city_slug, b.category, b.subtype, b.phone, b.website, b.contact_email
+const { results: rawRows } = await db.prepare(`SELECT h.*, b.name, b.slug, b.city_slug, b.category, b.subtype, b.phone, b.website, b.contact_email
   FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE ${where.join(' AND ')}
-  ORDER BY ${view === 'sent' ? 'h.sent_at DESC' : 'h.score DESC, b.claimed DESC, b.name'} LIMIT 100`).bind(...binds).all<any>();
+  ORDER BY ${view === 'sent' ? 'h.sent_at DESC' : 'h.score DESC, b.claimed DESC, b.name'} LIMIT 200`).bind(...binds).all<any>();
+// One row per business: drop big brands, rows without a usable email (when filtering by email), and repeats of the same email or website.
+const seenKey = new Set<string>();
+const rows = rawRows.filter((r) => {
+  r.clean_email = cleanEmail(r.email ?? r.contact_email);
+  if (view === 'new' && BIG_NAMES.test(r.name)) return false;
+  if (view === 'new' && withEmail && !r.clean_email) return false;
+  const k = r.clean_email ?? (r.website ?? '').toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+  if (k && seenKey.has(k)) return false;
+  if (k) seenKey.add(k);
+  return true;
+});
 const stats = await db.prepare(`SELECT COUNT(*) AS checked, SUM(site_status = 'weak') AS weak, SUM(site_status = 'dead') AS dead, SUM(site_status = 'none') AS none,
   SUM(sent_at IS NOT NULL) AS sent, SUM(views > 0) AS viewed, SUM(email IS NOT NULL) AS emails FROM hgs_prospects`).first<any>();
 const hook = await hgsWebhook(db);
@@ -76,7 +87,7 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
           <thead><tr><th>Pick</th><th>Business</th><th>What's wrong</th><th>Email</th><th>First name</th>{view !== 'new' && <th>Preview</th>}</tr></thead>
           <tbody>{rows.map((r) => {
             const issues: string[] = JSON.parse(r.issues ?? '[]');
-            const email = r.email ?? r.contact_email;
+            const email = r.clean_email;
             return (
               <tr>
                 <td>{pickable ? <input type="checkbox" name="id" value={r.business_id} aria-label={`Pick ${r.name}`} /> : r.sent_at?.slice(0, 10)}</td>

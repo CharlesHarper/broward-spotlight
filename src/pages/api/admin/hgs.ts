@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { env, str, token } from '../../../lib/util';
 import { CITY_NAMES, categoryLabel } from '../../../lib/shared';
-import { ensureHgs, hgsPost, topPitch, ISSUES } from '../../../lib/hgs';
+import { ensureHgs, hgsPost, topPitch, ISSUES, cleanEmail } from '../../../lib/hgs';
 
 const SAMPLE = { email: 'sample.prospect@example.com', first_name: 'Sam', business_name: 'Sample Plumbing Co', city: 'Davie', category: 'Home services', phone: '9545550100',
   website: 'sampleplumbing.example', preview_url: 'https://browardspotlight.com/p/sample', problem: 'there\'s no tap-to-call button, so people on their phone have to copy your number by hand',
@@ -32,17 +32,20 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     return back(`Skipped ${ids.length}.`);
   }
   const site = e.SITE_URL.replace(/\/$/, '');
-  let sent = 0, built = 0, noEmail = 0;
+  let sent = 0, built = 0, noEmail = 0, dupes = 0;
   for (const id of ids) {
     const r = await db.prepare(`SELECT h.*, b.name, b.city_slug, b.category, b.subtype, b.phone, b.website, b.contact_email FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE h.business_id = ?`).bind(id).first<any>();
     if (!r) continue;
     const t = r.token ?? token(10);
     const first = str(f.get(`first_${id}`), 40) || r.first_name || null;
-    const email = r.email ?? r.contact_email ?? null;
+    const email = cleanEmail(r.email ?? r.contact_email);
     await db.prepare(`UPDATE hgs_prospects SET token = ?, first_name = ?, picked_at = COALESCE(picked_at, datetime('now')) WHERE business_id = ?`).bind(t, first, id).run();
     built++;
     if (go !== 'send') continue;
     if (!email) { noEmail++; continue; }
+    // Never email the same inbox twice (some businesses have more than one listing).
+    const already = await db.prepare(`SELECT 1 FROM hgs_prospects WHERE sent_at IS NOT NULL AND lower(email) = ? AND business_id != ? LIMIT 1`).bind(email, id).first();
+    if (already) { dupes++; continue; }
     const issues: string[] = JSON.parse(r.issues ?? '[]');
     const ok = await hgsPost(db, 'hgs_preview', {
       email, first_name: first ?? '', business_name: r.name, city: r.city_slug ? CITY_NAMES[r.city_slug] : 'Broward', category: categoryLabel(r.category),
@@ -50,9 +53,9 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
       problems: issues.map((i) => ISSUES[i]?.label ?? i).join(', '), has_website: r.site_status === 'none' ? 'no' : 'yes',
       tags: ['hgs-preview', 'broward-prospect'],
     });
-    if (ok) { sent++; await db.prepare(`UPDATE hgs_prospects SET sent_at = datetime('now') WHERE business_id = ?`).bind(id).run(); }
+    if (ok) { sent++; await db.prepare(`UPDATE hgs_prospects SET sent_at = datetime('now'), email = ? WHERE business_id = ?`).bind(email, id).run(); }
   }
   if (go !== 'send') return back(`Built ${built} preview${built === 1 ? '' : 's'}. Links are under "Previews built".`, 'ready');
-  const extra = [noEmail ? `${noEmail} had no email (preview built; send it yourself)` : '', sent < built - noEmail ? 'some didn\'t go out: check the HighLevel connection' : ''].filter(Boolean).join('; ');
+  const extra = [noEmail ? `${noEmail} had no email (preview built; send it yourself)` : '', dupes ? `${dupes} skipped because that inbox already got one` : '', sent < built - noEmail - dupes ? 'some didn\'t go out: check the HighLevel connection' : ''].filter(Boolean).join('; ');
   return back(`Sent ${sent} preview${sent === 1 ? '' : 's'}.${extra ? ` ${extra}.` : ''}`, 'sent');
 };

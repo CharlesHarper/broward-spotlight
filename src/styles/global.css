@@ -173,6 +173,9 @@ td.num { text-align: right; font-family: var(--font-mono); font-variant-numeric:
 .foot-grid { display: grid; gap: 24px; grid-template-columns: 1fr; }
 @media (min-width: 720px) { .foot-grid { grid-template-columns: 2fr 1fr 1fr; } }
 .foot-grid nav { display: grid; gap: 8px; font-size: 15px; }
+.foot-social { display: flex; gap: 20px; flex-wrap: wrap; margin: 4px 0 0; }
+.foot-social a { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; text-decoration: none; min-height: 44px; }
+.foot-social a:hover { color: var(--spot); }
 .site-foot .fine { font-size: 13px; line-height: 19px; opacity: .8; margin-top: 24px; }
 
 /* Pricing */

@@ -35,10 +35,24 @@ export function topPitch(issues: string[]) {
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const BAD_EMAIL = /(example\.|sentry|wixpress|godaddy|domain\.com|email\.com|yourdomain|\.png|\.jpg|\.gif|\.webp|@2x|noreply|no-reply|u003e)/i;
+/** Placeholder or role inboxes nobody reads, and big companies that aren't website prospects. */
+const JUNK_INBOX = /^(name\d*|email|user|your|yourname|test|copyright|privacy|legal|abuse|webmaster|postmaster|hostmaster|dmca)@/i;
+const BIG_DOMAINS = /@(autonation|lithia|penskeautomotive|groupauto|publix|walgreens|cvs|walmart|homedepot|lowes|marriott|hilton)\./i;
+export const BIG_NAMES = /\b(Mercedes-Benz|AutoNation|Toyota|Honda|Ford|Chevrolet|Nissan|Hyundai|Kia|BMW|Lexus|Audi|Volkswagen|Subaru|Jeep|Publix|Walgreens|CVS|Walmart|Target|Home Depot|Lowe's|Marriott|Hilton)\b/i;
 
-function pickEmail(html: string, host: string): string | null {
-  const mailtos = [...html.matchAll(/mailto:([^"'?>\s]+)/gi)].map((m) => decodeURIComponent(m[1]));
-  const found = [...mailtos, ...(html.match(EMAIL_RE) ?? [])].map((x) => x.toLowerCase().trim()).filter((x) => !BAD_EMAIL.test(x) && x.length < 80);
+const decodeEntities = (s: string) => s.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d))).replace(/&amp;/g, '&');
+/** A usable outreach email, or null: entity-decoded, lowercased, junk and big-company inboxes dropped. */
+export function cleanEmail(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const e = decodeEntities(raw).toLowerCase().trim();
+  if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(e) || BAD_EMAIL.test(e) || JUNK_INBOX.test(e) || BIG_DOMAINS.test(e)) return null;
+  return e;
+}
+
+function pickEmail(rawHtml: string, host: string): string | null {
+  const html = decodeEntities(rawHtml);
+  const mailtos = [...html.matchAll(/mailto:([^"'?>\s]+)/gi)].map((m) => { try { return decodeURIComponent(m[1]); } catch { return m[1]; } });
+  const found = [...mailtos, ...(html.match(EMAIL_RE) ?? [])].map((x) => cleanEmail(x)).filter((x): x is string => Boolean(x) && x!.length < 80);
   const base = host.replace(/^www\./, '');
   return found.find((x) => x.endsWith(`@${base}`)) ?? found[0] ?? null;
 }
