@@ -112,8 +112,8 @@ export async function queueSocial(db: D1Database, site: string) {
   // 1. Restaurant closures and reopenings from state inspection records (imported weekly, so they are spread over the days after).
   const { results: insp } = await db.prepare(`SELECT i.id, i.date, i.type, i.disposition, i.total_violations, i.high_priority, b.name, b.slug, b.city_slug, b.subtype
     FROM inspections i JOIN businesses b ON b.id = i.business_id
-    WHERE i.date >= date('now', '-12 days') AND b.status = 'active' AND b.city_slug IS NOT NULL
-      AND UPPER(i.disposition) LIKE '%EMERGENCY ORDER%' ORDER BY i.date, i.id`).all<any>();
+    WHERE i.date >= date('now', '-16 days') AND b.status = 'active' AND b.city_slug IS NOT NULL
+      AND (UPPER(i.disposition) LIKE '%EMERGENCY%' OR UPPER(i.disposition) LIKE '%ADMINISTRATIVE COMPLAINT%') ORDER BY i.date, i.id`).all<any>();
   const inspC: Candidate[] = [];
   for (const r of insp) {
     const plain = plainDisposition(r.disposition)?.short;
@@ -134,6 +134,16 @@ export async function queueSocial(db: D1Database, site: string) {
         ]),
         description: [`A Florida inspector issued an emergency closure order${why ? ` during a ${why.toLowerCase()}` : ''}.`, counts,
           `A closure lasts until the business fixes the problems and passes a follow-up visit. From the state's public inspection records. Full history:`].filter(Boolean).join(' ') });
+    } else if (plain === 'State case recommended' || plain === 'Recheck: state case recommended') {
+      const guid = `case-${r.id}`;
+      const recheck = plain.startsWith('Recheck');
+      const hp = Number(r.high_priority) || 0;
+      inspC.push({ guid, kind: 'case', link, image,
+        title: pick(guid, [
+          `${city}: a state inspector recommended a formal case for ${r.name} on ${day}.`,
+          `${r.name} in ${city} could face a state fine after its ${day} inspection.`,
+        ]),
+        description: `${recheck ? 'On a follow-up visit, some earlier violations were still not fixed, so the' : 'The'} inspector recommended an "administrative complaint", a formal state case that can lead to a fine.${hp ? ` The report lists ${hp} high-priority violation${hp === 1 ? '' : 's'}.` : ''} The business stays open. From the state's public inspection records. Full history:` });
     } else if (plain === 'Fixed and allowed to reopen') {
       const guid = `reopen-${r.id}`;
       inspC.push({ guid, kind: 'reopen', link, image,
@@ -146,7 +156,7 @@ export async function queueSocial(db: D1Database, site: string) {
     }
   }
   const seenInsp = await known(inspC.map((c) => c.guid));
-  for (const c of inspC) if (!seenInsp.has(c.guid)) add(c, 6);
+  for (const c of [...inspC.filter((x) => x.kind !== 'case'), ...inspC.filter((x) => x.kind === 'case')]) if (!seenInsp.has(c.guid)) add(c, 6);
 
   // 2. Newly verified businesses: the owner claimed the listing and checked the details.
   const { results: claims } = await db.prepare(`SELECT b.id, b.name, b.slug, b.city_slug, b.category, b.description,
@@ -156,12 +166,13 @@ export async function queueSocial(db: D1Database, site: string) {
   const claimC: Candidate[] = claims.filter((b) => CITY_NAMES[b.city_slug]).map((b) => {
     const city = CITY_NAMES[b.city_slug];
     const guid = `claimed-${b.id}`;
-    const kind = categoryLabel(b.category).toLowerCase();
+    const kind = b.category && b.category !== 'other' ? categoryLabel(b.category).toLowerCase() : '';
+    const a = /^[aeiou]/.test(kind) ? 'An' : 'A';
     return { guid, kind: 'claim', link: `${site}/business/${b.slug}`, image: abs(b.photo ? `/photo/${b.photo}.jpg` : cityPhotoUrl(b.city_slug)),
       title: pick(guid, [
         `Now verified on Broward Spotlight: ${b.name} in ${city}.`,
-        `Welcome to Broward Spotlight, ${b.name}! A ${kind} business in ${city}.`,
-        `${city} ${kind}: ${b.name} just verified its Broward Spotlight listing.`,
+        kind ? `Welcome to Broward Spotlight, ${b.name}! ${a} ${kind} business in ${city}.` : `Welcome to Broward Spotlight, ${b.name} in ${city}!`,
+        kind ? `${city} ${kind}: ${b.name} just verified its Broward Spotlight listing.` : `${b.name} in ${city} just verified its Broward Spotlight listing.`,
       ]),
       description: b.description ? `${firstSentence(b.description)} Hours, contact details and more, straight from the owner:` : `The owner verified the listing, so the hours and contact details come straight from the business. See it here:` };
   });
@@ -170,17 +181,18 @@ export async function queueSocial(db: D1Database, site: string) {
 
   // 3. City news: official city websites and Broward headlines from local TV newsrooms. At most one per city every three days.
   const { results: news } = await db.prepare(`SELECT i.id, i.city_slug, i.title, i.source, i.summary FROM city_items i
-    WHERE i.kind = 'news' AND i.city_slug IS NOT NULL AND COALESCE(i.published_at, i.fetched_at) >= datetime('now', '-20 hours')
+    WHERE i.kind = 'news' AND i.city_slug IS NOT NULL AND COALESCE(i.published_at, i.fetched_at) >= datetime('now', '-30 hours')
     ORDER BY COALESCE(i.published_at, i.fetched_at) DESC LIMIT 40`).all<any>();
   const { results: recentNews } = await db.prepare(`SELECT link FROM social_queue WHERE kind = 'news' AND post_at >= datetime('now', '-3 days')`).all<{ link: string }>();
-  const cityDone = new Set(recentNews.map((r) => r.link.match(/\/city\/([^/]+)\//)?.[1]).filter(Boolean));
+  const cityDone = new Set(recentNews.map((r) => r.link.match(/\/city\/([^/]+)\//)?.[1] ?? (r.link.endsWith('/news') ? 'broward' : null)).filter(Boolean));
   const newsC: Candidate[] = [];
   for (const n of news) {
-    const city = CITY_NAMES[n.city_slug]; if (!city || cityDone.has(n.city_slug)) continue;
+    const county = n.city_slug === 'broward';
+    const city = county ? 'Broward' : CITY_NAMES[n.city_slug]; if (!city || cityDone.has(n.city_slug)) continue;
     const station = /news|nbc|wsvn|local 10/i.test(n.source ?? '') && !/^(city|town|village) of/i.test(n.source ?? '');
     const guid = `news-${n.id}`;
     const headline = String(n.title).replace(/\s+/g, ' ').trim();
-    newsC.push({ guid, kind: 'news', link: `${site}/city/${n.city_slug}/news`, image: abs(cityPhotoUrl(n.city_slug)),
+    newsC.push({ guid, kind: 'news', link: county ? `${site}/news` : `${site}/city/${n.city_slug}/news`, image: county ? `${site}/og.png` : abs(cityPhotoUrl(n.city_slug)),
       title: station ? pick(guid, [`${city} in the news: ${headline}`, `${headline} (${city})`]) : pick(guid, [`From ${/^broward/i.test(n.source ?? '') ? 'Broward County' : `the ${n.source ?? city}`}: ${headline}`, `${city} update: ${headline}`]),
       description: station ? `Reported by ${n.source}. The story and more ${city} news:` : `${n.summary ? firstSentence(n.summary, 200) + ' ' : ''}More from ${city}:` });
     cityDone.add(n.city_slug);
@@ -208,6 +220,9 @@ export async function queueSocial(db: D1Database, site: string) {
     weekly.push({ guid: `week-events-${c.city_slug}-${week}`, kind: 'weekly', link: `${site}/city/${c.city_slug}/events`, image: abs(cityPhotoUrl(c.city_slug)),
       title: `This week in ${city}: ${top.join(', ')}${c.n > 3 ? ` and ${c.n - 3} more` : ''}.`, description: `Times and places for everything on the ${city} calendar:` });
   }
+  // Only one weekly batch per week, even if the first one went out late in the week.
+  const lastWeekly = await db.prepare(`SELECT 1 FROM social_queue WHERE kind = 'weekly' AND created_at >= datetime('now', '-6 days') LIMIT 1`).first();
+  if (lastWeekly) weekly.length = 0;
   const seenWeekly = await known(weekly.map((c) => c.guid));
   for (const c of weekly) if (!seenWeekly.has(c.guid)) add(c, 4);
 
