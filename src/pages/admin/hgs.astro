@@ -104,6 +104,7 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
           <div class="row" style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn btn-primary" name="go" value="send">Build previews and send</button>
             <button class="btn" name="go" value="preview">Build previews only</button>
+            {view === 'ready' && <button class="btn" name="go" value="refresh">Re-read their site and rebuild</button>}
             <button class="btn" name="go" value="skip">Skip these</button>
           </div>
         )}

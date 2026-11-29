@@ -3,6 +3,7 @@ import { env } from '../../lib/util';
 import { CITY_NAMES, categoryLabel } from '../../lib/shared';
 import { ensureHgs, hgsPost, ISSUES } from '../../lib/hgs';
 import { subcatOf } from '../../lib/subcats';
+import type { SiteData } from '../../lib/sitegrab';
 
 // A concept website for one prospect, made by Harper Growth Systems. Clearly labeled as a preview; the form doesn't send anything.
 const e = env(Astro.locals);
@@ -77,6 +78,37 @@ const fixes = issues.filter((i) => ISSUES[i]).map((i) => ({
 const host = r.website ? r.website.replace(/^https?:\/\//, '').replace(/\/.*$/, '') : null;
 Astro.response.headers.set('Cache-Control', 'no-store');
 Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+
+// ---- Their own website's content, read when the preview was built (see lib/sitegrab.ts) ----
+const sd: SiteData | null = r.site_data ? JSON.parse(r.site_data) : null;
+const img = (i: number) => `/p/img/${t}/${i}`;
+const photos = (sd?.images ?? []).filter((x) => x.i !== sd?.logo);
+const heroImg = photos.find((x) => x.w >= 700) ?? photos[0] ?? null;
+const rest = photos.filter((x) => x !== heroImg);
+const logoImg = sd && sd.logo !== null ? sd.images.find((x) => x.i === sd.logo) : null;
+
+// Brand colors: theirs when we found any, otherwise the theme's. Buttons get a shade dark enough for white text.
+const hexToRgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const lum = (h: string) => { const [r_, g, b] = hexToRgb(h).map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r_ + 0.7152 * g + 0.0722 * b; };
+const shade = (h: string, f: number) => `#${hexToRgb(h).map((v) => Math.round(v * f).toString(16).padStart(2, '0')).join('')}`;
+let brand = sd?.colors?.find((c) => /^#[0-9a-f]{6}$/i.test(c)) ?? th.accent;
+for (let k = 0; k < 8 && lum(brand) > 0.18; k++) brand = shade(brand, 0.85);
+const brand2 = sd?.colors?.find((c) => /^#[0-9a-f]{6}$/i.test(c) && c !== sd?.colors?.[0]) ?? null;
+const ink = shade(brand, 0.28);
+
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s);
+const tradeWords = /(repair|install|service|plumb|electric|roof|a\/?c|hvac|air|clean|pool|lawn|landscap|pest|paint|tint|detail|salon|barber|nail|dental|law|legal|account|insur|realt|clinic|therapy|care|construction|contractor|remodel|cabinet|floor|glass|tire|tow|auto|body|moving|movers|storage|fitness|gym|school|academy|vet|pet|groom|restaurant|cafe|bakery|catering)/i;
+const heroTitle = sd?.headline && sd.headline.length <= 70 && tradeWords.test(sd.headline) ? sd.headline : `${type} in ${city}, FL`;
+const heroSub = sd?.tagline ?? (sd?.about?.[0] ? clip(sd.about[0], 170) : th.sub);
+const services = sd && sd.services.length >= 2 ? sd.services.slice(0, 6) : (sc && SECTIONS[sc.slug] ? SECTIONS[sc.slug] : th.sections).map((x) => ({ title: x, text: '' }));
+const genericText = (title: string) => `${title} for homes and businesses in ${city} and nearby. Tell us what you need and get a clear quote.`;
+const about = sd?.about?.length ? sd.about.slice(0, 2) : (r.description ? [r.description] : []);
+const facts = sd?.facts ?? [];
+const areas = sd?.areas?.length ? sd.areas : [city, 'Broward County'];
+const testimonials = sd?.testimonials ?? [];
+const gallery = rest.slice(services.length >= 3 ? 3 : 0, (services.length >= 3 ? 3 : 0) + 6);
+const year = new Date().getUTCFullYear();
+const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?key=${e.GOOGLE_MAPS_KEY}&q=${encodeURIComponent([r.name, r.address, city, 'FL', r.zip].filter(Boolean).join(', '))}` : null;
 ---
 <!doctype html>
 <html lang="en">
@@ -85,90 +117,260 @@ Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
   <title>{`${r.name}: website concept preview`}</title>
-  <style define:vars={{ bg: th.bg, ink: th.ink, accent: th.accent, soft: th.soft }}>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style define:vars={{ brand, ink, brand2: brand2 ?? brand, hero: heroImg ? `url(${img(heroImg.i)})` : 'none' }}>
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a1f24; background: #fff; line-height: 1.6; -webkit-font-smoothing: antialiased; }
     a { color: inherit; }
-    .ribbon { background: #111; color: #fff; font-size: 13px; padding: 8px 16px; text-align: center; }
-    .ribbon a { color: #9fe3cf; }
-    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
-    header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; }
-    .logo { font-weight: 800; font-size: 20px; letter-spacing: -.01em; }
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 20px; border-radius: 999px; font-weight: 700; text-decoration: none; border: 0; cursor: pointer; font-size: 16px; }
-    .btn-accent { background: var(--accent); color: #fff; }
-    .btn-ghost { border: 2px solid currentColor; background: transparent; }
-    .hero { padding: 48px 0 40px; display: grid; gap: 28px; }
-    @media (min-width: 860px) { .hero { grid-template-columns: 1.2fr 1fr; align-items: start; padding: 72px 0 56px; } }
-    h1 { font-size: clamp(32px, 6vw, 54px); line-height: 1.05; margin: 0 0 14px; letter-spacing: -.02em; }
-    .sub { font-size: 18px; opacity: .85; max-width: 44ch; margin: 0 0 24px; }
-    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
-    .card { background: var(--soft); border-radius: 18px; padding: 22px; box-shadow: 0 10px 30px rgba(0,0,0,.12); color: var(--ink); }
-    .card h2 { margin: 0 0 12px; font-size: 20px; }
-    label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
-    input, textarea { font: inherit; padding: 12px; border-radius: 10px; border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; }
-    textarea { min-height: 90px; }
-    .demo-note { font-size: 13px; opacity: .75; margin: 8px 0 0; }
-    .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); padding: 8px 0 48px; }
-    .tile { background: var(--soft); border-radius: 16px; padding: 20px; min-height: 120px; color: var(--ink); }
-    .tile b { display: block; font-size: 17px; margin-bottom: 6px; }
-    .tile small { opacity: .65; }
-    .band { padding: 40px 0; border-top: 1px solid rgba(127,127,127,.2); }
-    .fix { background: #fff; color: #1b1b1b; border-radius: 18px; padding: 24px; margin: 32px 0 48px; border: 2px dashed #1f6f5c; }
-    .fix h2 { margin-top: 0; }
-    .fix li { margin: 6px 0; }
-    .callbar { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 16px; background: var(--bg); border-top: 1px solid rgba(127,127,127,.25); }
-    .callbar .btn { flex: 1; }
-    @media (min-width: 860px) { .callbar { display: none; } }
-    footer { padding: 24px 0 40px; font-size: 13px; opacity: .7; }
+    img { max-width: 100%; display: block; }
+    .wrap { max-width: 1160px; margin: 0 auto; padding: 0 20px; }
+    .ribbon { background: #0b0d10; color: #d7dde3; font-size: 13px; padding: 8px 16px; text-align: center; }
+    .ribbon a { color: #8ee6c8; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; padding: 0 24px; border-radius: 10px; font-weight: 700; text-decoration: none; border: 0; cursor: pointer; font-size: 16px; font-family: inherit; transition: transform .15s, box-shadow .15s; }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(0,0,0,.18); }
+    .btn-brand { background: var(--brand); color: #fff; }
+    .btn-light { background: #fff; color: var(--ink); }
+    .btn-line { border: 2px solid rgba(255,255,255,.7); color: #fff; background: transparent; }
+    /* Header */
+    .top { position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,.96); backdrop-filter: blur(8px); border-bottom: 1px solid #eceff2; }
+    .top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 76px; }
+    .brandmark { display: flex; align-items: center; gap: 12px; text-decoration: none; font-weight: 800; font-size: 20px; color: var(--ink); letter-spacing: -.01em; }
+    .brandmark img { max-height: 52px; width: auto; }
+    .menu { display: none; gap: 28px; font-weight: 600; font-size: 15px; }
+    .menu a { text-decoration: none; color: #3b4651; }
+    .menu a:hover { color: var(--brand); }
+    @media (min-width: 900px) { .menu { display: flex; } }
+    .top .call { white-space: nowrap; }
+    .top .call small { display: block; font-size: 11px; font-weight: 600; opacity: .8; line-height: 1; }
+    /* Hero */
+    .hero { position: relative; color: #fff; background: linear-gradient(100deg, color-mix(in srgb, var(--ink) 94%, transparent) 0%, color-mix(in srgb, var(--ink) 78%, transparent) 45%, color-mix(in srgb, var(--ink) 25%, transparent) 100%), var(--hero) center/cover no-repeat, var(--ink); }
+    .hero .wrap { display: grid; gap: 36px; padding-top: 64px; padding-bottom: 72px; }
+    @media (min-width: 960px) { .hero .wrap { grid-template-columns: 1.25fr .9fr; align-items: center; padding-top: 96px; padding-bottom: 104px; } }
+    .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #fff; background: rgba(255,255,255,.14); padding: 6px 12px; border-radius: 999px; margin-bottom: 18px; }
+    .hero h1 { font-size: clamp(36px, 5.4vw, 60px); line-height: 1.05; letter-spacing: -.025em; margin: 0 0 18px; font-weight: 800; text-wrap: balance; }
+    .hero p.lead { font-size: 19px; color: rgba(255,255,255,.88); max-width: 52ch; margin: 0 0 28px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+    .chips span { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.22); padding: 8px 14px; border-radius: 999px; }
+    .chips span::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #5be0a6; }
+    .quote { background: #fff; color: #1a1f24; border-radius: 18px; padding: 28px; box-shadow: 0 30px 60px rgba(0,0,0,.35); }
+    .quote h2 { margin: 0 0 4px; font-size: 22px; letter-spacing: -.01em; }
+    .quote .hint { margin: 0 0 18px; font-size: 14px; color: #5d6873; }
+    .quote label { display: grid; gap: 6px; font-size: 13px; font-weight: 700; color: #3b4651; margin-bottom: 12px; }
+    .quote input, .quote textarea, .quote select { font: inherit; font-size: 15px; padding: 12px 14px; border-radius: 10px; border: 1px solid #d5dbe1; background: #f8fafb; color: inherit; }
+    .quote textarea { min-height: 84px; resize: vertical; }
+    .quote .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .demo-note { font-size: 12px; color: #6b7682; margin: 10px 0 0; text-align: center; }
+    /* Trust strip */
+    .strip { background: #f4f6f8; border-bottom: 1px solid #e6eaee; }
+    .strip .wrap { display: flex; flex-wrap: wrap; gap: 14px 40px; justify-content: center; padding-top: 22px; padding-bottom: 22px; font-weight: 700; color: var(--ink); }
+    .strip b { color: var(--brand); }
+    /* Sections */
+    section.block { padding: 88px 0; }
+    .kicker { color: var(--brand); font-weight: 800; letter-spacing: .1em; text-transform: uppercase; font-size: 13px; margin: 0 0 10px; }
+    h2.title { font-size: clamp(28px, 3.6vw, 42px); line-height: 1.12; letter-spacing: -.02em; margin: 0 0 14px; color: var(--ink); text-wrap: balance; }
+    .intro { color: #56616c; font-size: 18px; max-width: 60ch; margin: 0 0 40px; }
+    .services { display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+    .svc { border: 1px solid #e6eaee; border-radius: 16px; overflow: hidden; background: #fff; display: flex; flex-direction: column; transition: box-shadow .2s, transform .2s; }
+    .svc:hover { box-shadow: 0 18px 40px rgba(16,24,32,.12); transform: translateY(-3px); }
+    .svc .ph { aspect-ratio: 16/10; background: linear-gradient(135deg, var(--brand), var(--ink)); }
+    .svc .ph img { width: 100%; height: 100%; object-fit: cover; }
+    .svc .ph.empty { display: grid; place-items: center; color: rgba(255,255,255,.9); font-weight: 800; font-size: 44px; }
+    .svc .body { padding: 22px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+    .svc h3 { margin: 0; font-size: 19px; color: var(--ink); }
+    .svc p { margin: 0; color: #56616c; font-size: 15px; }
+    .svc a.more { margin-top: auto; padding-top: 8px; font-weight: 700; color: var(--brand); text-decoration: none; }
+    .about { display: grid; gap: 48px; align-items: center; }
+    @media (min-width: 900px) { .about { grid-template-columns: 1fr 1fr; } }
+    .about .pic { border-radius: 20px; overflow: hidden; box-shadow: 0 30px 60px rgba(16,24,32,.18); aspect-ratio: 4/3; background: var(--ink); }
+    .about .pic img { width: 100%; height: 100%; object-fit: cover; }
+    .about p { color: #3f4a55; font-size: 17px; }
+    .gallery { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .gallery figure { margin: 0; border-radius: 14px; overflow: hidden; aspect-ratio: 4/3; background: #eef1f4; }
+    .gallery img { width: 100%; height: 100%; object-fit: cover; transition: transform .4s; }
+    .gallery figure:hover img { transform: scale(1.05); }
+    .reviews { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+    .review { background: #f4f6f8; border-radius: 16px; padding: 26px; }
+    .review .stars { color: #f5a623; letter-spacing: 2px; margin-bottom: 10px; }
+    .review p { margin: 0; color: #2c3640; }
+    .areas { display: flex; flex-wrap: wrap; gap: 10px; }
+    .areas span { background: #fff; border: 1px solid #dfe4e9; padding: 8px 16px; border-radius: 999px; font-weight: 600; color: var(--ink); }
+    .alt { background: #f7f9fb; }
+    .cta { background: linear-gradient(120deg, var(--brand), var(--ink)); color: #fff; padding: 64px 0; }
+    .cta .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 24px; }
+    .cta h2 { margin: 0; font-size: clamp(26px, 3.4vw, 38px); letter-spacing: -.02em; max-width: 22ch; }
+    .contact { display: grid; gap: 32px; }
+    @media (min-width: 900px) { .contact { grid-template-columns: 1fr 1.3fr; } }
+    .contact dl { margin: 0; display: grid; gap: 18px; }
+    .contact dt { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--brand); }
+    .contact dd { margin: 4px 0 0; font-size: 17px; color: #2c3640; white-space: pre-line; }
+    .map { border-radius: 16px; overflow: hidden; min-height: 320px; background: #e9edf1; }
+    .map iframe { width: 100%; height: 100%; min-height: 320px; border: 0; }
+    footer.site { background: var(--ink); color: rgba(255,255,255,.75); padding: 36px 0; font-size: 14px; }
+    footer.site .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+    /* Harper Growth Systems note (not part of the concept site) */
+    .hgs { background: #0b0d10; color: #e8ecef; padding: 56px 0 120px; }
+    .hgs .box { border: 1px solid #2b333b; border-radius: 18px; padding: 32px; background: #12161b; }
+    .hgs h2 { margin: 0 0 6px; font-size: 26px; }
+    .hgs .muted { color: #9aa6b2; }
+    .hgs ul { padding-left: 20px; }
+    .hgs li { margin: 8px 0; }
+    .hgs .btn { background: #1fb985; color: #062018; }
+    .callbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 10px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: #fff; box-shadow: 0 -6px 20px rgba(0,0,0,.12); }
+    .callbar .btn { flex: 1; min-height: 52px; }
+    @media (min-width: 900px) { .callbar { display: none; } }
   </style>
 </head>
 <body>
-  <div class="ribbon">Concept preview made for {r.name} by <a href="https://tryharpergrowth.com" target="_blank" rel="noopener">Harper Growth Systems</a>. Not a live site; the form below doesn't send anything.</div>
-  <div class="wrap">
-    <header class="top">
-      <span class="logo">{r.name}</span>
-      {phone && <a class="btn btn-accent" href={`tel:+1${phone}`}>Call {phoneFmt}</a>}
-    </header>
-    <section class="hero">
+  <div class="ribbon">Website concept made for {r.name} by <a href="#hgs">Harper Growth Systems</a>{sd ? ', using content and photos from your current site' : ''}. Preview only: the form doesn't send anything.</div>
+
+  <header class="top">
+    <div class="wrap">
+      <a class="brandmark" href="#">{logoImg ? <img src={img(logoImg.i)} alt={r.name} /> : r.name}</a>
+      <nav class="menu"><a href="#services">Services</a>{about.length > 0 && <a href="#about">About</a>}{(gallery.length >= 3) && <a href="#work">Our work</a>}{testimonials.length > 0 && <a href="#reviews">Reviews</a>}<a href="#contact">Contact</a></nav>
+      {phone ? <a class="btn btn-brand call" href={`tel:+1${phone}`}><span><small>Call now</small>{phoneFmt}</span></a> : <a class="btn btn-brand" href="#quote">{th.cta}</a>}
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="wrap">
       <div>
-        <h1>{th.hero}</h1>
-        <p class="sub">{th.sub}</p>
+        <span class="eyebrow">{city}, Florida</span>
+        <h1>{heroTitle}</h1>
+        <p class="lead">{heroSub}</p>
         <div class="actions">
-          <a class="btn btn-accent" href="#quote">{th.cta}</a>
-          {phone && <a class="btn btn-ghost" href={`tel:+1${phone}`}>Call {phoneFmt}</a>}
+          <a class="btn btn-light" href="#quote">{th.cta}</a>
+          {phone && <a class="btn btn-line" href={`tel:+1${phone}`}>Call {phoneFmt}</a>}
         </div>
+        {facts.length > 0 && <div class="chips">{facts.map((f) => <span>{f}</span>)}</div>}
       </div>
-      <form class="card" id="quote" onsubmit="event.preventDefault(); this.querySelector('.demo-note').textContent = 'On your live site, this request would go straight to your phone and inbox.';">
+      <form class="quote" id="quote" onsubmit="event.preventDefault(); this.querySelector('.demo-note').textContent = 'On your live site, this request goes straight to your phone and inbox, and the customer gets a text back right away.';">
         <h2>{th.cta}</h2>
-        <label>Name <input autocomplete="off" /></label>
-        <label>Mobile number <input type="tel" autocomplete="off" /></label>
-        {th.fields.map(([l, k]) => <label>{l}{k === 'textarea' ? <textarea></textarea> : <input autocomplete="off" />}</label>)}
-        <button class="btn btn-accent" type="submit" style="width:100%">Send request</button>
+        <p class="hint">Takes 30 seconds. We'll get back to you fast.</p>
+        <div class="row2"><label>Name <input autocomplete="off" /></label><label>Phone <input type="tel" autocomplete="off" /></label></div>
+        {services.length > 1 && <label>Service <select>{services.map((x) => <option>{x.title}</option>)}</select></label>}
+        <label>{th.fields.find(([, k]) => k === 'textarea')?.[0] ?? 'How can we help?'} <textarea></textarea></label>
+        <button class="btn btn-brand" type="submit" style="width:100%">Send request</button>
         <p class="demo-note">Preview only: nothing is sent.</p>
       </form>
-    </section>
-    <section>
-      <div class="grid">
-        {(sc && SECTIONS[sc.slug] ? SECTIONS[sc.slug] : r.category === 'auto' ? ['Services', 'Pricing', 'Our work', 'Reviews'] : th.sections).map((s) => <div class="tile"><b>{s}</b><small>Sample section. We'd fill this in with your real services, prices and photos.</small></div>)}
+    </div>
+  </section>
+
+  {(facts.length > 0 || areas.length > 0) && (
+    <div class="strip"><div class="wrap">
+      {facts.slice(0, 3).map((f) => <span>✓ {f}</span>)}
+      <span>Serving <b>{areas.slice(0, 3).join(', ')}</b>{areas.length > 3 ? ' and more' : ''}</span>
+    </div></div>
+  )}
+
+  <section class="block" id="services">
+    <div class="wrap">
+      <p class="kicker">What we do</p>
+      <h2 class="title">{sc && TRADE[sc.slug] ? TRADE[sc.slug] : 'Services'} from {r.name}</h2>
+      <p class="intro">{sd?.about?.[1] ? clip(sd.about[1], 200) : `Trusted by customers across ${areas.slice(0, 2).join(' and ')}. Pick a service to get a quote.`}</p>
+      <div class="services">
+        {services.map((x, i) => {
+          const ph = rest[i] ?? (i === 0 ? heroImg : null);
+          return (
+            <article class="svc">
+              {ph ? <div class="ph"><img src={img(ph.i)} alt={ph.alt || x.title} loading="lazy" /></div> : <div class="ph empty">{x.title.slice(0, 1)}</div>}
+              <div class="body">
+                <h3>{x.title}</h3>
+                <p>{clip(x.text || genericText(x.title), 190)}</p>
+                <a class="more" href="#quote">Get a quote →</a>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  </section>
+
+  {about.length > 0 && (
+    <section class="block alt" id="about">
+      <div class="wrap about">
+        <div>
+          <p class="kicker">About us</p>
+          <h2 class="title">{facts.find((f) => /since|years/i.test(f)) ? `${r.name}: ${facts.find((f) => /since|years/i.test(f))!.toLowerCase().replace(/^since/, 'serving you since')}` : `Meet ${r.name}`}</h2>
+          {about.map((p) => <p>{clip(p, 520)}</p>)}
+          <div class="actions" style="margin-top:20px"><a class="btn btn-brand" href="#quote">{th.cta}</a></div>
+        </div>
+        {(rest[services.length] ?? heroImg) && <div class="pic"><img src={img((rest[services.length] ?? heroImg)!.i)} alt={r.name} loading="lazy" /></div>}
       </div>
     </section>
-    <section class="band">
-      <h2 style="margin-top:0">Visit or call</h2>
-      <p>{r.address && r.address.length < 80 ? `${r.address}, ` : ''}{city}, FL{r.zip ? ` ${r.zip}` : ''}{phone ? ` · ${phoneFmt}` : ''}</p>
-      {r.hours && <p style="white-space:pre-line">{r.hours}</p>}
-      <p style="opacity:.7">Your Google reviews and a map would show here.</p>
+  )}
+
+  {gallery.length >= 3 && (
+    <section class="block" id="work">
+      <div class="wrap">
+        <p class="kicker">Our work</p>
+        <h2 class="title">Recent projects</h2>
+        <div class="gallery">{gallery.map((g) => <figure><img src={img(g.i)} alt={g.alt || r.name} loading="lazy" /></figure>)}</div>
+      </div>
     </section>
-    <section class="fix">
-      <h2>What this concept fixes{host ? ` compared with ${host}` : ''}</h2>
-      <ul>{(fixes.length ? fixes : ['A faster, cleaner site built around getting the phone to ring.']).map((x) => <li>{x}</li>)}</ul>
-      <p><strong>Want it live?</strong> Harper Growth Systems builds it with your real services, photos and reviews, connects your domain, hosts it and keeps it updated for $97 a month. Nothing upfront.</p>
+  )}
+
+  {testimonials.length > 0 && (
+    <section class="block alt" id="reviews">
+      <div class="wrap">
+        <p class="kicker">Reviews</p>
+        <h2 class="title">What customers say</h2>
+        <div class="reviews">{testimonials.map((q) => <blockquote class="review"><div class="stars">★★★★★</div><p>“{clip(q, 320)}”</p></blockquote>)}</div>
+      </div>
+    </section>
+  )}
+
+  <section class="block">
+    <div class="wrap">
+      <p class="kicker">Service area</p>
+      <h2 class="title">Proudly serving {areas.length > 2 ? 'South Florida' : city}</h2>
+      <div class="areas">{areas.map((a) => <span>{a}</span>)}</div>
+    </div>
+  </section>
+
+  <section class="cta">
+    <div class="wrap">
+      <h2>Ready when you are. Get a fast, no-pressure quote today.</h2>
       <div class="actions">
-        <a class="btn btn-accent" style="background:#1f6f5c" href={`mailto:charles@tryharpergrowth.com?subject=${encodeURIComponent(`Website for ${r.name}`)}`}>Email Charles</a>
+        <a class="btn btn-light" href="#quote">{th.cta}</a>
+        {phone && <a class="btn btn-line" href={`tel:+1${phone}`}>Call {phoneFmt}</a>}
       </div>
-      <p style="font-size:13px;opacity:.7;margin-bottom:0">Not interested? No problem: just ignore this, and this preview link stops working in 60 days.</p>
-    </section>
-    <footer>Concept by Harper Growth Systems for {r.name}. Business details come from public records and may be out of date.</footer>
-  </div>
-  {phone && <div class="callbar"><a class="btn btn-accent" href={`tel:+1${phone}`}>Call</a><a class="btn btn-ghost" href="#quote">{th.cta}</a></div>}
+    </div>
+  </section>
+
+  <section class="block" id="contact">
+    <div class="wrap contact">
+      <div>
+        <p class="kicker">Contact</p>
+        <h2 class="title">Visit or call {r.name}</h2>
+        <dl>
+          {phone && <div><dt>Phone</dt><dd><a href={`tel:+1${phone}`}>{phoneFmt}</a></dd></div>}
+          {(r.address && r.address.length < 80) && <div><dt>Address</dt><dd>{r.address}, {city}, FL {r.zip ?? ''}</dd></div>}
+          {(r.hours || sd?.hours) && <div><dt>Hours</dt><dd>{r.hours ?? sd?.hours}</dd></div>}
+        </dl>
+      </div>
+      {mapSrc ? <div class="map"><iframe src={mapSrc} loading="lazy" referrerpolicy="no-referrer-when-downgrade" title={`Map to ${r.name}`}></iframe></div> : <div class="map"></div>}
+    </div>
+  </section>
+
+  <footer class="site"><div class="wrap"><span>© {year} {r.name}. All rights reserved.</span><span>{city}, Florida</span></div></footer>
+
+  <section class="hgs" id="hgs">
+    <div class="wrap">
+      <div class="box">
+        <p class="muted" style="margin:0 0 6px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12px">From Harper Growth Systems</p>
+        <h2>What this concept fixes{host ? ` compared with ${host}` : ''}</h2>
+        <ul>{(fixes.length ? fixes : ['A faster, cleaner site built around getting the phone to ring.']).map((x) => <li>{x}</li>)}<li>Every request lands in one inbox with an instant text-back, so leads don't go cold.</li></ul>
+        <p><strong>Want it live?</strong> We build it with your real services, photos and reviews, connect your domain, host it and keep it updated for $97 a month. Nothing upfront.</p>
+        <div class="actions"><a class="btn" href={`mailto:charles@tryharpergrowth.com?subject=${encodeURIComponent(`Website for ${r.name}`)}`}>Email Charles</a></div>
+        <p class="muted" style="font-size:13px;margin-bottom:0">{sd ? `Text and photos above come from ${host ?? 'your current website'} and belong to ${r.name}. ` : ''}Not interested? No problem: just ignore this, and this preview link stops working in 60 days.</p>
+      </div>
+    </div>
+  </section>
+
+  {phone && <div class="callbar"><a class="btn btn-brand" href={`tel:+1${phone}`}>Call now</a><a class="btn btn-light" style="border:2px solid #dfe4e9" href="#quote">{th.cta}</a></div>}
 </body>
 </html>

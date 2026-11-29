@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { env, str, token } from '../../../lib/util';
 import { CITY_NAMES, categoryLabel } from '../../../lib/shared';
 import { ensureHgs, hgsPost, topPitch, ISSUES, cleanEmail } from '../../../lib/hgs';
+import { grabSite } from '../../../lib/sitegrab';
 
 const SAMPLE = { email: 'sample.prospect@example.com', first_name: 'Sam', business_name: 'Sample Plumbing Co', city: 'Davie', category: 'Home services', phone: '9545550100',
   website: 'sampleplumbing.example', preview_url: 'https://browardspotlight.com/p/sample', problem: 'there\'s no tap-to-call button, so people on their phone have to copy your number by hand',
@@ -24,7 +25,8 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     return back(url ? 'HighLevel connected. A sample was sent so the workflow can map the fields.' : 'HighLevel disconnected.');
   }
   if (action === 'sample') { const ok = await hgsPost(db, 'hgs_sample', SAMPLE); return back(ok ? 'Sample sent to HighLevel.' : 'Couldn\'t reach HighLevel. Check the webhook URL.'); }
-  const ids = f.getAll('id').map((x) => Number(x)).filter(Boolean).slice(0, 50);
+  // Each preview reads the business's website, so keep batches small.
+  const ids = f.getAll('id').map((x) => Number(x)).filter(Boolean).slice(0, 12);
   if (!ids.length) return back('Pick at least one business.');
   const go = str(f.get('go'));
   if (go === 'skip') {
@@ -40,6 +42,13 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     const first = str(f.get(`first_${id}`), 40) || r.first_name || null;
     const email = cleanEmail(r.email ?? r.contact_email);
     await db.prepare(`UPDATE hgs_prospects SET token = ?, first_name = ?, picked_at = COALESCE(picked_at, datetime('now')) WHERE business_id = ?`).bind(t, first, id).run();
+    // Build the preview from their own website: services, text, photos, logo and colors.
+    if (r.website && r.site_status !== 'dead' && r.site_status !== 'blocked' && (!r.site_data || go === 'refresh')) {
+      try {
+        const data = await grabSite(r.final_url ?? r.website, t, e.PHOTOS);
+        if (data) await db.prepare(`UPDATE hgs_prospects SET site_data = ? WHERE business_id = ?`).bind(JSON.stringify(data), id).run();
+      } catch (err) { console.log('site read failed', id, String(err)); }
+    }
     built++;
     if (go !== 'send') continue;
     if (!email) { noEmail++; continue; }
@@ -55,7 +64,7 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     });
     if (ok) { sent++; await db.prepare(`UPDATE hgs_prospects SET sent_at = datetime('now'), email = ? WHERE business_id = ?`).bind(email, id).run(); }
   }
-  if (go !== 'send') return back(`Built ${built} preview${built === 1 ? '' : 's'}. Links are under "Previews built".`, 'ready');
+  if (go !== 'send') return back(go === 'refresh' ? `Re-read ${built} website${built === 1 ? '' : 's'} and rebuilt the preview.` : `Built ${built} preview${built === 1 ? '' : 's'} from their websites. Links are under "Previews built".`, 'ready');
   const extra = [noEmail ? `${noEmail} had no email (preview built; send it yourself)` : '', dupes ? `${dupes} skipped because that inbox already got one` : '', sent < built - noEmail - dupes ? 'some didn\'t go out: check the HighLevel connection' : ''].filter(Boolean).join('; ');
   return back(`Sent ${sent} preview${sent === 1 ? '' : 's'}.${extra ? ` ${extra}.` : ''}`, 'sent');
 };

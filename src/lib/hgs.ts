@@ -14,6 +14,8 @@ export async function ensureHgs(db: D1Database) {
       viewed_at TEXT, outcome TEXT, skip INTEGER NOT NULL DEFAULT 0)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_hgs_score ON hgs_prospects(skip, sent_at, score DESC)`),
   ]);
+  // Added later: what was read from their website for the preview (JSON, see sitegrab.ts). Fails harmlessly once it exists.
+  await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN site_data TEXT`).run().catch(() => {});
 }
 
 /** Problems we look for, the weight each adds, and how it reads in plain words to an owner. */
