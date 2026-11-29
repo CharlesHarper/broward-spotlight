@@ -22,8 +22,8 @@ export async function ensureSocial(db: D1Database) {
 
 /** Posting times each day, Eastern time (hours). */
 export const SLOTS_ET = [8.5, 11, 13, 15.5, 18, 20];
-/** Most news posts in one day, so closures and new businesses aren't crowded out. */
-const NEWS_PER_DAY = 2;
+/** Most posts of a kind in one day: keeps news from crowding out local business posts, and keeps the page from reading like a list of complaints. */
+const PER_DAY: Record<string, number> = { news: 2, case: 1 };
 
 const sql = (d: Date) => d.toISOString().replace('T', ' ').slice(0, 19);
 const fromSql = (s: string) => new Date(s.replace(' ', 'T') + 'Z');
@@ -68,8 +68,9 @@ export async function queueSocial(db: D1Database, site: string) {
   const abs = (p: string | null) => (p ? (p.startsWith('http') ? p : `${site}${p}`) : null);
   const { results: queued } = await db.prepare(`SELECT post_at, kind FROM social_queue WHERE post_at >= datetime('now', '-1 day')`).all<{ post_at: string; kind: string }>();
   const taken = new Set(queued.map((q) => q.post_at));
-  const newsByDay: Record<string, number> = {};
-  for (const q of queued) if (q.kind === 'news') newsByDay[etDate(fromSql(q.post_at))] = (newsByDay[etDate(fromSql(q.post_at))] ?? 0) + 1;
+  const perDay: Record<string, number> = {};
+  const dayKey = (kind: string, at: string) => `${kind}|${etDate(fromSql(at))}`;
+  for (const q of queued) if (PER_DAY[q.kind]) perDay[dayKey(q.kind, q.post_at)] = (perDay[dayKey(q.kind, q.post_at)] ?? 0) + 1;
 
   const known = async (guids: string[]) => {
     if (!guids.length) return new Set<string>();
@@ -82,12 +83,12 @@ export async function queueSocial(db: D1Database, site: string) {
     return out;
   };
 
-  /** The next open slot from 45 minutes from now, up to `days` ahead. News only fills a slot today-ish and within the daily cap. */
+  /** The next open slot from 45 minutes from now, up to `days` ahead, within any daily cap for the kind. */
   const slotFor = (kind: string, days: number) => {
     const earliest = now.getTime() + 45 * 60e3;
     for (let d = 0; d <= days; d++) {
       const date = etDate(new Date(now.getTime() + d * 864e5));
-      if (kind === 'news' && (newsByDay[date] ?? 0) >= NEWS_PER_DAY) continue;
+      if (PER_DAY[kind] && (perDay[`${kind}|${date}`] ?? 0) >= PER_DAY[kind]) continue;
       for (const h of SLOTS_ET) {
         const t = etToUtc(date, h);
         if (t.getTime() < earliest) continue;
@@ -103,7 +104,7 @@ export async function queueSocial(db: D1Database, site: string) {
     const slot = slotFor(c.kind, days);
     if (!slot) return false;
     taken.add(slot);
-    if (c.kind === 'news') { const d = etDate(fromSql(slot)); newsByDay[d] = (newsByDay[d] ?? 0) + 1; }
+    if (PER_DAY[c.kind]) perDay[dayKey(c.kind, slot)] = (perDay[dayKey(c.kind, slot)] ?? 0) + 1;
     stmts.push(db.prepare(`INSERT INTO social_queue (guid, kind, title, description, link, image, post_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(guid) DO NOTHING`)
       .bind(c.guid, c.kind, c.title.slice(0, 280), c.description.slice(0, 900), c.link, c.image, slot));
     return true;
@@ -156,7 +157,7 @@ export async function queueSocial(db: D1Database, site: string) {
     }
   }
   const seenInsp = await known(inspC.map((c) => c.guid));
-  for (const c of [...inspC.filter((x) => x.kind !== 'case'), ...inspC.filter((x) => x.kind === 'case')]) if (!seenInsp.has(c.guid)) add(c, 6);
+  for (const c of [...inspC.filter((x) => x.kind !== 'case'), ...inspC.filter((x) => x.kind === 'case')]) if (!seenInsp.has(c.guid)) add(c, c.kind === 'case' ? 9 : 5);
 
   // 2. Newly verified businesses: the owner claimed the listing and checked the details.
   const { results: claims } = await db.prepare(`SELECT b.id, b.name, b.slug, b.city_slug, b.category, b.description,

@@ -20,6 +20,12 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     await db.prepare(`UPDATE social_queue SET title = ?, description = ? WHERE id = ? AND post_at > datetime('now')`).bind(title, description, id).run();
     return back('Post updated.');
   }
+  if (action === 'reset') {
+    // Clears every upcoming post that isn't hidden and lays them out again with the current rules.
+    await db.prepare(`DELETE FROM social_queue WHERE post_at > datetime('now') AND hidden = 0`).run();
+    const r = await queueSocial(db, e.SITE_URL.replace(/\/$/, ''));
+    return back(`Re-planned: ${r.kept} upcoming post${r.kept === 1 ? '' : 's'}.`);
+  }
   if (action === 'queue') {
     const r = await queueSocial(db, e.SITE_URL.replace(/\/$/, ''));
     return back(r.kept ? `Queued ${r.kept} new post${r.kept === 1 ? '' : 's'}.` : 'Nothing new to queue right now.');

@@ -22,9 +22,12 @@ const slotText = SLOTS_ET.map((h) => `${Math.floor(h) % 12 || 12}:${h % 1 ? '30'
       <h1>Facebook and Instagram posts</h1>
       {msg && <p class="notice notice-ok">{msg}</p>}
       <p class="small">Every 20 minutes the site looks for restaurant closures and reopenings (state inspection records), newly verified businesses, and city and TV-station news,
-        then gives each one the next open posting time ({slotText} Eastern, at most 2 news posts a day). Weekly roundups are added on Mondays.
+        then gives each one the next open posting time ({slotText} Eastern, at most 2 news posts and 1 state-case post a day). Weekly roundups are added on Mondays.
         HighLevel's Social Planner reads <code>{site}/feeds/social.xml</code> and publishes each post when its time comes. Hide or reword anything before then.</p>
-      <form method="post" action="/api/admin/social"><input type="hidden" name="action" value="queue" /><button class="btn btn-sm">Check for new posts now</button></form>
+      <div class="row-actions">
+        <form method="post" action="/api/admin/social"><input type="hidden" name="action" value="queue" /><button class="btn btn-sm">Check for new posts now</button></form>
+        <form method="post" action="/api/admin/social"><input type="hidden" name="action" value="reset" /><button class="btn btn-sm">Re-plan upcoming posts (undoes wording edits)</button></form>
+      </div>
     </header>
     <section class="stack">
       <h2>Coming up ({upcoming.length})</h2>
