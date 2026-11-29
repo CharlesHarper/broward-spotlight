@@ -26,7 +26,17 @@ const city = r.city_slug ? CITY_NAMES[r.city_slug] : 'Broward County';
 const issues: string[] = JSON.parse(r.issues ?? '[]');
 const phone = (r.phone ?? '').replace(/\D/g, '').replace(/^1/, '');
 const phoneFmt = phone.length === 10 ? `(${phone.slice(0, 3)}) ${phone.slice(3, 6)}-${phone.slice(6)}` : r.phone;
-const type = r.subtype ? r.subtype.replace(/\b\w/g, (c: string) => c.toUpperCase()) : categoryLabel(r.category);
+// What the business does, in words a customer would search. License wording ("Class A Air Conditioning Contr") is cleaned up or replaced.
+const TRADE: Record<string, string> = {
+  hvac: 'A/C Repair & Installation', plumbers: 'Plumbing', electricians: 'Electrical Services', roofing: 'Roofing', 'lawn-landscaping': 'Lawn Care & Landscaping',
+  pools: 'Pool Service', 'pest-control': 'Pest Control', cleaning: 'Cleaning Services', 'pressure-cleaning': 'Pressure Cleaning', painting: 'Painting', movers: 'Moving Services',
+  repair: 'Auto Repair', 'body-paint': 'Auto Body & Paint', 'tint-wraps': 'Window Tint & Wraps', detailing: 'Auto Detailing', tires: 'Tires & Wheels', towing: 'Towing', glass: 'Auto Glass',
+  barbers: 'Barbershop', nails: 'Nail Salon', 'hair-salons': 'Hair Salon', 'lashes-brows': 'Lashes & Brows',
+};
+const scEarly = subcatOf(r.category, r.subtype, r.name);
+const cleanedSubtype = (r.subtype ?? '').replace(/\bContr\b\.?/gi, 'Contractor').replace(/\b(Class [A-C]|Certified|Registered|Licensed|Lic\.?)\b/gi, '').replace(/\s+/g, ' ').trim();
+const licenseish = /contractor|establishment|license|permit|\bdba\b|occupation/i.test(cleanedSubtype) || cleanedSubtype.length > 34;
+const type = (scEarly && TRADE[scEarly.slug]) || (cleanedSubtype && !licenseish ? cleanedSubtype.replace(/\b\w/g, (c: string) => c.toUpperCase()) : scEarly?.label ?? categoryLabel(r.category));
 const THEMES: Record<string, { bg: string; ink: string; accent: string; soft: string; hero: string; cta: string; sub: string; sections: string[]; fields: [string, string][] }> = {
   auto: { bg: '#0d0f12', ink: '#f3f4f6', accent: '#f5b301', soft: '#181b21', hero: `${type} in ${city}, FL`, cta: 'Get a quote', sub: 'Tell us your vehicle and what you need. Get a quote without playing phone tag.',
     sections: ['Services', 'Pricing', 'Our work', 'Reviews'], fields: [['Year, make and model', 'text'], ['Service you want', 'text']] },
@@ -52,7 +62,7 @@ const SECTIONS: Record<string, string[]> = {
   painting: ['Interior', 'Exterior', 'Cabinets', 'Commercial'], movers: ['Local moves', 'Long distance', 'Packing', 'Storage'], barbers: ['Haircuts', 'Fades', 'Beard trims', 'Kids cuts'],
   nails: ['Manicures', 'Pedicures', 'Gel and acrylic', 'Nail art'], 'hair-salons': ['Cuts and styling', 'Color', 'Treatments', 'Special occasions'], 'lashes-brows': ['Lash extensions', 'Brows', 'Waxing', 'Lifts and tints'],
 };
-const sc = subcatOf(r.category, r.subtype, r.name);
+const sc = scEarly;
 const th = THEMES[r.category] ?? THEMES[r.category === 'food-trucks' ? 'restaurants' : r.category === 'fitness' ? 'beauty' : 'default'] ?? THEMES.default;
 const fixes = issues.filter((i) => ISSUES[i]).map((i) => ({
   none: 'A real website people can find and trust, with your phone and a quote form up front.',
