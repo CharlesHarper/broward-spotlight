@@ -24,11 +24,14 @@ const decode = (s: string) => s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').r
 const text = (html: string) => decode(html.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 const attr = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'))?.slice(1).find((x) => x !== undefined) ?? null;
 
-async function get(url: string, ms = 9000) {
+async function get(url: string, ms = 9000, referer?: string) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
   try {
-    const r = await fetch(url, { headers: { 'user-agent': HGS_UA, accept: 'text/html,text/css,image/*,*/*' }, redirect: 'follow', signal: ctl.signal });
+    // Images are asked for the way a browser viewing their page does (with the page as referer); many sites refuse images otherwise.
+    const headers: Record<string, string> = { 'user-agent': HGS_UA, accept: 'text/html,text/css,image/*,*/*' };
+    if (referer) headers.referer = referer;
+    const r = await fetch(url, { headers, redirect: 'follow', signal: ctl.signal });
     return r;
   } catch { return null; } finally { clearTimeout(t); }
 }
@@ -219,7 +222,7 @@ export async function grabSite(website: string, token: string, bucket: R2Bucket 
   let n = 0;
   for (const c of [...logos, ...photos]) {
     if (images.length >= 10) break;
-    const r = await get(c.url, 7000);
+    const r = await get(c.url, 7000, base);
     if (!r?.ok) { debug.push(`fail ${r?.status ?? 'net'} ${c.url.slice(-60)}`); continue; }
     const buf = new Uint8Array(await r.arrayBuffer());
     if (buf.length > 4_000_000) continue;
