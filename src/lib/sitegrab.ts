@@ -42,7 +42,7 @@ function contentOf(html: string) {
 }
 
 const UI_NAME = /(arrow|chevron|button|btn[-_]|[-_/]bg[-_.]|background|hover|bullet|divider|shadow|gradient|overlay|pattern|texture|placeholder|loader|spinner)/i;
-const GENERIC = /^(home|menu|contact( us)?|about( us)?|services?|our services|reach us( quickly)?|recent (projects|posts|news)|news|blog|faqs?|testimonials?|reviews?|follow us|quick links|get in touch|call (us )?(now|today)|learn more|read more|request (a )?(quote|service)|schedule.*|search|login|cart|privacy|sitemap|copyright.*|welcome.*|gallery|photos|location|hours|map|directions|areas? (we )?serve[d]?|service areas?|why choose us\??|subscribe.*|newsletter|(our )?clients|(our )?partners|careers|jobs|employment|(our |meet the )?team|staff|specials|coupons|resources|links|portfolio|(recent |our )?(work|projects)|events|press|media|affiliations|certifications|payment.*|social|connect.*|stay connected)$/i;
+const GENERIC = /^(home|menu|contact( us)?|about( us)?|services?|our services|reach us( quickly)?|recent (projects|posts|news)|news|blog|faqs?|testimonials?|reviews?|follow us|quick links|get in touch|call (us )?(now|today)|learn more|read more|request (a )?(quote|service)|schedule.*|search|login|cart|privacy|sitemap|copyright.*|welcome.*|gallery|photos|location|hours|map|directions|areas? (we )?serve[d]?|service areas?|why choose us\??|subscribe.*|newsletter|(our )?clients|(our )?partners|careers|jobs|employment|(our |meet the )?team|staff|specials|coupons|resources|links|portfolio|(recent |our )?(work|projects)|events|press|media|affiliations|certifications|payment.*|social|connect.*|stay connected|what we do|who we are|how it works|our (story|mission|vision|values)|mission|vision|values|why us|why choose .*)$/i;
 
 function headingsWithText(html: string) {
   const c = contentOf(html);
@@ -50,7 +50,10 @@ function headingsWithText(html: string) {
   const re = /<h([2-4])[^>]*>([\s\S]*?)<\/h\1>([\s\S]{0,2500}?)(?=<h[1-4][\s>]|$)/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(c))) {
-    const title = text(m[2]).replace(/[:.]+$/, '');
+    let title = text(m[2]).replace(/[:.!]+$/, '');
+    // ALL-CAPS headings read as shouting; title-case them. Slogans aren't services.
+    if (/[A-Z]/.test(title) && title === title.toUpperCase()) title = title.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+    if (/\b(no job too|call (us|now|today)|free (estimate|quote)s?|satisfaction|guarantee[d]?|we('re| are) (here|the)|best in|#1|number one)\b/i.test(title)) continue;
     if (title.length < 3 || title.length > 60 || GENERIC.test(title) || /\d{3}.\d{3}.\d{4}/.test(title)) continue;
     const paras = [...m[3].matchAll(/<(p|li|div)[^>]*>([\s\S]*?)<\/\1>/gi)].map((x) => text(x[2])).filter((t) => t.length >= 40 && t.length < 900);
     out.push({ title, text: paras[0] ?? '' });
@@ -61,7 +64,7 @@ function headingsWithText(html: string) {
 function paragraphs(html: string) {
   const c = contentOf(html);
   return [...c.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)].map((m) => text(m[1]))
-    .filter((t) => t.length >= 90 && t.length <= 1200 && !/cookie|javascript|all rights reserved|copyright|privacy policy|©/i.test(t));
+    .filter((t) => t.length >= 90 && t.length <= 1200 && !/cookie|javascript|all rights reserved|copyright|privacy policy|©/i.test(t) && (t.match(/ [–|-] /g) ?? []).length < 4);
 }
 
 function testimonialsOf(html: string) {
@@ -125,9 +128,9 @@ const FACTS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/\blicensed(?:,)?\s*(?:&|and)\s*insured\b/i, () => 'Licensed & insured'],
   [/\bfamily[- ]owned\b/i, () => 'Family-owned'],
   [/\blocally[- ]owned\b/i, () => 'Locally owned'],
-  [/\b24\s*\/\s*7\b|\b24 hours?\b/i, () => '24/7 service'],
+  [/\b24\s*\/\s*7\b|\b24 hours a day\b|\bopen 24 hours\b/i, () => '24/7 service'],
   [/\bfree (?:estimates?|quotes?)\b/i, () => 'Free estimates'],
-  [/\b(award[- ]winning|awards?)\b/i, () => 'Award-winning'],
+  [/\baward[- ]winning\b/i, () => 'Award-winning'],
   [/\bveteran[- ]owned\b/i, () => 'Veteran-owned'],
   [/\b(?:bbb|better business bureau)\b/i, () => 'BBB accredited'],
   [/\b(?:CAC|CFC|EC|CGC|CBC|CCC|CPC|CRC|CMC|ES|ER)\s?#?\s?\d{5,8}\b/, (m) => `License ${m[0].replace(/\s+/g, ' ')}`],

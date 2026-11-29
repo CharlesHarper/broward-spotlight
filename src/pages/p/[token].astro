@@ -107,7 +107,8 @@ const clip = (s: string, n: number) => {
 };
 const tradeWords = /(repair|install|service|plumb|electric|roof|a\/?c|hvac|air|clean|pool|lawn|landscap|pest|paint|tint|detail|salon|barber|nail|dental|law|legal|account|insur|realt|clinic|therapy|care|construction|contractor|remodel|cabinet|floor|glass|tire|tow|auto|body|moving|movers|storage|fitness|gym|school|academy|vet|pet|groom|restaurant|cafe|bakery|catering)/i;
 const heroTitle = sd?.headline && sd.headline.length <= 70 && tradeWords.test(sd.headline) ? sd.headline : `${type} in ${city}, FL`;
-const heroSub = sd?.tagline ?? (sd?.about?.[0] ? clip(sd.about[0], 170) : th.sub);
+const stuffed = (x: string | null | undefined) => !x || (x.match(/ [–|-] /g) ?? []).length >= 3 || /\b\d{3}[-. ]\d{3}[-. ]\d{4}\b/.test(x) || x === x.toUpperCase();
+const heroSub = !stuffed(sd?.tagline) ? sd!.tagline! : sd?.about?.[0] ? clip(sd.about[0], 170) : th.sub;
 const services = sd && sd.services.length >= 2 ? sd.services.slice(0, 6) : (sc && SECTIONS[sc.slug] ? SECTIONS[sc.slug] : th.sections).map((x) => ({ title: x, text: '' }));
 const genericText = (title: string) => `${title} for homes and businesses in ${city} and nearby. Tell us what you need and get a clear quote.`;
 const about = sd?.about?.length ? sd.about.slice(0, 2) : (r.description ? [r.description] : []);
@@ -281,7 +282,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
     <div class="wrap">
       <p class="kicker">What we do</p>
       <h2 class="title">{sc && TRADE[sc.slug] ? TRADE[sc.slug] : 'Services'} from {r.name}</h2>
-      <p class="intro">{sd?.about?.[1] ? clip(sd.about[1], 200) : `Trusted by customers across ${areas.slice(0, 2).join(' and ')}. Pick a service to get a quote.`}</p>
+      <p class="intro">Here's how {r.name} can help. Pick a service for a fast quote, or call and talk to a real person.</p>
       <div class="services">
         {services.map((x, i) => {
           const ph = svcPhotos[i];
