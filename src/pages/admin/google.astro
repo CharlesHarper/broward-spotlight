@@ -1,0 +1,97 @@
+---
+import Base from '../../layouts/Base.astro';
+import { env } from '../../lib/util';
+import { ensureGoogle, mapsKey, usage } from '../../lib/google';
+
+// Google ratings on verified listings: the key, the monthly limit, and which listings are linked to Google.
+const e = env(Astro.locals);
+const db = e.DB;
+await ensureGoogle(db);
+const key = await mapsKey(e);
+const u = await usage(db);
+const msg = Astro.url.searchParams.get('msg');
+const { results: rows } = await db.prepare(`SELECT id, name, slug, address, city, zip, google_place_id AS pid, google_off AS off FROM businesses WHERE claimed = 1 AND status = 'active' ORDER BY name LIMIT 500`)
+  .all<{ id: number; name: string; slug: string; address: string | null; city: string | null; zip: string | null; pid: string | null; off: number }>();
+const linked = rows.filter((r) => r.pid).length;
+---
+<Base title="Google ratings" noindex>
+  <div class="wrap stack-lg" style="max-width:900px">
+    <header class="stack">
+      <p class="label"><a href="/admin">Admin</a> / Google ratings</p>
+      <h1>Google ratings on verified listings</h1>
+      {msg && <p class="notice notice-ok" role="status">{msg}</p>}
+      <p class="small">Verified listings show their live star rating and review count from Google Maps, unless the owner turns it off. Google doesn't allow saving ratings, so each one loads fresh in the visitor's browser and counts as one lookup.</p>
+    </header>
+    <section class="panel stack">
+      <h2>This month</h2>
+      <p><strong>{u.used.toLocaleString()}</strong> of {u.cap.toLocaleString()} lookups used in {u.month}. When the limit is reached, the rating box simply doesn't appear until next month. Google's free allowance is 1,000 a month.</p>
+      <form method="post" action="/api/admin/google" class="row-actions">
+        <input type="hidden" name="action" value="cap" />
+        <label class="small">Monthly limit <input name="cap" type="number" min="0" max="100000" value={u.cap} style="width:110px" /></label>
+        <button class="btn btn-sm">Save limit</button>
+      </form>
+    </section>
+    <section class="panel stack">
+      <h2>Google Maps key</h2>
+      <p class="small">{key ? 'A key is saved. Maps and Google ratings are on.' : 'No key yet. Paste your Google Maps key here to turn on maps and Google ratings.'} The key is a website key: it only works on browardspotlight.com, and it is visible in the page like every Google Maps key.</p>
+      <form method="post" action="/api/admin/google" class="row-actions">
+        <input type="hidden" name="action" value="key" />
+        <input name="key" type="text" autocomplete="off" placeholder={key ? 'Paste a new key to replace it' : 'AIza…'} style="min-width:280px" />
+        <button class="btn btn-sm">{key ? 'Replace key' : 'Save key'}</button>
+      </form>
+    </section>
+    <section class="stack" id="listings" data-key={key ?? ''}>
+      <h2>Verified listings ({linked} of {rows.length} linked to Google)</h2>
+      {key && rows.some((r) => !r.pid) && <p><button class="btn" type="button" id="match-all">Find the unlinked ones on Google</button> <span class="small muted" id="match-status"></span></p>}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Business</th><th>Google</th><th></th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr data-id={r.id} data-pid={r.pid ?? ''} data-name={r.name} data-query={[r.name, r.address, r.city, 'FL', r.zip].filter(Boolean).join(', ')}>
+                <td><a href={`/business/${r.slug}`} target="_blank">{r.name}</a><br /><small class="muted">{r.city ?? ''}</small></td>
+                <td><small data-cell="g">{r.pid ? (r.off ? 'Linked · hidden by owner or admin' : 'Linked · showing') : 'Not linked'}</small></td>
+                <td>
+                  {r.pid && (
+                    <form method="post" action="/api/admin/google" class="row-actions">
+                      <input type="hidden" name="id" value={r.id} />
+                      <button class="btn btn-sm" name="action" value={r.off ? 'on' : 'off'}>{r.off ? 'Show' : 'Hide'}</button>
+                      <button class="btn btn-sm" name="action" value="clear">Unlink</button>
+                    </form>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <script is:inline src="/gmaps.js" defer></script>
+    <script is:inline>
+      // Runs in your browser: looks up each unlinked verified listing on Google and saves the place ID.
+      window.addEventListener('DOMContentLoaded', function () {
+        var btn = document.getElementById('match-all'), status = document.getElementById('match-status');
+        var key = document.getElementById('listings').dataset.key;
+        if (!btn || !key || !window.BSGoogle) return;
+        btn.addEventListener('click', async function () {
+          btn.disabled = true;
+          var rows = [].slice.call(document.querySelectorAll('tr[data-id]')).filter(function (r) { return !r.dataset.pid; });
+          var done = 0, found = 0;
+          for (var i = 0; i < rows.length; i++) {
+            var r = rows[i], cell = r.querySelector('[data-cell=g]');
+            try {
+              var hit = await window.BSGoogle.find(key, r.dataset.query, r.dataset.name);
+              if (hit) {
+                var fd = new FormData(); fd.set('action', 'match'); fd.set('id', r.dataset.id); fd.set('place_id', hit.id);
+                var res = await fetch('/api/admin/google', { method: 'POST', body: fd, headers: { accept: 'application/json' } });
+                if (res.ok) { found++; r.dataset.pid = hit.id; cell.textContent = 'Linked: ' + hit.name + ', ' + hit.address; } else cell.textContent = 'Could not save';
+              } else cell.textContent = 'No matching Google listing';
+            } catch (err) { cell.textContent = 'Google error: ' + String(err && err.message || err).slice(0, 120); }
+            done++; status.textContent = done + ' of ' + rows.length + ' checked, ' + found + ' linked';
+          }
+          status.textContent += '. Done.';
+        });
+      });
+    </script>
+  </div>
+</Base>

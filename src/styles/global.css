@@ -392,3 +392,4 @@ details.panel[open] > summary::after { content: "–"; }
 
 .review-tools { display: grid; gap: 20px; grid-template-columns: 1fr; align-items: start; }
 @media (min-width: 640px) { .review-tools { grid-template-columns: 1fr auto; } }
+.google-rating { display: grid; gap: 6px; border-left: 4px solid #4285f4; }

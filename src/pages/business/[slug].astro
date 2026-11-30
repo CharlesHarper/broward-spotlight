@@ -7,6 +7,7 @@ import { getBusiness, businessDetail, related, isThin } from '../../lib/db';
 import ListingCard from '../../components/ListingCard.astro';
 import CategoryIcon from '../../components/CategoryIcon.astro';
 import { categoryLabel, CITY_NAMES, titleCase, plainDisposition, plainInspectionType } from '../../lib/shared';
+import { mapsKey } from '../../lib/google';
 import { env, fmtDate, fmtPhone, telHref, mapsUrl } from '../../lib/util';
 import { subcatOf } from '../../lib/subcats';
 
@@ -40,8 +41,11 @@ const bizLd = {
   ...(cityName ? { areaServed: { '@type': 'City', name: `${cityName}, FL` }, hasMap: mapsUrl(b.name, showStreet ? b.address : null, cityName) } : {}),
   ...(sinceDate ? { foundingDate: sinceDate } : {}),
 };
-const mapSrc = e.GOOGLE_MAPS_KEY && cityName
-  ? `https://www.google.com/maps/embed/v1/place?key=${e.GOOGLE_MAPS_KEY}&q=${encodeURIComponent([b.name, showStreet ? b.address : null, cityName, 'FL', showStreet ? b.zip : null].filter(Boolean).join(', '))}`
+const gKey = await mapsKey(e);
+// Verified listings can show their live Google rating (the owner can turn it off).
+const showGoogle = !!gKey && !!b.claimed && !!(b as any).google_place_id && !(b as any).google_off;
+const mapSrc = gKey && cityName
+  ? `https://www.google.com/maps/embed/v1/place?key=${gKey}&q=${encodeURIComponent([b.name, showStreet ? b.address : null, cityName, 'FL', showStreet ? b.zip : null].filter(Boolean).join(', '))}`
   : null;
 // A plain-language summary built only from records on this page. Helps people, search engines and AI assistants alike.
 const latest = d.inspections[0];
@@ -236,6 +240,14 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
             </div>
           ) : <p class="muted">No reviews yet. Be the first.</p>}
           <p class="small muted">We post every genuine review, positive or negative. <a href="/how-it-works#reviews">Review policy</a>.</p>
+          {showGoogle && (
+            <div class="panel google-rating" id="google-rating" data-slug={b.slug} hidden>
+              <p class="label" style="margin:0">Google Maps</p>
+              <p style="margin:0;font-size:18px"><span class="stars" aria-hidden="true" data-g="stars"></span> <strong data-g="score"></strong> <span class="muted" data-g="count"></span></p>
+              <p class="small" style="margin:0"><a data-g="link" target="_blank" rel="noopener nofollow">Read the reviews on Google Maps ↗</a></p>
+              <p class="small muted" style="margin:0">Live from Google. Google doesn't verify reviews. This rating isn't part of Broward Spotlight's own reviews.</p>
+            </div>
+          )}
           <div class="panel panel-sunk stack" id="reviews-elsewhere">
             <h3 style="font-size:17px;margin:0">{b.name} reviews on other sites</h3>
             <p class="small muted" style="margin:0">We don't copy other sites' reviews or ratings. These open {b.name} on each one so you can read them at the source.</p>
@@ -320,6 +332,31 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
       </section>
     )}
   </div>
+{showGoogle && <script is:inline src="/gmaps.js" defer></script>}
+{showGoogle && <script is:inline>
+  // Loads the Google rating only when a visitor scrolls near the reviews, and only while the month's allowance lasts.
+  (function () {
+    var box = document.getElementById('google-rating');
+    if (!box || !('IntersectionObserver' in window)) return;
+    var io = new IntersectionObserver(function (entries) {
+      if (!entries.some(function (x) { return x.isIntersecting; })) return;
+      io.disconnect();
+      fetch('/api/google-rating?slug=' + encodeURIComponent(box.dataset.slug)).then(function (r) { return r.json(); }).then(function (d) {
+        if (!d.ok || !window.BSGoogle) return;
+        return window.BSGoogle.rating(d.key, d.placeId).then(function (g) {
+          if (!g || !g.rating || !g.count) return;
+          var full = Math.round(g.rating);
+          box.querySelector('[data-g=stars]').textContent = '★★★★★'.slice(0, full) + '☆☆☆☆☆'.slice(0, 5 - full);
+          box.querySelector('[data-g=score]').textContent = g.rating.toFixed(1);
+          box.querySelector('[data-g=count]').textContent = '· ' + g.count.toLocaleString() + (g.count === 1 ? ' review' : ' reviews') + ' on Google';
+          if (g.url) box.querySelector('[data-g=link]').href = g.url;
+          box.hidden = false;
+        });
+      }).catch(function () {});
+    }, { rootMargin: '300px' });
+    io.observe(document.getElementById('reviews') || box);
+  })();
+</script>}
 </Base>
 <script>
   // Share: the phone's share sheet when available, otherwise copy the link.

@@ -6,6 +6,7 @@ import { livePhotos, MAX_PHOTOS } from '../../lib/photos';
 import { PLANS, money, payLink } from '../../lib/plans';
 import { CITY_NAMES, categoryLabel } from '../../lib/shared';
 import { ownerEmail, ownerAccess, maskEmail } from '../../lib/owner';
+import { mapsKey } from '../../lib/google';
 import { spotsTaken, FEATURED_SPOTS } from '../../lib/db';
 const e = env(Astro.locals);
 const access = await ownerAccess<Business>(e.DB, Astro.cookies, Astro.params.token ?? '', '*');
@@ -15,6 +16,10 @@ Astro.response.headers.set('Cache-Control', 'no-store');
 Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 // The address alone doesn't open the page: confirm through the owner's inbox first.
 const locked = !access.ok;
+const gKey = locked ? null : await mapsKey(e);
+const gPlace = (b as any).google_place_id as string | null | undefined;
+const gOff = !!(b as any).google_off;
+const gQuery = [b.name, b.address, b.city, 'FL', b.zip].filter(Boolean).join(', ');
 const linkSent = Astro.url.searchParams.has('sent');
 const { results: reviews } = await e.DB.prepare(`SELECT * FROM reviews WHERE business_id = ? AND status = 'approved' ORDER BY created_at DESC`).bind(b.id).all<Review>();
 const saved = Astro.url.searchParams.get('saved');
@@ -133,6 +138,18 @@ const featuredWhere = `${categoryLabel(b.category).toLowerCase()} in ${b.city_sl
         <a href={`/review-card/${b.slug}`} target="_blank" rel="noopener"><img src={`/qr/${b.slug}.svg`} alt={`QR code that opens the review form for ${b.name}`} width="160" height="160" style="border:6px solid #FFC72C;border-radius:10px;background:#fff" /></a>
       </div>
     </section>
+    {gKey && (
+      <section class="panel stack" id="google" data-key={gKey} data-token={t} data-query={gQuery} data-name={b.name} data-place={gPlace ?? ''}>
+        <h2>Your Google rating on your listing</h2>
+        <p class="small muted">Verified listings can show their star rating and review count from Google Maps, with a link to read the reviews there. It comes live from Google each time; we don't copy or keep it. It's your choice whether it shows.</p>
+        <p id="g-status" class="small">{gPlace ? 'Checking Google…' : 'Looking for your business on Google…'}</p>
+        <div class="row-actions">
+          {gPlace && <form method="post" action="/api/owner/google"><input type="hidden" name="token" value={t} /><button class="btn btn-sm" name="action" value={gOff ? 'on' : 'off'}>{gOff ? 'Show my Google rating' : 'Don\'t show my Google rating'}</button></form>}
+          {gPlace && <form method="post" action="/api/owner/google"><input type="hidden" name="token" value={t} /><button class="btn btn-sm" name="action" value="clear">That's not my business</button></form>}
+        </div>
+        <p class="small muted">{gPlace ? (gOff ? 'Right now it is hidden on your listing.' : 'Right now it shows on your listing, next to your Broward Spotlight reviews.') : ''}</p>
+      </section>
+    )}
     <section class="panel stack" id="promote">
       <h2>Promote your listing</h2>
       <div class="tiers" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
@@ -177,6 +194,30 @@ const featuredWhere = `${categoryLabel(b.category).toLowerCase()} in ${b.city_sl
       <a class="btn btn-spot" href="/advertise">See Featured options</a>
     </section>
   </div>
+<script is:inline src="/gmaps.js" defer></script>
+<script is:inline>
+  // Owner page: find the business on Google once (saved as a place ID), then show what visitors will see.
+  window.addEventListener('DOMContentLoaded', function () {
+    var box = document.getElementById('google'), out = document.getElementById('g-status');
+    if (!box || !out || !window.BSGoogle) return;
+    var d = box.dataset;
+    var show = function (pid) {
+      return window.BSGoogle.rating(d.key, pid).then(function (g) {
+        out.textContent = g && g.rating ? 'Google shows ' + g.rating.toFixed(1) + ' stars from ' + (g.count || 0).toLocaleString() + ' reviews.' : 'Your business is linked, but Google has no rating for it yet. Nothing shows until it does.';
+      });
+    };
+    if (d.place) { show(d.place).catch(function () { out.textContent = 'Could not reach Google just now.'; }); return; }
+    window.BSGoogle.find(d.key, d.query, d.name).then(function (hit) {
+      if (!hit) { out.textContent = 'We couldn\'t find a Google listing that matches your business name, so no Google rating shows.'; return; }
+      var fd = new FormData(); fd.set('token', d.token); fd.set('action', 'match'); fd.set('place_id', hit.id);
+      return fetch('/api/owner/google', { method: 'POST', body: fd, headers: { accept: 'application/json' } }).then(function (r) {
+        if (!r.ok) throw new Error('save');
+        out.textContent = 'Found on Google: ' + hit.name + ', ' + hit.address + '. Reload this page to hide it or to tell us it\'s the wrong business.';
+        return show(hit.id).then(function () { out.textContent += ' It now shows on your listing.'; });
+      });
+    }).catch(function () { out.textContent = 'Could not reach Google just now.'; });
+  });
+</script>
 </Base>
 )}
 
