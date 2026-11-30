@@ -1,3 +1,4 @@
+import { inSendingHours } from '../../src/lib/sendhours';
 // Automatic enrichment, two sources:
 //  1. OpenStreetMap (ODbL, © OpenStreetMap contributors): website, phone and opening hours for mapped places.
 //  2. The business's own website: confirms the site belongs to the listing, then reads its phone, social links
@@ -215,6 +216,7 @@ export async function enrichFromWebsites(env: EnrichEnv, batchSize = 120) {
 /** Stage 3: hand unclaimed listings with a public contact email to HighLevel, a few per day. */
 export async function sendClaimInvites(env: EnrichEnv) {
   if (!env.GHL_WEBHOOK_URL) return { read: 0, kept: 0, note: 'GHL_WEBHOOK_URL not set; invitations are off' };
+  if (!inSendingHours()) return { read: 0, kept: 0, note: 'outside 9am-7pm Eastern' };
   const perDay = Math.max(0, Number(env.INVITES_PER_DAY ?? 25));
   const sentToday = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM businesses WHERE invited_at >= date('now')`).first<{ n: number }>())?.n ?? 0;
   const room = Math.min(10, perDay - sentToday);
@@ -243,6 +245,7 @@ export async function sendClaimInvites(env: EnrichEnv) {
 /** Three days after an owner verifies, email them the "Verified on Broward Spotlight" badge for their website (once). */
 export async function sendBadgeEmails(env: Env, site: string) {
   if (!env.GHL_WEBHOOK_URL) return { read: 0, kept: 0, note: 'no webhook' };
+  if (!inSendingHours()) return { read: 0, kept: 0, note: 'outside 9am-7pm Eastern' };
   const { results } = await env.DB.prepare(`SELECT b.id, b.name, b.slug, b.owner_email, b.owner_token FROM businesses b WHERE b.claimed = 1 AND b.owner_email IS NOT NULL AND b.owner_token IS NOT NULL
     AND b.updated_at < datetime('now', '-3 days') AND NOT EXISTS (SELECT 1 FROM import_state s WHERE s.key = 'badge_sent:' || b.id) LIMIT 20`).all<{ id: number; name: string; slug: string; owner_email: string; owner_token: string }>();
   let sent = 0;
