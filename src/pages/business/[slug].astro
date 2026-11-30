@@ -61,8 +61,10 @@ const more = await related(env(Astro.locals).DB, b);
 const typeLabel = b.subtype ?? categoryLabel(b.category);
 // Shaped like what people type: "<name> <city>", "<name> reviews", "<type> in <city>". Kept under ~60 characters with the site name.
 const place = cityName ? `${cityName}, FL` : 'Broward County, FL';
+// "Reviews" only when the page has reviews: promising reviews that aren't there costs clicks and trust.
+const foodTail = d.reviewStats.n > 0 ? 'Inspections & Reviews' : 'Health Inspections & Hours';
 const pageTitle = isFood && d.inspections.length
-  ? (`${b.name}, ${place}: Inspections & Reviews`.length <= 62 ? `${b.name}, ${place}: Inspections & Reviews` : `${b.name}, ${place} Inspections`)
+  ? (`${b.name}, ${place}: ${foodTail}`.length <= 62 ? `${b.name}, ${place}: ${foodTail}` : `${b.name}, ${place} Inspections`)
   : (`${b.name} – ${typeLabel} in ${place}`.length <= 62 ? `${b.name} – ${typeLabel} in ${place}` : `${b.name}, ${place}`);
 const sub = subcatOf(b.category, b.subtype, b.name);
 // Plain questions and answers, built only from facts already on this page.
