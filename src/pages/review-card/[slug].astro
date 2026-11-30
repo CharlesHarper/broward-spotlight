@@ -1,0 +1,61 @@
+---
+import { env } from '../../lib/util';
+import { CITY_NAMES } from '../../lib/shared';
+// A printable "leave us a review" card for a business: two to a page, cut along the dashed line.
+const e = env(Astro.locals);
+const slug = Astro.params.slug ?? '';
+const b = await e.DB.prepare(`SELECT name, slug, city_slug FROM businesses WHERE slug = ? AND status = 'active'`).bind(slug).first<{ name: string; slug: string; city_slug: string | null }>();
+if (!b) return Astro.rewrite('/404');
+const short = `${e.SITE_URL.replace(/^https?:\/\//, '').replace(/\/$/, '')}/r/${b.slug}`;
+const city = b.city_slug ? CITY_NAMES[b.city_slug] : null;
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>{`Review card for ${b.name}`}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #0f2a33; background: #eef2f3; }
+    .bar { padding: 14px 16px; display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; font-size: 15px; }
+    .bar button { font: inherit; font-weight: 700; padding: 10px 18px; border-radius: 8px; border: 0; background: #0d5563; color: #fff; cursor: pointer; }
+    .sheet { width: 8.5in; max-width: 100%; margin: 0 auto 24px; background: #fff; }
+    .card { height: 5.5in; padding: .5in .6in; display: grid; grid-template-columns: 1fr 2.6in; gap: .4in; align-items: center; }
+    .card + .card { border-top: 2px dashed #b9c6c9; }
+    h1 { font-size: 34px; line-height: 1.1; margin: 0 0 10px; letter-spacing: -.01em; }
+    .biz { font-size: 20px; font-weight: 700; color: #0d5563; margin: 0 0 14px; }
+    p { margin: 0 0 10px; font-size: 16px; line-height: 1.45; }
+    .steps { margin: 0; padding-left: 20px; font-size: 16px; line-height: 1.6; }
+    .url { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; font-weight: 700; word-break: break-all; text-align: center; margin-top: 8px; }
+    .qr { width: 100%; border: 8px solid #ffc72c; border-radius: 12px; display: block; }
+    .foot { font-size: 12px; color: #55696e; margin-top: 14px; }
+    @media (max-width: 700px) { .card { grid-template-columns: 1fr; height: auto; } .qr { max-width: 260px; margin: 0 auto; } }
+    @media print { body { background: #fff; } .bar { display: none; } .sheet { margin: 0; width: auto; } @page { size: letter; margin: 0; } }
+  </style>
+</head>
+<body>
+  <div class="bar"><span>Two cards per page. Print, cut on the dashed line, and hand one to happy customers or keep it by the register.</span><button onclick="window.print()">Print</button></div>
+  <div class="sheet">
+    {[0, 1].map(() => (
+      <div class="card">
+        <div>
+          <h1>How did we do?</h1>
+          <p class="biz">{b.name}{city ? ` · ${city}` : ''}</p>
+          <ol class="steps">
+            <li>Point your phone's camera at the code.</li>
+            <li>Pick your stars and write a few words.</li>
+            <li>Confirm from your email. That's it.</li>
+          </ol>
+          <p class="foot">Reviews are posted on Broward Spotlight, the independent Broward County business directory. Every genuine review is published, good or bad.</p>
+        </div>
+        <div>
+          <img class="qr" src={`/qr/${b.slug}.svg`} alt={`QR code to review ${b.name}`} />
+          <p class="url">{short}</p>
+        </div>
+      </div>
+    ))}
+  </div>
+</body>
+</html>

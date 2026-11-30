@@ -223,8 +223,8 @@ export async function queueSocial(db: D1Database, site: string) {
   if (w.all.total >= 20) {
     weekly.push({ guid: `roundup-insp-${week}`, kind: 'weekly', link: `${site}/inspections`, image: `${site}/og.png`,
       card: { badge: 'THIS WEEK', tone: 'spot', headline: 'Broward restaurant inspections', sub: `Last 7 days · ${w.all.total.toLocaleString()} visits`,
-        detail: `${w.all.ok.toLocaleString()} passed, ${w.all.warn.toLocaleString()} got warnings, ${w.all.alert.toLocaleString()} ordered closed. Look up any restaurant on browardspotlight.com.` },
-      title: `Broward restaurant inspections, last 7 days: ${w.all.ok.toLocaleString()} passed, ${w.all.warn.toLocaleString()} got warnings, ${w.all.alert.toLocaleString()} ordered closed.`,
+        detail: `${w.all.ok.toLocaleString()} passed, ${w.all.warn.toLocaleString()} got warnings, ${w.all.closed.toLocaleString()} ordered closed. Look up any restaurant on browardspotlight.com.` },
+      title: `Broward restaurant inspections, last 7 days: ${w.all.ok.toLocaleString()} passed, ${w.all.warn.toLocaleString()} got warnings, ${w.all.closed.toLocaleString()} ordered closed.`,
       description: `State inspectors visited ${w.all.total.toLocaleString()} Broward food businesses. Look up any restaurant's results, explained in plain words:` });
   }
   const { results: cals } = await db.prepare(`SELECT city_slug, COUNT(*) AS n, GROUP_CONCAT(title || '~' || starts_at, ' | ') AS list FROM (SELECT city_slug, title, starts_at FROM city_items WHERE kind = 'event'

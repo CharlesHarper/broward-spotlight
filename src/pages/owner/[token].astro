@@ -5,11 +5,17 @@ import type { Business, Review } from '../../lib/db';
 import { livePhotos, MAX_PHOTOS } from '../../lib/photos';
 import { PLANS, money, payLink } from '../../lib/plans';
 import { CITY_NAMES, categoryLabel } from '../../lib/shared';
-import { ownerEmail } from '../../lib/owner';
+import { ownerEmail, ownerAccess, maskEmail } from '../../lib/owner';
 import { spotsTaken, FEATURED_SPOTS } from '../../lib/db';
 const e = env(Astro.locals);
-const b = await e.DB.prepare(`SELECT * FROM businesses WHERE owner_token = ?`).bind(Astro.params.token).first<Business>();
+const access = await ownerAccess<Business>(e.DB, Astro.cookies, Astro.params.token ?? '', '*');
+const b = access.b;
 if (!b) return new Response('This owner link is not valid. Ask us for a new one.', { status: 404 });
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+// The address alone doesn't open the page: confirm through the owner's inbox first.
+const locked = !access.ok;
+const linkSent = Astro.url.searchParams.has('sent');
 const { results: reviews } = await e.DB.prepare(`SELECT * FROM reviews WHERE business_id = ? AND status = 'approved' ORDER BY created_at DESC`).bind(b.id).all<Review>();
 const saved = Astro.url.searchParams.get('saved');
 const photos = await livePhotos(e.DB, b.id);
@@ -28,10 +34,32 @@ const badgeImg = `${siteUrl}/badge/${b.slug}.svg`;
 const spotsLeft = FEATURED_SPOTS - await spotsTaken(e.DB, b.city_slug, b.category);
 const featuredWhere = `${categoryLabel(b.category).toLowerCase()} in ${b.city_slug && CITY_NAMES[b.city_slug] ? CITY_NAMES[b.city_slug] : 'Broward County'}`;
 ---
+{locked ? (
+<Base title="Confirm it's you" noindex>
+  <div class="wrap stack-lg" style="max-width:560px">
+    <header class="stack">
+      <p class="label">Owner page</p>
+      <h1>Confirm it's you</h1>
+      <p class="muted">To keep {b.name}'s listing safe, this page only opens from the owner's inbox.</p>
+    </header>
+    {linkSent
+      ? <p class="notice notice-ok" role="status">Check {b.owner_email ? maskEmail(b.owner_email) : 'your inbox'}. A sign-in link is on its way. It works once and expires in 30 minutes.</p>
+      : b.owner_email
+        ? <form method="post" action="/api/owner/confirm" class="panel stack">
+            <input type="hidden" name="token" value={Astro.params.token} />
+            <p>We'll email a one-time sign-in link to <strong>{maskEmail(b.owner_email)}</strong>.</p>
+            <button class="btn btn-primary" type="submit">Email me the sign-in link</button>
+          </form>
+        : <p class="notice">This listing has no owner email on file. <a href="/about#contact">Contact us</a> and we'll set it up.</p>}
+    {access.email && <p class="small muted">You're signed in as {access.email}, which isn't the owner email for this listing.</p>}
+    <p class="small muted">Not your inbox any more? <a href="/about#contact">Contact us</a> and we'll verify you again.</p>
+  </div>
+</Base>
+) : (
 <Base title={`Manage ${b.name}`} noindex>
   <div class="wrap stack-lg" style="max-width:820px">
     <header class="stack">
-      <p class="label">Owner page · keep this link private</p>
+      <p class="label">Owner page</p>
       <h1>{b.name}</h1>
       <p><a href={`/business/${b.slug}`}>View your public listing</a></p>
       {signedIn
@@ -87,6 +115,24 @@ const featuredWhere = `${categoryLabel(b.category).toLowerCase()} in ${b.city_sl
       <textarea readonly rows="3" class="record" style="width:100%;font-size:12px" id="badge-code">{`<a href="${badgeLink}" target="_blank" rel="noopener"><img src="${badgeImg}" alt="${b.name} is verified on Broward Spotlight" width="220" height="64"></a>`}</textarea>
       <button class="btn btn-sm" type="button" id="badge-copy">Copy code</button>
     </section>
+    <section class="panel stack" id="get-reviews">
+      <h2>Get reviews from your customers</h2>
+      <p class="small muted">People search Google for "{b.name} reviews". Reviews on your listing show up there, and you can reply to each one. Every genuine review is posted, good or bad, so ask customers you'd ask anyway.</p>
+      <div class="review-tools">
+        <div class="stack">
+          <p style="margin:0"><strong>Your review link</strong></p>
+          <input readonly class="record" id="review-link" value={`${siteUrl}/r/${b.slug}`} />
+          <p style="margin:0"><strong>A text you can send after a job</strong></p>
+          <textarea readonly rows="3" id="review-text">{`Thanks for choosing ${b.name}! If you have a minute, a quick review really helps us: ${siteUrl}/r/${b.slug}`}</textarea>
+          <div class="row-actions">
+            <button class="btn btn-sm" type="button" data-copy="review-link">Copy link</button>
+            <button class="btn btn-sm" type="button" data-copy="review-text">Copy text</button>
+            <a class="btn btn-sm" href={`/review-card/${b.slug}`} target="_blank" rel="noopener">Print review cards</a>
+          </div>
+        </div>
+        <a href={`/review-card/${b.slug}`} target="_blank" rel="noopener"><img src={`/qr/${b.slug}.svg`} alt={`QR code that opens the review form for ${b.name}`} width="160" height="160" style="border:6px solid #FFC72C;border-radius:10px;background:#fff" /></a>
+      </div>
+    </section>
     <section class="panel stack" id="promote">
       <h2>Promote your listing</h2>
       <div class="tiers" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
@@ -132,6 +178,7 @@ const featuredWhere = `${categoryLabel(b.category).toLowerCase()} in ${b.city_sl
     </section>
   </div>
 </Base>
+)}
 
 <script>
   // Resize each picture in the browser before sending it: faster uploads, and it strips camera details.
@@ -179,6 +226,10 @@ const featuredWhere = `${categoryLabel(b.category).toLowerCase()} in ${b.city_sl
   }
 </script>
 <script>
+  document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((btn) => btn.addEventListener('click', async () => {
+    const box = document.getElementById(btn.dataset.copy!) as HTMLInputElement | HTMLTextAreaElement;
+    try { await navigator.clipboard.writeText(box.value); const was = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => (btn.textContent = was), 1500); } catch { box.select(); }
+  }));
   const copy = document.getElementById('badge-copy');
   copy?.addEventListener('click', async () => {
     const box = document.getElementById('badge-code') as HTMLTextAreaElement;

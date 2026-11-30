@@ -61,8 +61,17 @@ const more = await related(env(Astro.locals).DB, b);
 const typeLabel = b.subtype ?? categoryLabel(b.category);
 // Shaped like what people type: "<name> <city>", "<name> reviews", "<type> in <city>". Kept under ~60 characters with the site name.
 const place = cityName ? `${cityName}, FL` : 'Broward County, FL';
-// "Reviews" only when the page has reviews: promising reviews that aren't there costs clicks and trust.
-const foodTail = d.reviewStats.n > 0 ? 'Inspections & Reviews' : 'Health Inspections & Hours';
+// People search "<restaurant> reviews". The page answers with its own reviews plus direct links to the same place on Google, Yelp and others.
+const foodTail = 'Inspections & Reviews';
+const whereQ = encodeURIComponent([b.name, cityName, 'FL'].filter(Boolean).join(' '));
+const elsewhere = [
+  { label: 'Google reviews', href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([b.name, showStreet ? b.address : null, cityName, 'FL'].filter(Boolean).join(', '))}` },
+  { label: 'Yelp', href: `https://www.yelp.com/search?find_desc=${encodeURIComponent(b.name)}&find_loc=${encodeURIComponent(`${cityName ?? 'Broward County'}, FL`)}` },
+  ...(b.facebook ? [{ label: 'Facebook', href: b.facebook }] : []),
+  ...(isFood ? [{ label: 'Tripadvisor', href: `https://www.tripadvisor.com/Search?q=${whereQ}` }] : []),
+  { label: 'Reddit', href: `https://www.reddit.com/search/?q=${encodeURIComponent(`"${b.name}" ${cityName ?? 'Broward'}`)}` },
+];
+const openReview = Astro.url.searchParams.has('review');
 const pageTitle = isFood && d.inspections.length
   ? (`${b.name}, ${place}: ${foodTail}`.length <= 62 ? `${b.name}, ${place}: ${foodTail}` : `${b.name}, ${place} Inspections`)
   : (`${b.name} – ${typeLabel} in ${place}`.length <= 62 ? `${b.name} – ${typeLabel} in ${place}` : `${b.name}, ${place}`);
@@ -227,9 +236,14 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
             </div>
           ) : <p class="muted">No reviews yet. Be the first.</p>}
           <p class="small muted">We post every genuine review, positive or negative. <a href="/how-it-works#reviews">Review policy</a>.</p>
+          <div class="panel panel-sunk stack" id="reviews-elsewhere">
+            <h3 style="font-size:17px;margin:0">{b.name} reviews on other sites</h3>
+            <p class="small muted" style="margin:0">We don't copy other sites' reviews or ratings. These open {b.name} on each one so you can read them at the source.</p>
+            <div class="chips">{elsewhere.map((x) => <a class="chip" href={x.href} target="_blank" rel="noopener nofollow">{x.label} ↗</a>)}</div>
+          </div>
         </section>
 
-        <details class="panel" id="write-review">
+        <details class="panel" id="write-review" open={openReview}>
           <summary>Write a review</summary>
           <form method="post" action="/api/review" class="stack">
             <input type="hidden" name="business_id" value={b.id} />

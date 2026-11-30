@@ -1,0 +1,39 @@
+---
+import Base from '../../layouts/Base.astro';
+import { env, token } from '../../lib/util';
+import { SESSION_COOKIE, SESSION_DAYS } from '../../lib/owner';
+
+// The emailed sign-in link lands here. Opening it shows one button; pressing the button uses up the link and starts
+// the session. (Email security scanners open links automatically, which would otherwise burn a one-time link before
+// the owner ever sees it.)
+const e = env(Astro.locals);
+const t = Astro.url.searchParams.get('t') ?? '';
+const to = Astro.url.searchParams.get('to') ?? '';
+const next = /^[a-f0-9]{20,100}$/.test(to) ? `/owner/${to}` : '/owner';
+if (!/^[a-f0-9]{40,80}$/.test(t)) return Astro.redirect('/owner/login?expired=1', 303);
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+if (Astro.request.method === 'POST') {
+  const row = await e.DB.prepare(`UPDATE owner_logins SET used_at = datetime('now') WHERE token = ? AND used_at IS NULL AND expires_at > datetime('now') RETURNING email`).bind(t).first<{ email: string }>();
+  if (!row) return Astro.redirect('/owner/login?expired=1', 303);
+  const id = token(32);
+  await e.DB.prepare(`INSERT INTO owner_sessions (id, email, expires_at) VALUES (?, ?, datetime('now', '+${SESSION_DAYS} days'))`).bind(id, row.email).run();
+  Astro.cookies.set(SESSION_COOKIE, id, { path: '/', httpOnly: true, secure: true, sameSite: 'lax', maxAge: SESSION_DAYS * 86400 });
+  return Astro.redirect(next, 303);
+}
+const live = await e.DB.prepare(`SELECT email FROM owner_logins WHERE token = ? AND used_at IS NULL AND expires_at > datetime('now')`).bind(t).first<{ email: string }>();
+if (!live) return Astro.redirect('/owner/login?expired=1', 303);
+---
+<Base title="Sign in" noindex>
+  <div class="wrap stack-lg" style="max-width:520px">
+    <header class="stack">
+      <p class="label">For business owners</p>
+      <h1>Sign in to manage your listing</h1>
+      <p class="muted">You're signing in as {live.email}. This device stays signed in for {SESSION_DAYS} days.</p>
+    </header>
+    <form method="post" class="panel stack">
+      <button class="btn btn-primary" type="submit">Continue to my listing</button>
+    </form>
+    <p class="small muted">Didn't ask for this? Close this page. Nothing changes unless you press the button.</p>
+  </div>
+</Base>

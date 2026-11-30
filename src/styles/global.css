@@ -389,3 +389,6 @@ details.panel[open] > summary::after { content: "–"; }
 .sub-form input[type=email], .sub-form select { min-height: 44px; }
 .spot-open { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; border-style: dashed; }
 .spot-open p { margin: 0; max-width: 70ch; }
+
+.review-tools { display: grid; gap: 20px; grid-template-columns: 1fr; align-items: start; }
+@media (min-width: 640px) { .review-tools { grid-template-columns: 1fr auto; } }

@@ -252,7 +252,7 @@ export async function sendBadgeEmails(env: Env, site: string) {
   for (const b of results) {
     const ok = await fetch(env.GHL_WEBHOOK_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       event: 'badge_offer', source: 'browardspotlight.com', sent_at: new Date().toISOString(), email: b.owner_email, business_name: b.name,
-      business_url: `${site}/business/${b.slug}`, owner_url: `${site}/owner/${b.owner_token}`, badge_img: `${site}/badge-verified.png`, badge_page: `${site}/owner/${b.owner_token}#badge`, tags: ['spotlight-owner'] }) }).then((r) => r.ok).catch(() => false);
+      business_url: `${site}/business/${b.slug}`, owner_url: `${site}/owner/${b.owner_token}`, review_url: `${site}/r/${b.slug}`, review_card_url: `${site}/review-card/${b.slug}`, badge_img: `${site}/badge-verified.png`, badge_page: `${site}/owner/${b.owner_token}#badge`, tags: ['spotlight-owner'] }) }).then((r) => r.ok).catch(() => false);
     if (!ok) continue;
     sent++;
     await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES (?, datetime('now')) ON CONFLICT(key) DO NOTHING`).bind(`badge_sent:${b.id}`).run();

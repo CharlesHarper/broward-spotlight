@@ -1,5 +1,5 @@
 import { subcatWhere, type Subcat } from './subcats';
-import type { Tone } from './shared';
+import { closedSql, type Tone } from './shared';
 
 export interface Business {
   id: number; slug: string; name: string; category: string; subtype: string | null;
@@ -178,13 +178,15 @@ export async function cityStats(db: D1Database, city: string) {
 
 export async function recentFlagged(db: D1Database, days = 14, limit = 60) {
   const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
-  const [rows, summary] = await db.batch([
+  const [rows, summary, shut] = await db.batch([
     db.prepare(`SELECT i.*, b.name, b.slug, b.city FROM inspections i JOIN businesses b ON b.id = i.business_id
       WHERE i.date >= ? AND i.tone IN ('warn', 'alert') ORDER BY i.date DESC, i.tone ASC LIMIT ?`).bind(since, limit),
     db.prepare(`SELECT tone, COUNT(*) AS n FROM inspections WHERE date >= ? GROUP BY tone`).bind(since),
+    db.prepare(`SELECT COUNT(DISTINCT business_id) AS n FROM inspections WHERE date >= ? AND ${closedSql()}`).bind(since),
   ]);
   return {
     since,
+    closed: (shut.results[0] as { n: number } | undefined)?.n ?? 0,
     items: rows.results as unknown as Inspection[],
     tones: Object.fromEntries((summary.results as { tone: string; n: number }[]).map((r) => [r.tone, r.n])) as Record<string, number>,
   };

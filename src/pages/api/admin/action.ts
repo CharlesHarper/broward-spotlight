@@ -65,7 +65,7 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
         AND NOT EXISTS (SELECT 1 FROM import_state s WHERE s.key = 'badge_sent:' || b.id) LIMIT 200`).all<{ id: number; name: string; slug: string; owner_email: string; owner_token: string }>();
       const site = (p: string) => new URL(p, e.SITE_URL).toString();
       for (const b of results) {
-        await ghl(e, 'badge_offer', { email: b.owner_email, business_name: b.name, business_url: site(`/business/${b.slug}`), owner_url: site(`/owner/${b.owner_token}`),
+        await ghl(e, 'badge_offer', { email: b.owner_email, business_name: b.name, business_url: site(`/business/${b.slug}`), owner_url: site(`/owner/${b.owner_token}`), review_url: site(`/r/${b.slug}`), review_card_url: site(`/review-card/${b.slug}`),
           badge_img: site('/badge-verified.png'), badge_page: site(`/owner/${b.owner_token}#badge`), tags: ['spotlight-owner'] });
         await db.prepare(`INSERT INTO import_state (key, value) VALUES (?, datetime('now')) ON CONFLICT(key) DO NOTHING`).bind(`badge_sent:${b.id}`).run();
       }

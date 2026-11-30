@@ -1,16 +1,17 @@
 import type { APIRoute } from 'astro';
+import { ownerAccess } from '../../../lib/owner';
 import { env, str, token } from '../../../lib/util';
 import { cleanJpeg, MAX_PHOTOS, MAX_PHOTO_BYTES } from '../../../lib/photos';
 
 // A verified owner adds one photo to their listing.
-export const POST: APIRoute = async ({ request, locals, redirect }) => {
+export const POST: APIRoute = async ({ request, locals, redirect, cookies }) => {
   const e = env(locals);
   const wantsJson = (request.headers.get('accept') ?? '').includes('application/json');
   const f = await request.formData();
   const t = str(f.get('token'), 100);
   const fail = (msg: string, status = 400) => wantsJson ? Response.json({ ok: false, error: msg }, { status }) : new Response(msg, { status });
-  const b = await e.DB.prepare(`SELECT id FROM businesses WHERE owner_token = ?`).bind(t).first<{ id: number }>();
-  if (!t || !b) return fail('Invalid owner link', 403);
+  const { b, ok } = await ownerAccess(e.DB, cookies, t);
+  if (!b || !ok) return fail('Please sign in again to change this listing.', 403);
   if (!str(f.get('rights'))) return fail('Please confirm you have the right to use this photo.');
   const file = f.get('file');
   if (!(file instanceof File) || file.size === 0) return fail('Choose a photo first.');

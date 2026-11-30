@@ -104,6 +104,12 @@ export function dispositionTone(disposition: string | null | undefined): Tone {
  * Plain-English meaning of a state inspection result. `short` is a few words for badges,
  * `long` one or two sentences for the listing page. The state's own wording is always shown alongside.
  */
+/**
+ * SQL test for "the state ordered this business closed on this visit" (not a recheck of an earlier closure).
+ * Matches plainDisposition()'s "Ordered closed". Count DISTINCT business_id with it to get how many businesses were closed.
+ */
+export const closedSql = (col = 'disposition') => `((UPPER(${col}) LIKE '%EMERGENCY ORDER%' OR UPPER(${col}) LIKE '%EMERGENCY CLOSURE%') AND UPPER(${col}) NOT LIKE '%COMPLIED%' AND UPPER(${col}) NOT LIKE '%EXTENSION%')`;
+
 export function plainDisposition(disposition: string | null | undefined): { short: string; long: string } | null {
   const d = (disposition ?? '').toUpperCase().replace(/\s+/g, ' ');
   if (!d) return null;

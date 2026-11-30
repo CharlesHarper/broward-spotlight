@@ -99,7 +99,10 @@ export async function grantOwnership(e: Env, businessId: number, email: string, 
     .bind(t, email, businessId).first<{ name: string; slug: string; contact_email: string | null }>();
   if (!b) return null;
   const site = (p: string) => new URL(p, e.SITE_URL).toString();
-  await ghl(e, 'owner_link', { email, name: name ?? '', business_name: b.name, owner_url: site(`/owner/${t}`), business_url: site(`/business/${b.slug}`), badge_img: site('/badge-verified.png'), badge_page: site(`/owner/${t}#badge`), tags: ['spotlight-owner'] });
+  // The emailed link signs them in once (good for 7 days). After that they use Owner sign in, which emails a fresh link.
+  const lt = token(32);
+  await e.DB.prepare(`INSERT INTO owner_logins (token, email, expires_at) VALUES (?, ?, datetime('now', '+7 days'))`).bind(lt, email.toLowerCase()).run();
+  await ghl(e, 'owner_link', { email, name: name ?? '', business_name: b.name, owner_url: site(`/owner/signin?t=${lt}&to=${t}`), business_url: site(`/business/${b.slug}`), badge_img: site('/badge-verified.png'), badge_page: site(`/owner/${t}#badge`), tags: ['spotlight-owner'] });
   if (b.contact_email && b.contact_email.toLowerCase() !== email.toLowerCase()) await stopInviteReminders(e, businessId);
   return t;
 }
