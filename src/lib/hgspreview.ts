@@ -4,7 +4,7 @@
  * (importer, weekday mornings).
  */
 import { CITY_NAMES, categoryLabel } from './shared';
-import { ensureHgs, hgsPost, hgsWebhook, topPitch, ISSUES, cleanEmail, BIG_NAMES } from './hgs';
+import { ensureHgs, hgsPost, hgsWebhook, topPitch, ISSUES, cleanEmail, BIG_NAMES, mailServer } from './hgs';
 import { grabSite, type SiteData, type Service } from './sitegrab';
 import { subcatOf } from './subcats';
 
@@ -108,6 +108,9 @@ export async function sendPreview(env: Env, businessId: number): Promise<'sent' 
   if (!r?.token) return 'failed';
   const email = cleanEmail(r.email ?? r.contact_email);
   if (!email) return 'no_email';
+  const ms = await mailServer(email);
+  if (ms === 'none') return 'no_email';
+  if (ms === 'unknown') return 'failed';
   const already = await db.prepare(`SELECT 1 FROM hgs_prospects WHERE sent_at IS NOT NULL AND lower(email) = ? AND business_id != ? LIMIT 1`).bind(email, businessId).first();
   if (already) return 'duplicate';
   const issues: string[] = JSON.parse(r.issues ?? '[]');
@@ -163,6 +166,10 @@ export async function hgsAutopilot(env: Env, perRun = 4) {
     const setAside = async (why: string) => { await db.prepare(`UPDATE hgs_prospects SET skip = 2, outcome = ? WHERE business_id = ?`).bind(`auto: ${why}`, r.business_id).run(); notes.push(`${r.name}: ${why}`); };
     if (!email) { await setAside('no usable email'); continue; }
     if (BIG_NAMES.test(r.name)) { await setAside('big brand'); continue; }
+    // A dead mail domain means a bounce, and bounces hurt the sending address. Check before doing any work.
+    const ms = await mailServer(email);
+    if (ms === 'none') { await setAside('email domain has no mail server'); continue; }
+    if (ms === 'unknown') { notes.push(`${r.name}: couldn't check the email domain, will retry`); continue; }
     read++;
     await buildPreview(env, r.business_id);
     const row = await db.prepare(`SELECT site_status, site_data FROM hgs_prospects WHERE business_id = ?`).bind(r.business_id).first<any>();

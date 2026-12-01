@@ -51,6 +51,32 @@ export function cleanEmail(raw: string | null | undefined): string | null {
   return e;
 }
 
+const FREE_MAIL = /@(gmail|googlemail|yahoo|ymail|rocketmail|hotmail|outlook|live|msn|aol|icloud|me|comcast|att|bellsouth|verizon|protonmail|proton)\.(com|net|me)$/;
+/**
+ * Does this address's domain accept mail? Asks public DNS for its mail (MX) records, so dead domains don't bounce.
+ * 'none' = the domain doesn't exist or publishes no mail server; 'unknown' = the lookup itself failed (don't send, don't write it off).
+ */
+export async function mailServer(email: string): Promise<'ok' | 'none' | 'unknown'> {
+  if (FREE_MAIL.test(email)) return 'ok';
+  const domain = email.split('@')[1];
+  const ask = async (type: string) => {
+    const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=${type}`, { headers: { accept: 'application/dns-json' }, signal: AbortSignal.timeout(6000) });
+    if (!r.ok) throw new Error(`dns ${r.status}`);
+    return (await r.json()) as { Status: number; Answer?: { type: number; data: string }[] };
+  };
+  try {
+    const mx = await ask('MX');
+    if (mx.Status === 3) return 'none';                                   // domain doesn't exist
+    if (mx.Status !== 0) return 'unknown';
+    const hosts = (mx.Answer ?? []).filter((a) => a.type === 15).map((a) => a.data.trim().split(/\s+/).pop() ?? '');
+    if (hosts.length) return hosts.every((h) => h === '.' || h === '') ? 'none' : 'ok';   // "0 ." means "we take no mail"
+    // No MX at all: mail falls back to the domain's own address, if it has one.
+    const a = await ask('A');
+    if (a.Status === 0 && (a.Answer ?? []).some((x) => x.type === 1)) return 'ok';
+    return a.Status === 0 || a.Status === 3 ? 'none' : 'unknown';
+  } catch { return 'unknown'; }
+}
+
 function pickEmail(rawHtml: string, host: string): string | null {
   const html = decodeEntities(rawHtml);
   const mailtos = [...html.matchAll(/mailto:([^"'?>\s]+)/gi)].map((m) => { try { return decodeURIComponent(m[1]); } catch { return m[1]; } });
