@@ -23,6 +23,7 @@ interface Env {
 
 import { refreshCityFeeds, refreshStationNews } from '../../src/lib/citynews';
 import { hgsCheckBatch } from '../../src/lib/hgs';
+import { recheckUnverified } from '../../src/lib/vet';
 import { queueSocial } from '../../src/lib/social';
 import { hgsAutopilot } from '../../src/lib/hgspreview';
 
@@ -273,6 +274,11 @@ async function routine(env: Env) {
     const a = await hgsAutopilot(env, 4);
     if (a.read) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('hgs-autopilot', datetime('now'), datetime('now'), ?, ?, ?)`).bind(a.read, a.kept, a.note.slice(0, 500)).run();
   } catch (e) { console.log('hgs autopilot failed', String(e)); }
+  // Listings people added that couldn't be confirmed at the time: look again once a day.
+  try {
+    const v = await recheckUnverified(env.DB);
+    if (v.read) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('listing-recheck', datetime('now'), datetime('now'), ?, ?, ?)`).bind(v.read, v.kept, v.note).run();
+  } catch (e) { console.log('listing recheck failed', String(e)); }
   // Facebook and Instagram: queue closures, reopenings, newly verified businesses and city news into the day's posting slots.
   try {
     const s = await queueSocial(env.DB, env.SITE_URL.replace(/\/$/, ''));

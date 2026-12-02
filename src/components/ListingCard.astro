@@ -16,6 +16,7 @@ const type = b.subtype ?? '';
     {featured && <span class="badge badge-featured" style="justify-self:start">Featured</span>}
     <span class="lcard-name">{b.name}{b.claimed ? <span class="verified" title="Owner verified"><Icon name="check" /><span class="sr">Owner verified</span></span> : null}</span>
     <span class="meta">{[type, b.city].filter(Boolean).join(' · ')}</span>
+    {b.source === 'unverified' && <span class="meta muted">Not yet confirmed</span>}
     {(b.review_n || b.last_inspection_disposition || b.phone || b.website) && (
       <span class="lcard-foot">
         {b.review_n ? <span class="rating"><span aria-hidden="true">★</span> {Number(b.review_avg ?? 0).toFixed(1)} <span class="muted">({b.review_n})</span></span> : null}

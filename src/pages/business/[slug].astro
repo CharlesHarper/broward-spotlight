@@ -27,6 +27,8 @@ const webLinks = [
 ];
 const showStreet = !!b.address && (!b.hide_street || !!b.claimed);
 const isFood = !!b.dbpr_license || b.category === 'restaurants' || b.category === 'food-trucks';
+// Added by the public and not yet matched to a website or public record: shown, labelled, and kept out of search engines.
+const unverified = b.source === 'unverified';
 const hasCity = !!(b.city_slug && CITY_NAMES[b.city_slug] && b.city_slug !== 'unincorporated-broward');
 const schemaType = b.category === 'restaurants' ? 'Restaurant' : b.category === 'food-trucks' ? 'FoodEstablishment' : b.category === 'beauty' ? 'HealthAndBeautyBusiness' : b.category === 'auto' ? 'AutomotiveBusiness' : b.category === 'home-services' ? 'HomeAndConstructionBusiness' : b.category === 'professional' ? 'ProfessionalService' : 'LocalBusiness';
 // The owner's own start date wins over the county tax record when the owner has given one.
@@ -120,12 +122,13 @@ const jsonld = {
 };
 Astro.response.headers.set('Cache-Control', 'public, max-age=120');
 ---
-<Base title={pageTitle} description={desc} search city={b.city_slug} jsonld={jsonld} noindex={thin} image={d.photos[0] ? `${site}${photoUrl(d.photos[0].key)}` : null}>
+<Base title={pageTitle} description={desc} search city={b.city_slug} jsonld={jsonld} noindex={thin || unverified} image={d.photos[0] ? `${site}${photoUrl(d.photos[0].key)}` : null}>
   <div class="wrap">
     {msg === 'review' && <p class="notice notice-ok" role="status">Thanks. Your review is in. Check your email to confirm it; we post it once it passes our review policy check.</p>}
     {msg === 'claim' && <p class="notice notice-ok" role="status">Claim received. We verify every owner by contacting the business directly, usually within two business days.</p>}
     {msg === 'claim-verified' && <p class="notice notice-ok" role="status">You're verified. We just emailed your private owner link. Open it to add your phone, hours, photos and more.</p>}
     {b.status === 'inactive' && b.source === 'dbpr' && <p class="notice notice-warn" role="status">This location no longer appears on the state's list of active food service licenses. It may have closed, moved or changed owners. Its records are kept here for reference.</p>}
+    {unverified && <p class="notice notice-warn" role="status">This listing was added by the business and hasn't been confirmed against its website or public records yet. {b.website ? 'We re-check it daily.' : 'It gets confirmed automatically once it has a website that shows the same phone number.'}</p>}
     {msg === 'correction' && <p class="notice notice-ok" role="status">Thanks. We'll check that against the source and update the listing if it's wrong.</p>}
 
     <nav class="label" aria-label="Breadcrumb" style="margin-top:4px">
@@ -148,7 +151,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
       <p class="small"><Icon name="pin" /> {showStreet ? `${b.address}, ${cityName}, FL ${b.zip ?? ''}` : `${cityName}, FL ${b.zip ?? ''}`}</p>
       <div class="action-bar">
         {b.phone && <a class="btn btn-primary" href={telHref(b.phone)}><Icon name="phone" />Call</a>}
-        {b.website && <a class="btn" href={b.website} target="_blank" rel="noopener"><Icon name="globe" />Website</a>}
+        {b.website && <a class="btn" href={b.website} target="_blank" rel={unverified ? 'noopener nofollow ugc' : 'noopener'}><Icon name="globe" />Website</a>}
         {(showStreet || b.lat) && <a class="btn" href={showStreet ? mapsUrl(b.name, b.address, cityName) : mapsUrl(b.name, null, cityName)} target="_blank" rel="noopener"><Icon name="map" />Directions</a>}
         <button class="btn" type="button" data-share={`${b.name} on Broward Spotlight`}><Icon name="share" />Share</button>
       </div>

@@ -109,6 +109,21 @@ export async function grantOwnership(e: Env, businessId: number, email: string, 
   return t;
 }
 
+/**
+ * Lets the person who added a listing manage it, without calling them the verified owner: no badge, and the real owner can still claim it.
+ * Emails a one-time sign-in link (good for 7 days) through the same "sign-in link" email owners already get.
+ */
+export async function grantAccess(e: Env, businessId: number, email: string, name?: string) {
+  const t = token(24);
+  const b = await e.DB.prepare(`UPDATE businesses SET owner_token = ?, owner_email = ?, updated_at = datetime('now') WHERE id = ? RETURNING name`)
+    .bind(t, email.toLowerCase(), businessId).first<{ name: string }>();
+  if (!b) return null;
+  const lt = token(32);
+  await e.DB.prepare(`INSERT INTO owner_logins (token, email, expires_at) VALUES (?, ?, datetime('now', '+7 days'))`).bind(lt, email.toLowerCase()).run();
+  await ghl(e, 'owner_login', { email, name: name ?? '', business_name: b.name, owner_url: new URL(`/owner/signin?t=${lt}&to=${t}`, e.SITE_URL).toString() });
+  return t;
+}
+
 // Owner-given "in business since" date. Overrides the county tax start date on the listing; the county record is still shown beside it.
 export async function ensureOwnerSince(db: D1Database) {
   await db.prepare(`ALTER TABLE businesses ADD COLUMN owner_since TEXT`).run().catch(() => {});

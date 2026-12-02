@@ -2,16 +2,48 @@
 import Base from '../layouts/Base.astro';
 import BotFields from '../components/BotFields.astro';
 import { CATEGORIES, CITY_NAMES } from '../lib/shared';
-const sent = Astro.url.searchParams.get('sent');
+import { env } from '../lib/util';
+const q = Astro.url.searchParams;
+const sent = q.get('sent'), no = q.get('no'), isOwner = !!q.get('owner'), confirmed = !!q.get('ok');
+// The result of a submission: look the listing up so the page only ever shows a real one.
+const resultSlug = q.get('live') ?? q.get('dup');
+const listing = resultSlug ? await env(Astro.locals).DB.prepare(`SELECT name, slug, claimed, status FROM businesses WHERE slug = ? AND status IN ('active', 'inactive')`).bind(resultSlug)
+  .first<{ name: string; slug: string; claimed: number; status: string }>() : null;
+const live = !!listing && !!q.get('live'), dup = !!listing && !!q.get('dup');
+const done = !!(sent || no || listing);
 ---
 <Base title="Add your business" description="Add your Broward County business to Broward Spotlight for free. Any industry that serves customers.">
   <div class="wrap stack-lg" style="max-width:720px">
     <header class="stack">
       <p class="label">Free · any industry</p>
       <h1>Add your business</h1>
-      <p>Every Broward business that serves customers belongs here, from food trucks to roofers. We check each submission before it goes live, usually within two business days.</p>
+      <p>Every Broward business that serves customers belongs here, from food trucks to roofers. Each one is checked automatically against the directory and its own website, and most go live right away.</p>
     </header>
-    {sent ? <p class="notice notice-ok" role="status">Got it. We'll check the details and email you when your listing is live, with a link to manage it.</p> : (
+    {live && listing && (
+      <div class="panel stack" role="status">
+        <h2>{listing.name} is live</h2>
+        {confirmed
+          ? <p>We matched the details to the business's own website, so it's published as a regular listing.</p>
+          : <p>It's published with a "not yet confirmed" note, because we couldn't match the details to a website automatically. Once the listing has a website that shows the same phone number, the note comes off on its own, usually within a day.</p>}
+        {isOwner && <p>We emailed you a sign-in link. Use it to add photos, hours and a description, and to answer reviews.</p>}
+        <p><a class="btn btn-primary" href={`/business/${listing.slug}`}>See the listing</a></p>
+      </div>
+    )}
+    {dup && listing && (
+      <div class="panel stack" role="status">
+        <h2>Good news: {listing.name} is already listed</h2>
+        <p>We found it in the directory, so we didn't create a second copy.</p>
+        <p class="row" style="gap:8px;flex-wrap:wrap">
+          <a class="btn btn-primary" href={`/business/${listing.slug}`}>See the listing</a>
+          {!listing.claimed && <a class="btn" href={`/claim/${listing.slug}`}>{isOwner ? 'Claim it to manage it' : 'Own it? Claim it'}</a>}
+        </p>
+        <p class="small muted">Not the same business? <a href={`/correction/${listing.slug}`} rel="nofollow">Tell us</a> and we'll sort it out.</p>
+      </div>
+    )}
+    {no === 'limit' && <p class="notice notice-warn" role="status">That's a lot of listings from one email today. Please try again tomorrow.</p>}
+    {no && no !== 'limit' && <p class="notice notice-warn" role="status">We couldn't add that one. Check that your email address is right and that the name and description are plain text with no links, then <a href="/add-business">try again</a>.</p>}
+    {sent && <p class="notice notice-ok" role="status">Got it. We'll check the details and email you when your listing is live, with a link to manage it.</p>}
+    {!done && (
       <form method="post" action="/api/add-business" class="panel stack">
         <BotFields />
         <label class="field"><span>Business name</span><input name="business_name" required maxlength="120" /></label>
@@ -25,7 +57,7 @@ const sent = Astro.url.searchParams.get('sent');
         </label>
         <label class="field"><span>ZIP</span><input name="zip" inputmode="numeric" maxlength="10" autocomplete="postal-code" /></label>
         <label class="field"><span>Business phone</span><input name="phone" type="tel" required /></label>
-        <label class="field"><span>Website</span><input name="website" type="url" placeholder="https://" /></label>
+        <label class="field"><span>Website</span><input name="website" type="url" placeholder="https://" /><small>A website that shows your phone number gets you listed and confirmed instantly.</small></label>
         <label class="field"><span>Short description</span><textarea name="description" maxlength="1500"></textarea></label>
         <hr style="border:0;border-top:1px solid var(--line);width:100%" />
         <label class="field"><span>Your name</span><input name="name" required maxlength="80" autocomplete="name" /></label>
