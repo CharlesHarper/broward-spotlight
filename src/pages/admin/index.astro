@@ -106,8 +106,8 @@ const cities = tab === 'cities' ? (await db.prepare(`SELECT c.*, (SELECT COUNT(*
       </section>
 
       <section class="stack">
-        <h2>Businesses added automatically ({autoAdds.length} in 30 days)</h2>
-        <p class="small muted">Nothing to do here. Each "Add your business" form is checked on the spot: already listed, confirmed by its own website, published with a "not yet confirmed" note, or dropped as spam.</p>
+        <h2>Recent business submissions ({autoAdds.length} in 30 days)</h2>
+        <p class="small muted">Nothing to do here. Each "Add your business" form is now checked on the spot: already listed, confirmed by its own website, published with a "not yet confirmed" note, or dropped as spam. Ones marked "handled" are from before the automatic check.</p>
         {autoAdds.map((l) => (
           <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
             <p class="small" style="margin:0"><strong>{l.business_name}</strong> · {l.p.outcome ?? 'handled'}{l.p.why ? ` (${l.p.why})` : ''} · {l.name}, {l.email} · <span class="muted">{fmtDate(l.created_at)}</span>
