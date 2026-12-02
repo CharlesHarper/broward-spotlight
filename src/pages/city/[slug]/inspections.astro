@@ -40,6 +40,13 @@ const passed = passedQ.results as unknown as Row[];
 // One line per closed business (its most recent closure order in the year).
 const seen = new Set<number>();
 const closed = (closedQ.results as unknown as Row[]).filter((r) => !seen.has(r.business_id) && !!seen.add(r.business_id));
+// Where each of those businesses stands now: its most recent inspection, so an old closure isn't read as today's status.
+const nowBy = new Map<number, { date: string; disposition: string; tone: Tone }>();
+if (closed.length) {
+  const ids = closed.map((c) => c.business_id);
+  const { results } = await db.prepare(`SELECT business_id, date, disposition, tone FROM inspections WHERE business_id IN (${ids.map(() => '?').join(',')}) ORDER BY date DESC, id DESC`).bind(...ids).all<{ business_id: number; date: string; disposition: string; tone: Tone }>();
+  for (const r of results) if (!nowBy.has(r.business_id)) nowBy.set(r.business_id, r);
+}
 const latest = (latestQ.results[0] as { latest: string | null } | undefined)?.latest ?? null;
 const title = `Restaurant inspections in ${city.name}, FL`;
 const desc = total
@@ -97,12 +104,12 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
       <section id="closed">
         <div class="section-head"><h2>Ordered closed in the past 12 months</h2></div>
         <div class="table-scroll"><table>
-          <thead><tr><th>Date</th><th>Business</th><th>High priority</th><th>Latest result</th></tr></thead>
-          <tbody>{closed.map((i) => (
-            <tr><td class="record">{fmtDate(i.date)}</td><td><a href={`/business/${i.slug}`}>{i.name}</a></td><td class="record">{i.high_priority ?? '—'}</td><td><Status tone={i.tone} text={i.disposition} plain /></td></tr>
-          ))}</tbody>
+          <thead><tr><th>Closed on</th><th>Business</th><th>High priority that day</th><th>Most recent inspection</th></tr></thead>
+          <tbody>{closed.map((i) => { const n = nowBy.get(i.business_id) ?? i; return (
+            <tr><td class="record">{fmtDate(i.date)}</td><td><a href={`/business/${i.slug}`}>{i.name}</a></td><td class="record">{i.high_priority ?? '—'}</td><td><Status tone={n.tone} text={n.disposition} plain /> <span class="small muted">{fmtDate(n.date)}</span></td></tr>
+          ); })}</tbody>
         </table></div>
-        <p class="small muted">An emergency closure lasts until the business passes a follow-up inspection. Each listing shows what happened next, including the reopening.</p>
+        <p class="small muted">An emergency closure lasts until the business passes a follow-up inspection, often within a day or two. The last column is each business's most recent inspection on record, which is usually the visit that let it reopen.</p>
       </section>
     )}
 
