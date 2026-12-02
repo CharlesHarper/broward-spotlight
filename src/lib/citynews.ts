@@ -258,15 +258,32 @@ export async function cityItems(db: D1Database, slug: string, kind: 'news' | 'ev
   const { results } = await db.prepare(sql).bind(slug, limit).all<CityItem>().catch(() => ({ results: [] as CityItem[] }));
   return results;
 }
-/** Upcoming events or latest news across every Broward city, optionally one city. */
-export async function browardItems(db: D1Database, kind: 'news' | 'event', limit = 30, city?: string | null) {
+/** Government meetings. Useful on a city's own page, but not what people mean by "what's on this week". */
+export const CIVIC = /\b(board|committee|commission(?:ers?)?|council|meeting|workshop|hearing|agenda|budget|trustees?|advisory|magistrate|zoning|pension|quorum|task force|subcommittee|code enforcement|special session|c\.?r\.?a\.?|hbcra)\b/i;
+/** Places outside Broward. A "Broward" station feed still carries Miami-Dade and Palm Beach stories. */
+export const OUTSIDE = /\b(Miami(?!\s+(?:Gardens Drive))|Miami-Dade|Doral|Hialeah|Homestead|Kendall|Coral Gables|Key West|Florida Keys|Monroe County|Palm Beach|Boca Raton|Delray|Boynton|Wynwood|Brickell|Little Havana|Opa-locka|Aventura|Sweetwater|Cutler Bay|Key Biscayne|Sunny Isles|Tallahassee|Orlando|Tampa|Jacksonville)\b/i;
+
+/**
+ * Upcoming events or latest news across every Broward city, optionally one city.
+ * With `forPeople`, community events come before government meetings (no more than two per city), and news that is
+ * really about somewhere else in South Florida is left out.
+ */
+export async function browardItems(db: D1Database, kind: 'news' | 'event', limit = 30, city?: string | null, forPeople = false) {
   const where = city ? 'AND i.city_slug = ?' : '';
   const sql = kind === 'event'
     ? `SELECT i.*, c.name AS city_name FROM city_items i LEFT JOIN cities c ON c.slug = i.city_slug WHERE i.kind = 'event' AND COALESCE(i.ends_at, i.starts_at) >= datetime('now', '-5 hours') ${where} ORDER BY i.starts_at LIMIT ?`
     : `SELECT i.*, c.name AS city_name FROM city_items i LEFT JOIN cities c ON c.slug = i.city_slug WHERE i.kind = 'news' ${where} ORDER BY i.published_at DESC LIMIT ?`;
-  const st = city ? db.prepare(sql).bind(city, limit) : db.prepare(sql).bind(limit);
-  const { results } = await st.all<CityItem & { city_name: string | null }>().catch(() => ({ results: [] as (CityItem & { city_name: string | null })[] }));
-  return results;
+  const take = forPeople ? Math.max(60, limit * 12) : limit;
+  const st = city ? db.prepare(sql).bind(city, take) : db.prepare(sql).bind(take);
+  type Row = CityItem & { city_name: string | null };
+  const { results } = await st.all<Row>().catch(() => ({ results: [] as Row[] }));
+  if (!forPeople) return results;
+  if (kind === 'news') return results.filter((n) => !(n.city_slug === 'broward' && OUTSIDE.test(n.title))).slice(0, limit);
+  const perCity: Record<string, number> = {};
+  const fun = results.filter((e) => !CIVIC.test(e.title)).filter((e) => (perCity[e.city_slug] = (perCity[e.city_slug] ?? 0) + 1) <= 2);
+  // Not enough community events on the calendar: fill the rest with meetings rather than show a short list.
+  const picked = fun.length >= limit ? fun.slice(0, limit) : [...fun, ...results.filter((e) => CIVIC.test(e.title)).slice(0, limit - fun.length)];
+  return picked.sort((x, y) => String(x.starts_at).localeCompare(String(y.starts_at)));
 }
 /** Cities that have at least one current item, with counts, for filter chips. */
 export async function feedCities(db: D1Database) {
@@ -323,7 +340,9 @@ export async function refreshStationNews(db: D1Database) {
     let kept = 0;
     for (const i of items) {
       if (GRIM.test(i.title)) continue;
-      const slug = placeOf(i.title) ?? (st.browardOnly ? placeOf(i.description) ?? 'broward' : null);
+      const named = placeOf(i.title);
+      if (!named && OUTSIDE.test(i.title)) continue;                      // about Miami-Dade or Palm Beach, not Broward
+      const slug = named ?? (st.browardOnly ? placeOf(i.description) ?? 'broward' : null);
       if (!slug) continue;
       const pub = i.pubDate && !Number.isNaN(Date.parse(i.pubDate)) ? new Date(i.pubDate).toISOString().slice(0, 19).replace('T', ' ') : null;
       stmts.push(db.prepare(`INSERT INTO city_items (city_slug, kind, title, url, source, published_at) VALUES (?, 'news', ?, ?, ?, ?)

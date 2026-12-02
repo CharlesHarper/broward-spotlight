@@ -1,6 +1,6 @@
 import { closedSql } from './shared';
 import { cityPhotoUrl } from '../data/cities';
-import { eventDay } from './citynews';
+import { eventDay, CIVIC, OUTSIDE } from './citynews';
 
 export interface DigestItem { guid: string; title: string; link: string; description: string; pubDate: string; image: string | null; kind: 'event' | 'news' | 'inspections' | 'city' }
 
@@ -49,7 +49,7 @@ export async function weeklyItems(db: D1Database, site: string): Promise<DigestI
   const perCity: Record<string, number> = {};
   for (const e of ev) {
     if ((perCity[e.city_slug] = (perCity[e.city_slug] ?? 0) + 1) > 3) continue;
-    if (/\b(meeting|board|committee|workshop|hearing|budget|agenda|council)\b/i.test(e.title) && items.length > 6) continue;
+    if (CIVIC.test(e.title)) continue;                                   // government meetings stay on the city pages
     items.push({ guid: `ev-${e.id}`, kind: 'event', link: e.url, image: abs(site, cityPhotoUrl(e.city_slug, 640)), pubDate: new Date((e.fetched_at as string).replace(' ', 'T') + 'Z').toUTCString(),
       title: `${eventDay(e.starts_at)} · ${e.city_name}: ${e.title}`, description: [e.time_text, (e.location ?? '').split('\n')[0]].filter(Boolean).join(' · ') || `Upcoming in ${e.city_name}.` });
     if (items.filter((x) => x.kind === 'event').length >= 14) break;
@@ -58,6 +58,7 @@ export async function weeklyItems(db: D1Database, site: string): Promise<DigestI
     AND i.published_at >= datetime('now', '-7 days') ORDER BY i.published_at DESC LIMIT 40`).all<any>();
   const seen: Record<string, number> = {};
   for (const n of nw) {
+    if (n.city_slug === 'broward' && OUTSIDE.test(n.title)) continue;     // Miami-Dade or Palm Beach story from a regional feed
     const k = n.city_slug + n.source;
     if ((seen[k] = (seen[k] ?? 0) + 1) > 2) continue;
     items.push({ guid: `news-${n.id}`, kind: 'news', link: n.url, image: abs(site, cityPhotoUrl(n.city_slug, 640)), pubDate: new Date((n.fetched_at as string).replace(' ', 'T') + 'Z').toUTCString(),

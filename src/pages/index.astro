@@ -17,18 +17,21 @@ import { plainInspectionType } from '../lib/shared';
 const db = env(Astro.locals).DB;
 const [feat, flagged, cities, ad, totals, cats, verified, latest, events, news] = await Promise.all([
   featured(db, { limit: 3 }),
-  recentFlagged(db, 14, 6),
+  recentFlagged(db, 14, 30),
   cityCounts(db),
   activeAd(db, 'home'),
   db.prepare(`SELECT (SELECT COUNT(*) FROM businesses WHERE status='active') AS biz, (SELECT COUNT(*) FROM inspections) AS insp, (SELECT MAX(date) FROM inspections) AS latest, (SELECT COUNT(*) FROM businesses WHERE claimed = 1) AS owners`).first<{ biz: number; insp: number; latest: string | null; owners: number }>(),
   db.prepare(`SELECT category, COUNT(*) AS n FROM businesses WHERE status = 'active' GROUP BY category`).all<{ category: string; n: number }>().then((r) => Object.fromEntries(r.results.map((x) => [x.category, x.n]))),
   db.prepare(`SELECT b.*, ${CARD_EXTRAS} FROM businesses b WHERE b.status = 'active' AND b.claimed = 1 ORDER BY (photo_key IS NOT NULL) DESC, b.updated_at DESC LIMIT 6`).all<Business>().then((r) => r.results),
   db.prepare(`SELECT i.*, b.name, b.slug, b.city FROM inspections i JOIN businesses b ON b.id = i.business_id WHERE b.status = 'active' ORDER BY i.date DESC, i.id DESC LIMIT 6`).all<Inspection>().then((r) => r.results),
-  browardItems(db, 'event', 5),
-  browardItems(db, 'news', 5),
+  browardItems(db, 'event', 5, null, true),
+  browardItems(db, 'news', 5, null, true),
 ]);
 const topCities = cities.filter((c) => c.n > 0).sort((a, b) => b.n - a.n);
-const report = flagged.items.length ? flagged.items : latest;
+// One card per business (its latest flagged visit), so a recheck doesn't show the same place twice.
+const seenBiz = new Set<number>();
+const flaggedOnce = flagged.items.filter((i) => !seenBiz.has(i.business_id) && !!seenBiz.add(i.business_id)).slice(0, 6);
+const report = flaggedOnce.length ? flaggedOnce : latest;
 const quick = ['restaurants', 'auto', 'home-services', 'beauty', 'health'];
 const site = env(Astro.locals).SITE_URL;
 const homeLd = {

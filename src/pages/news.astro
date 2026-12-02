@@ -13,8 +13,8 @@ const show = Astro.url.searchParams.get('show') === 'news' ? 'news' : 'events';
 const cityParam = Astro.url.searchParams.get('city');
 const city = cityParam && CITY_NAMES[cityParam] ? cityParam : null;
 const [events, news, cities] = await Promise.all([
-  browardItems(e.DB, 'event', show === 'events' ? 80 : 6, city),
-  browardItems(e.DB, 'news', show === 'news' ? 80 : 6, city),
+  browardItems(e.DB, 'event', show === 'events' ? 80 : 6, city, show !== 'events'),
+  browardItems(e.DB, 'news', show === 'news' ? 80 : 6, city, true),
   feedCities(e.DB),
 ]);
 const where = city ? CITY_NAMES[city] : 'Broward County';
