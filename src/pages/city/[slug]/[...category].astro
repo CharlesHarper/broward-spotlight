@@ -6,7 +6,8 @@ import Status from '../../../components/Status.astro';
 import Pager from '../../../components/Pager.astro';
 import Ad from '../../../components/Ad.astro';
 import { listBusinesses, featured, cityStats, cityRow, activeAd, spotsTaken, FEATURED_SPOTS } from '../../../lib/db';
-import { CATEGORIES, categoryLabel } from '../../../lib/shared';
+import { CATEGORIES, CITY_NAMES, categoryLabel } from '../../../lib/shared';
+import { findSubcat, subcatWhere, subcatCityCounts, tradeName, isLocalTrade, subcatsFor, TRADE_PAGE_MIN } from '../../../lib/subcats';
 import { env, fmtDate } from '../../../lib/util';
 import CityItems from '../../../components/CityItems.astro';
 import Subscribe from '../../../components/Subscribe.astro';
@@ -20,13 +21,18 @@ if (!city) return Astro.rewrite('/404');
 // /city/davie lists everything; /city/davie/restaurants lists one category. The old ?category= form forwards to the clean address.
 const isCat = (c: string | null | undefined) => CATEGORIES.some((x) => x.slug === c);
 const legacyCat = Astro.url.searchParams.get('category');
-const pathCat = Astro.params.category;
+// A third part narrows to one trade: /city/davie/home-services/plumbers is "Plumbers in Davie", the way people search.
+const parts = (Astro.params.category ?? '').split('/').filter(Boolean);
+const pathCat = parts[0];
 if (!pathCat && isCat(legacyCat)) return Astro.redirect(`/city/${slug}/${legacyCat}`, 301);
-if (pathCat && !isCat(pathCat)) return Astro.rewrite('/404');
+if ((pathCat && !isCat(pathCat)) || parts.length > 2) return Astro.rewrite('/404');
 const category = pathCat ?? null;
+const sub = category && parts[1] ? findSubcat(category, parts[1]) : null;
+if (parts[1] && (!sub || !isLocalTrade(category!, sub))) return Astro.rewrite('/404');
+const trade = sub ? tradeName(category!, sub) : null;
 const page = Number(Astro.url.searchParams.get('page') ?? 1) || 1;
 const [list, feat, stats, ad] = await Promise.all([
-  listBusinesses(db, { city: slug, category, page }),
+  listBusinesses(db, { city: slug, category, sub, page }),
   featured(db, { city: slug, category, limit: 3 }),
   cityStats(db, slug),
   activeAd(db, 'city', slug),
@@ -35,6 +41,19 @@ const [events, news] = category ? [[], []] : await Promise.all([cityItems(db, sl
 const since90 = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
 const catStats = category ? await db.prepare(`SELECT COUNT(*) AS n, SUM(claimed) AS claimed, SUM(CASE WHEN last_inspection_date >= ?3 THEN 1 ELSE 0 END) AS inspected
   FROM businesses WHERE city_slug = ?1 AND category = ?2 AND status = 'active'`).bind(slug, category, since90).first<{ n: number; claimed: number | null; inspected: number | null }>() : null;
+// Trades inside this category, with how many this city has (drives the trade links and the "other cities" links).
+const tradeCounts = category ? await subcatCityCounts(db, category).catch(() => ({} as Record<string, Record<string, number>>)) : {};
+const trades = category ? subcatsFor(category).filter((sc) => isLocalTrade(category, sc) && (tradeCounts[slug]?.[sc.slug] ?? 0) > 0) : [];
+const otherCities = sub ? Object.entries(tradeCounts).filter(([c, row]) => c !== slug && CITY_NAMES[c] && (row[sub.slug] ?? 0) >= TRADE_PAGE_MIN)
+  .map(([c, row]) => ({ slug: c, name: CITY_NAMES[c], n: row[sub.slug] })).sort((a, b) => b.n - a.n) : [];
+// Numbers for one trade in this city, all from the listings themselves.
+let subStats: { n: number; claimed: number; phones: number; sites: number; oldest: string | null } | null = null;
+if (sub) {
+  const w = subcatWhere(sub, 3);
+  subStats = await db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(b.claimed), 0) AS claimed, COALESCE(SUM(b.phone IS NOT NULL AND b.phone != ''), 0) AS phones,
+    COALESCE(SUM(b.website IS NOT NULL AND b.website != ''), 0) AS sites, MIN(NULLIF(b.started_on, '')) AS oldest
+    FROM businesses b WHERE b.city_slug = ?1 AND b.category = ?2 AND b.status = 'active' AND ${w.sql}`).bind(slug, category, ...w.binds).first();
+}
 const okShare = stats.inspected90 ? Math.round(((stats.tones.ok ?? 0) / stats.inspected90) * 100) : null;
 const top3 = stats.categories.slice(0, 3).map((c) => `${categoryLabel(c.category).toLowerCase()} (${c.n.toLocaleString()})`);
 const facts = [
@@ -49,29 +68,40 @@ const catFacts = catInfo && catStats ? [
   catStats.claimed ? `${catStats.claimed} ${catStats.claimed === 1 ? 'is' : 'are'} verified by the owner.` : '',
   `Covers: ${catInfo.blurb.charAt(0).toLowerCase()}${catInfo.blurb.slice(1)}`,
 ].filter(Boolean).join(' ') : '';
+const oldestYear = subStats?.oldest && /^\d{4}/.test(subStats.oldest) ? subStats.oldest.slice(0, 4) : null;
+const subFacts = sub && subStats ? [
+  `${city.name} has ${subStats.n.toLocaleString()} ${subStats.n === 1 ? 'listing' : 'listings'} for ${trade!.toLowerCase()} on Broward Spotlight, drawn from Broward County business tax records and State of Florida records.`,
+  subStats.sites || subStats.phones ? `${subStats.sites.toLocaleString()} list a website and ${subStats.phones.toLocaleString()} a phone number.` : '',
+  subStats.claimed ? `${subStats.claimed} ${subStats.claimed === 1 ? 'is' : 'are'} verified by the owner.` : '',
+  oldestYear ? `The longest-running has held a county business tax receipt since ${oldestYear}.` : '',
+  category === 'restaurants' || category === 'food-trucks' ? `Each listing shows its latest state inspection result in plain words.` : '',
+].filter(Boolean).join(' ') : '';
 const taken = category ? await spotsTaken(db, slug, category) : 0;
 const info = CITY_INFO[slug] ?? null;
 const photo = cityPhotoUrl(slug);
 const site = env(Astro.locals).SITE_URL;
-const selfPath = `/city/${slug}${category ? `/${category}` : ''}`;
+const selfPath = `/city/${slug}${category ? `/${category}` : ''}${sub ? `/${sub.slug}` : ''}`;
 const jsonld = {
   '@context': 'https://schema.org',
   '@graph': [
     { '@type': 'BreadcrumbList', itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Broward County', item: `${site}/cities` },
       { '@type': 'ListItem', position: 2, name: city.name, item: `${site}/city/${slug}` },
-      ...(category ? [{ '@type': 'ListItem', position: 3, name: categoryLabel(category), item: `${site}${selfPath}` }] : []),
+      ...(category ? [{ '@type': 'ListItem', position: 3, name: categoryLabel(category), item: `${site}/city/${slug}/${category}` }] : []),
+      ...(sub ? [{ '@type': 'ListItem', position: 4, name: trade, item: `${site}${selfPath}` }] : []),
     ] },
-    ...(list.items.length ? [{ '@type': 'ItemList', name: category ? `${categoryLabel(category)} in ${city.name}, FL` : `Businesses in ${city.name}, FL`, numberOfItems: list.total,
+    ...(list.items.length ? [{ '@type': 'ItemList', name: sub ? `${trade} in ${city.name}, FL` : category ? `${categoryLabel(category)} in ${city.name}, FL` : `Businesses in ${city.name}, FL`, numberOfItems: list.total,
       itemListElement: list.items.map((b, n) => ({ '@type': 'ListItem', position: (list.page - 1) * 24 + n + 1, name: b.name, url: `${site}/business/${b.slug}` })) }] : []),
   ],
 };
-const title = category ? `${categoryLabel(category)} in ${city.name}, FL` : `${city.name}, FL businesses`;
-const desc = category
+const title = sub ? `${trade} in ${city.name}, FL` : category ? `${categoryLabel(category)} in ${city.name}, FL` : `${city.name}, FL businesses`;
+const desc = sub
+  ? `${list.total.toLocaleString()} ${trade!.toLowerCase()} in ${city.name}, Florida, from county and state business records: phone numbers and websites where listed, years in business${category === 'restaurants' || category === 'food-trucks' ? ', state inspection results' : ''} and reviews.`
+  : category
   ? `${list.total.toLocaleString()} ${categoryLabel(category).toLowerCase()} listings in ${city.name}, Florida, built from public records, with owner-verified details and customer reviews where available.`
   : `${stats.listings.toLocaleString()} ${city.name} businesses with state inspection results, license records and reviews. ${stats.inspected90} inspections in the last 90 days.`;
 // A city-and-category view needs enough listings to be worth a search result; this matches the sitemap rule.
-const indexable = page === 1 && (category ? list.total >= 5 : stats.listings > 0);
+const indexable = page === 1 && (sub ? list.total >= TRADE_PAGE_MIN : category ? list.total >= 5 : stats.listings > 0);
 Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 ---
 <Base title={title} description={desc} image={photo ? `${site.replace(/\/$/, '')}${photo}` : null} search city={slug} noindex={!indexable} canonical={`${site}${selfPath}`} jsonld={jsonld}>
@@ -83,13 +113,24 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
       </figure>
     )}
     <header class="stack">
-      <p class="label"><a href="/cities">Cities</a> / {category ? <a href={`/city/${slug}`}>{city.name}</a> : 'Broward County'}</p>
-      <h1>{category ? `${categoryLabel(category)} in ${city.name}` : city.name}</h1>
-      {city.intro && <p style="max-width:65ch">{city.intro}</p>}
-      <p style="max-width:70ch">{category ? catFacts : facts}</p>
+      <p class="label"><a href="/cities">Cities</a> / {category ? <a href={`/city/${slug}`}>{city.name}</a> : 'Broward County'}{sub && <> / <a href={`/city/${slug}/${category}`}>{categoryLabel(category!)}</a></>}</p>
+      <h1>{sub ? `${trade} in ${city.name}` : category ? `${categoryLabel(category)} in ${city.name}` : city.name}</h1>
+      {!sub && city.intro && <p style="max-width:65ch">{city.intro}</p>}
+      <p style="max-width:70ch">{sub ? subFacts : category ? catFacts : facts}</p>
     </header>
 
-    <section aria-label={`${city.name} by the numbers`}>
+    {sub && subStats && (
+      <section aria-label={`${trade} in ${city.name} by the numbers`}>
+        <div class="stats">
+          <div class="stat"><b>{subStats.n.toLocaleString()}</b><span>Listings</span></div>
+          <div class="stat"><b>{subStats.phones.toLocaleString()}</b><span>With a phone number</span></div>
+          <div class="stat"><b>{subStats.sites.toLocaleString()}</b><span>With a website</span></div>
+          <div class="stat"><b>{subStats.claimed}</b><span>Verified by the owner</span></div>
+        </div>
+      </section>
+    )}
+
+    {!sub && <section aria-label={`${city.name} by the numbers`}>
       <div class="stats">
         <div class="stat"><b>{stats.listings.toLocaleString()}</b><span>Listed businesses</span></div>
         <div class="stat"><b>{stats.inspected90.toLocaleString()}</b><span>State inspections, last 90 days</span></div>
@@ -97,7 +138,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
         <div class="stat"><b>{stats.closures365}</b><span>Businesses ordered closed by inspectors, last 12 months</span></div>
       </div>
       <p class="small muted" style="margin-top:8px">Inspection figures cover food service businesses inspected by Florida DBPR.</p>
-    </section>
+    </section>}
 
     {(events.length > 0 || news.length > 0) && (
       <div class="city-feeds">
@@ -116,17 +157,28 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
       </div>
     )}
 
-    <nav class="chips" aria-label="Categories">
+    {trades.length > 1 && (
+      <nav class="chips" aria-label={`Kinds of ${categoryLabel(category!).toLowerCase()} in ${city.name}`}>
+        <a class="chip" href={`/city/${slug}/${category}`} aria-current={!sub ? 'page' : undefined}>All {categoryLabel(category!).toLowerCase()}</a>
+        {trades.map((sc) => (
+          <a class="chip" href={`/city/${slug}/${category}/${sc.slug}`} aria-current={sub?.slug === sc.slug ? 'page' : undefined}>
+            {sc.label} <span class="n">{(tradeCounts[slug]?.[sc.slug] ?? 0).toLocaleString()}</span>
+          </a>
+        ))}
+      </nav>
+    )}
+
+    {!sub && <nav class="chips" aria-label="Categories">
       <a class="chip" href={`/city/${slug}`} aria-current={!category ? 'page' : undefined}>All</a>
       {stats.categories.map((c) => (
         <a class="chip" href={`/city/${slug}/${c.category}`} aria-current={category === c.category ? 'page' : undefined}>
           {categoryLabel(c.category)} <span class="n">{c.n.toLocaleString()}</span>
         </a>
       ))}
-    </nav>
+    </nav>}
 
     <Featured items={feat} />
-    {category && list.total >= 5 && (
+    {category && !sub && list.total >= 5 && (
       <aside class="panel spot-open">
         {taken < FEATURED_SPOTS ? <>
           <p><strong>{FEATURED_SPOTS - taken} of {FEATURED_SPOTS} Featured {FEATURED_SPOTS - taken === 1 ? 'spot' : 'spots'} open</strong> for {categoryLabel(category).toLowerCase()} in {city.name}. Your business at the top of this page, labeled Featured, for $79 a month.</p>
@@ -140,12 +192,22 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 
     <section>
       <div class="section-head">
-        <h2>{category ? categoryLabel(category) : 'All businesses'} <span class="muted small">({list.total.toLocaleString()})</span></h2>
+        <h2>{sub ? trade : category ? categoryLabel(category) : 'All businesses'} <span class="muted small">({list.total.toLocaleString()})</span></h2>
       </div>
       {list.items.length ? <div class="grid">{list.items.map((b) => <ListingCard b={b} />)}</div>
         : <p class="notice">No listings here yet. <a href="/add-business">Add a business in {city.name}</a>.</p>}
       <Pager page={list.page} total={list.total} base={Astro.url} />
     </section>
+
+    {sub && otherCities.length > 0 && (
+      <section class="stack">
+        <h2 style="font-size:20px">{trade} in other Broward cities</h2>
+        <nav class="chips" aria-label={`${trade} in other cities`}>
+          {otherCities.map((c) => <a class="chip" href={`/city/${c.slug}/${category}/${sub.slug}`}>{c.name} <span class="n">{c.n.toLocaleString()}</span></a>)}
+          <a class="chip" href={`/category/${category}/${sub.slug}`}>All of Broward</a>
+        </nav>
+      </section>
+    )}
 
     <Ad ad={ad} />
 
@@ -162,7 +224,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 
     {stats.recent.length > 0 && (
       <section id="inspections">
-        <div class="section-head"><h2>Latest inspections in {city.name}</h2><a href="/inspections">Countywide report</a></div>
+        <div class="section-head"><h2>Latest inspections in {city.name}</h2><a href={`/city/${slug}/inspections`}>All {city.name} restaurant inspections</a></div>
         <div class="table-scroll">
           <table>
             <thead><tr><th>Date</th><th>Business</th><th>Result</th></tr></thead>

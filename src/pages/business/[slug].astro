@@ -10,7 +10,7 @@ import CategoryIcon from '../../components/CategoryIcon.astro';
 import { categoryLabel, CITY_NAMES, titleCase, plainDisposition, plainInspectionType } from '../../lib/shared';
 import { mapsKey } from '../../lib/google';
 import { env, fmtDate, fmtPhone, telHref, mapsUrl } from '../../lib/util';
-import { subcatOf } from '../../lib/subcats';
+import { subcatOf, isLocalTrade, tradeName } from '../../lib/subcats';
 
 const e = env(Astro.locals);
 const b = await getBusiness(e.DB, Astro.params.slug!);
@@ -90,6 +90,8 @@ const pageTitle = isFood && d.inspections.length
   ? (`${b.name}, ${place}: ${foodTail}`.length <= 62 ? `${b.name}, ${place}: ${foodTail}` : `${b.name}, ${place} Inspections`)
   : (`${b.name} – ${typeLabel} in ${place}`.length <= 62 ? `${b.name} – ${typeLabel} in ${place}` : `${b.name}, ${place}`);
 const sub = subcatOf(b.category, b.subtype, b.name);
+// Its trade in its own city when that page exists ("Plumbers in Davie"), otherwise the countywide trade page.
+const tradeHref = sub ? (b.city_slug && CITY_NAMES[b.city_slug] && isLocalTrade(b.category, sub) ? `/city/${b.city_slug}/${b.category}/${sub.slug}` : `/category/${b.category}/${sub.slug}`) : null;
 // Plain questions and answers, built only from facts already on this page.
 const faq: { q: string; a: string }[] = [];
 if (cityName) faq.push(serving
@@ -125,6 +127,7 @@ const jsonld = {
       { '@type': 'ListItem', position: 1, name: 'Broward County', item: e.SITE_URL },
       ...(b.city_slug && CITY_NAMES[b.city_slug] ? [{ '@type': 'ListItem', position: 2, name: cityName, item: `${e.SITE_URL}/city/${b.city_slug}` }] : []),
       { '@type': 'ListItem', position: 3, name: categoryLabel(b.category), item: `${e.SITE_URL}${b.city_slug && CITY_NAMES[b.city_slug] ? `/city/${b.city_slug}/${b.category}` : `/category/${b.category}`}` },
+      ...(sub && tradeHref ? [{ '@type': 'ListItem', position: 4, name: tradeName(b.category, sub), item: `${e.SITE_URL}${tradeHref}` }] : []),
     ] },
   ],
 };
@@ -141,7 +144,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
     {msg === 'correction' && <p class="notice notice-ok" role="status">Thanks. We'll check that against the source and update the listing if it's wrong.</p>}
 
     <nav class="label" aria-label="Breadcrumb" style="margin-top:4px">
-      <a href="/">Broward</a>{b.city_slug && CITY_NAMES[b.city_slug] && <> / <a href={`/city/${b.city_slug}`}>{cityName}</a> / <a href={`/city/${b.city_slug}/${b.category}`}>{categoryLabel(b.category)}</a></>}{sub && <> / <a href={`/category/${b.category}/${sub.slug}`}>{sub.label}</a></>}
+      <a href="/">Broward</a>{b.city_slug && CITY_NAMES[b.city_slug] && <> / <a href={`/city/${b.city_slug}`}>{cityName}</a> / <a href={`/city/${b.city_slug}/${b.category}`}>{categoryLabel(b.category)}</a></>}{sub && <> / <a href={tradeHref}>{sub.label}</a></>}
     </nav>
     <header class="biz-card" style="margin-top:10px">
       <div class="biz-top">
@@ -227,6 +230,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
                 <p class="small muted">Source: Florida Department of Business and Professional Regulation, Division of Hotels and Restaurants. Each result is explained in plain words, with the state's exact wording beside it. High priority violations are ones that could directly make someone sick; intermediate ones could lead to a risk; basic ones are good-practice items like cleaning or paperwork. A violation noted on inspection day may have been corrected on the spot or at a later call-back. <a href="https://www2.myfloridalicense.com/hotels-restaurants/public-records/" target="_blank" rel="noopener">Official records</a>.</p>
               </>
             ) : <p class="notice">No state inspections on file for this location in the records we've imported.</p>}
+            {hasCity && <p class="small"><a href={`/city/${b.city_slug}/inspections`}>All restaurant inspections in {b.city}</a> · <a href="/inspections">Broward report</a></p>}
           </section>
         )}
 

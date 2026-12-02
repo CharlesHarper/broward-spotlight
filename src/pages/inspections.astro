@@ -19,6 +19,9 @@ const LEGEND: { state: string; tone: Tone }[] = [
   { state: 'Emergency Order Callback Complied', tone: 'warn' },
 ];
 const r = await recentFlagged(env(Astro.locals).DB, 14, 200);
+// A page per city: the same records, one city at a time.
+const cities = (await env(Astro.locals).DB.prepare(`SELECT c.slug, c.name, COUNT(*) AS n FROM inspections i JOIN businesses b ON b.id = i.business_id JOIN cities c ON c.slug = b.city_slug
+  WHERE i.date >= date('now', '-90 days') GROUP BY c.slug HAVING n >= 5 ORDER BY c.name`).all<{ slug: string; name: string; n: number }>().catch(() => ({ results: [] }))).results;
 const total = Object.values(r.tones).reduce((a, b) => a + b, 0);
 const byDate = new Map<string, typeof r.items>();
 for (const i of r.items) { const k = i.date; byDate.set(k, [...(byDate.get(k) ?? []), i]); }
@@ -38,6 +41,14 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
       <div class="stat"><b>{r.closed.toLocaleString()}</b><span>Businesses ordered closed</span></div>
     </div>
     <p class="small"><a href={`/inspections/${new Date().toISOString().slice(0, 7)}`}>This month's full report</a> · <a href={`/inspections/${new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 1, 1)).toISOString().slice(0, 7)}`}>Last month</a> · <a href="/press">For reporters</a></p>
+    {cities.length > 0 && (
+      <nav class="stack" aria-label="Inspections by city" style="gap:8px">
+        <h2 style="font-size:20px">Restaurant inspections by city</h2>
+        <div class="chips" style="flex-wrap:wrap;overflow:visible">
+          {cities.map((c) => <a class="chip" href={`/city/${c.slug}/inspections`}>{c.name} <span class="n">{c.n}</span></a>)}
+        </div>
+      </nav>
+    )}
     <details class="panel" id="what-results-mean">
       <summary>What the results mean</summary>
       <dl class="legend">

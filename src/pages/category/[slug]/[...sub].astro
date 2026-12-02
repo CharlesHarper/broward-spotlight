@@ -7,7 +7,7 @@ import Ad from '../../../components/Ad.astro';
 import CategoryIcon from '../../../components/CategoryIcon.astro';
 import { listBusinesses, featured, activeAd } from '../../../lib/db';
 import { CATEGORIES, CITY_NAMES } from '../../../lib/shared';
-import { findSubcat, subcatsFor, subcatCounts } from '../../../lib/subcats';
+import { findSubcat, subcatsFor, subcatCounts, subcatCityCounts, isLocalTrade, TRADE_PAGE_MIN } from '../../../lib/subcats';
 import { env } from '../../../lib/util';
 
 const db = env(Astro.locals).DB;
@@ -31,6 +31,11 @@ const [list, feat, ad, byCity, counts] = await Promise.all([
   subcatCounts(db, cat.slug),
 ]);
 const cityLinks = byCity.results.filter((r) => CITY_NAMES[r.city_slug]);
+// For one trade: the cities that have enough of it for their own page.
+const tradeCities = sub && isLocalTrade(cat.slug, sub)
+  ? Object.entries(await subcatCityCounts(db, cat.slug).catch(() => ({} as Record<string, Record<string, number>>)))
+      .filter(([c, row]) => CITY_NAMES[c] && (row[sub.slug] ?? 0) >= TRADE_PAGE_MIN).map(([c, row]) => ({ slug: c, n: row[sub.slug] })).sort((a, b) => b.n - a.n)
+  : [];
 const shownSubs = subs.filter((s) => (counts[s.slug] ?? 0) > 0);
 const name = sub ? sub.label : cat.label;
 const title = `${name} in Broward County`;
@@ -94,6 +99,12 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
       <nav class="chips" aria-label="Cities">
         <a class="chip" href={base} aria-current="page">All of Broward</a>
         {cityLinks.map((r) => <a class="chip" href={`/city/${r.city_slug}/${cat.slug}`}>{CITY_NAMES[r.city_slug]} <span class="n">{r.n.toLocaleString()}</span></a>)}
+      </nav>
+    )}
+    {sub && tradeCities.length > 0 && (
+      <nav class="chips" aria-label={`${sub.label} by city`}>
+        <a class="chip" href={`${base}/${sub.slug}`} aria-current="page">All of Broward</a>
+        {tradeCities.map((r) => <a class="chip" href={`/city/${r.slug}/${cat.slug}/${sub.slug}`}>{CITY_NAMES[r.slug]} <span class="n">{r.n.toLocaleString()}</span></a>)}
       </nav>
     )}
     <Featured items={feat} />

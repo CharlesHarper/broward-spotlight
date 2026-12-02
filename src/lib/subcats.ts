@@ -186,3 +186,57 @@ export function subcatOf(category: string, subtype: string | null, name: string)
   const text = ' ' + `${subtype ?? ''} ${name}`.toLowerCase().replace(/[\/\-,]/g, ' ').replace(/&/g, ' & ') + ' ';
   return subcatsFor(category).find((sc) => sc.kw.some((k) => text.includes(k))) ?? null;
 }
+
+/**
+ * How a sub-category reads in a page title next to a city ("Auto repair shops in Davie"). Labels are written for a list
+ * under their category heading, where "Repair & maintenance" is clear; alone in a search result it isn't.
+ */
+const TRADE_NAMES: Record<string, string> = {
+  'auto/repair': 'Auto repair shops', 'auto/body-paint': 'Auto body & paint shops', 'auto/tint-wraps': 'Window tint, wraps & PPF shops', 'auto/detailing': 'Car detailing & car washes',
+  'auto/tires': 'Tire & wheel shops', 'auto/towing': 'Towing & roadside assistance', 'auto/parts': 'Auto parts & accessories', 'auto/glass': 'Auto glass repair', 'auto/rentals': 'Car rentals & leasing',
+  'auto/motorcycles': 'Motorcycle shops', 'auto/marine': 'Boat & marine services', 'auto/transport': 'Transport & delivery services',
+  'home-services/roofing': 'Roofers', 'home-services/hvac': 'A/C & HVAC companies', 'home-services/lawn-landscaping': 'Lawn care & landscaping', 'home-services/cleaning': 'Cleaning services',
+  'home-services/pressure-cleaning': 'Pressure cleaning services', 'home-services/pools': 'Pool services', 'home-services/pest-control': 'Pest control companies', 'home-services/handyman': 'Handyman services',
+  'home-services/painting': 'Painters', 'home-services/flooring': 'Flooring & tile contractors', 'home-services/fences-screens': 'Fence, screen & window companies',
+  'beauty/nails': 'Nail salons', 'beauty/braiding': 'Hair braiding', 'beauty/lashes-brows': 'Lash, brow & waxing studios', 'beauty/makeup': 'Makeup artists', 'beauty/tattoo': 'Tattoo & piercing shops', 'beauty/beauty-supply': 'Beauty supply stores',
+  'health/massage': 'Massage therapists', 'health/eye-care': 'Eye doctors & optometrists', 'health/home-health': 'Home health care',
+  'restaurants/takeout': 'Take-out restaurants', 'restaurants/pizza': 'Pizza places', 'restaurants/cafes-bakeries': 'Cafés, coffee shops & bakeries', 'restaurants/mexican': 'Mexican restaurants & tacos',
+  'restaurants/asian': 'Asian & sushi restaurants', 'restaurants/latin': 'Cuban & Latin restaurants', 'restaurants/caribbean': 'Caribbean restaurants', 'restaurants/seafood': 'Seafood restaurants', 'restaurants/italian': 'Italian restaurants',
+  'fitness/personal-training': 'Personal trainers', 'fitness/yoga-pilates': 'Yoga & Pilates studios', 'fitness/martial-arts': 'Martial arts & boxing gyms', 'fitness/dance': 'Dance studios',
+  'professional/accounting': 'Accountants & tax preparers', 'professional/insurance': 'Insurance agencies', 'professional/marketing': 'Marketing & design agencies', 'professional/consulting': 'Consultants',
+  'professional/engineering': 'Engineers & architects', 'professional/finance': 'Mortgage, loan & finance companies', 'professional/it': 'IT & tech companies',
+  'education/child-care': 'Child care & preschools', 'education/tutoring': 'Tutors',
+  'events/photo-video': 'Photographers & videographers', 'events/djs-entertainment': 'DJs & entertainment', 'events/event-food': 'Event catering & food service',
+  'real-estate/brokers': 'Real estate brokers & agencies', 'real-estate/appraisers': 'Real estate appraisers', 'real-estate/property-management': 'Property managers',
+  'retail/clothing': 'Clothing & shoe stores', 'retail/jewelry': 'Jewelry stores', 'retail/furniture': 'Furniture & home stores', 'retail/smoke-vape': 'Smoke & vape shops', 'retail/convenience': 'Convenience & grocery stores', 'retail/eyewear': 'Eyewear stores',
+  'pets/grooming': 'Pet groomers', 'pets/training': 'Pet trainers', 'pets/sitting-boarding': 'Pet sitting, walking & boarding',
+};
+export const tradeName = (category: string, sc: Subcat) => TRADE_NAMES[`${category}/${sc.slug}`] ?? sc.label;
+/** Sold online, not somewhere: a city page for these would be a list of home offices. */
+const NOT_LOCAL = new Set(['professional/online-sales', 'retail/online']);
+export const isLocalTrade = (category: string, sc: Subcat) => !NOT_LOCAL.has(`${category}/${sc.slug}`);
+/** Fewest listings for a "trade in city" page to be worth a search result (and a place in the sitemap). */
+export const TRADE_PAGE_MIN = 4;
+
+/** Active listings per city for each sub-category of one category, cached for a day. { davie: { plumbers: 42, … }, … } */
+export async function subcatCityCounts(db: D1Database, category: string): Promise<Record<string, Record<string, number>>> {
+  const subs = subcatsFor(category).filter((sc) => isLocalTrade(category, sc));
+  if (!subs.length) return {};
+  const key = `subcat_city_counts:${category}`;
+  const cached = await db.prepare(`SELECT value FROM import_state WHERE key = ?`).bind(key).first<{ value: string }>().catch(() => null);
+  if (cached?.value) {
+    try { const v = JSON.parse(cached.value) as { at: number; counts: Record<string, Record<string, number>> }; if (Date.now() - v.at < 24 * 3600e3) return v.counts; } catch { /* rebuild */ }
+  }
+  const binds: unknown[] = [category];
+  const cols = subs.map((sc) => { const w = subcatWhere(sc, binds.length + 1); binds.push(...w.binds); return `SUM(CASE WHEN ${w.sql} THEN 1 ELSE 0 END) AS "${sc.slug}"`; });
+  const { results } = await db.prepare(`SELECT b.city_slug AS city, ${cols.join(', ')} FROM businesses b
+    WHERE b.category = ?1 AND b.status = 'active' AND b.city_slug IN (SELECT slug FROM cities) GROUP BY b.city_slug`).bind(...binds).all<Record<string, number | string>>();
+  const counts: Record<string, Record<string, number>> = {};
+  for (const r of results) {
+    const row: Record<string, number> = {};
+    for (const sc of subs) { const n = Number(r[sc.slug] ?? 0); if (n > 0) row[sc.slug] = n; }
+    counts[String(r.city)] = row;
+  }
+  await db.prepare(`INSERT INTO import_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(key, JSON.stringify({ at: Date.now(), counts })).run();
+  return counts;
+}

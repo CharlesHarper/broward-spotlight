@@ -1,0 +1,141 @@
+---
+// "Restaurant inspections in <city>": the searches only this site's records can answer. One page per city, built
+// entirely from Florida DBPR inspection records: the last 90 days of results, who was ordered closed in the past year,
+// and how the city compares with the rest of Broward.
+import Base from '../../../layouts/Base.astro';
+import Status from '../../../components/Status.astro';
+import Subscribe from '../../../components/Subscribe.astro';
+import { cityRow } from '../../../lib/db';
+import { env, fmtDate } from '../../../lib/util';
+import { closedSql, plainInspectionType, type Tone } from '../../../lib/shared';
+
+const e = env(Astro.locals);
+const db = e.DB;
+const slug = Astro.params.slug!;
+const city = await cityRow(db, slug);
+if (!city) return Astro.rewrite('/404');
+const site = e.SITE_URL.replace(/\/$/, '');
+const d = (days: number) => new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+const since90 = d(90), since365 = d(365);
+type Row = { id: number; business_id: number; date: string; disposition: string; tone: Tone; type: string | null; high_priority: number | null; total_violations: number | null; name: string; slug: string };
+const [tonesQ, countyQ, flaggedQ, closedQ, passedQ, latestQ] = await db.batch([
+  db.prepare(`SELECT i.tone, COUNT(*) AS n, COUNT(DISTINCT i.business_id) AS biz FROM inspections i JOIN businesses b ON b.id = i.business_id WHERE b.city_slug = ? AND i.date >= ? GROUP BY i.tone`).bind(slug, since90),
+  db.prepare(`SELECT tone, COUNT(*) AS n FROM inspections WHERE date >= ? GROUP BY tone`).bind(since90),
+  db.prepare(`SELECT i.*, b.name, b.slug FROM inspections i JOIN businesses b ON b.id = i.business_id
+    WHERE b.city_slug = ? AND i.date >= ? AND i.tone IN ('warn', 'alert') AND b.status IN ('active', 'inactive') ORDER BY i.date DESC, i.tone ASC, i.id DESC LIMIT 60`).bind(slug, since90),
+  db.prepare(`SELECT i.*, b.name, b.slug FROM inspections i JOIN businesses b ON b.id = i.business_id
+    WHERE b.city_slug = ? AND i.date >= ? AND ${closedSql('i.disposition')} AND b.status IN ('active', 'inactive') ORDER BY i.date DESC, i.id DESC LIMIT 40`).bind(slug, since365),
+  db.prepare(`SELECT i.*, b.name, b.slug FROM inspections i JOIN businesses b ON b.id = i.business_id
+    WHERE b.city_slug = ? AND i.date >= ? AND i.tone = 'ok' AND b.status = 'active' ORDER BY i.date DESC, i.id DESC LIMIT 24`).bind(slug, since90),
+  db.prepare(`SELECT MAX(i.date) AS latest FROM inspections i JOIN businesses b ON b.id = i.business_id WHERE b.city_slug = ?`).bind(slug),
+]);
+const sum = (rows: { n: number }[]) => rows.reduce((a, r) => a + r.n, 0);
+const tones = tonesQ.results as { tone: string; n: number; biz: number }[];
+const total = sum(tones), ok = tones.find((t) => t.tone === 'ok')?.n ?? 0, flaggedN = total - ok;
+const county = countyQ.results as { tone: string; n: number }[];
+const countyTotal = sum(county), countyOk = county.find((t) => t.tone === 'ok')?.n ?? 0;
+const pct = total ? Math.round((ok / total) * 100) : null, countyPct = countyTotal ? Math.round((countyOk / countyTotal) * 100) : null;
+const flagged = flaggedQ.results as unknown as Row[];
+const passed = passedQ.results as unknown as Row[];
+// One line per closed business (its most recent closure order in the year).
+const seen = new Set<number>();
+const closed = (closedQ.results as unknown as Row[]).filter((r) => !seen.has(r.business_id) && !!seen.add(r.business_id));
+const latest = (latestQ.results[0] as { latest: string | null } | undefined)?.latest ?? null;
+const title = `Restaurant inspections in ${city.name}, FL`;
+const desc = total
+  ? `${total.toLocaleString()} state restaurant inspections in ${city.name} in the last 90 days: ${pct}% passed, ${flaggedN.toLocaleString()} ended with a warning or follow-up${closed.length ? `, and ${closed.length} ${closed.length === 1 ? 'business was' : 'businesses were'} ordered closed in the past year` : ''}. Results in plain words.`
+  : `State restaurant inspection results for ${city.name}, Florida, in plain words, from Florida DBPR records.`;
+const path = `/city/${slug}/inspections`;
+const jsonld = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    { '@type': 'BreadcrumbList', itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Broward County', item: `${site}/cities` },
+      { '@type': 'ListItem', position: 2, name: city.name, item: `${site}/city/${slug}` },
+      { '@type': 'ListItem', position: 3, name: 'Restaurant inspections', item: `${site}${path}` },
+    ] },
+    { '@type': 'Dataset', name: `Restaurant inspection results in ${city.name}, Florida`, description: desc, url: `${site}${path}`,
+      creator: { '@type': 'Organization', name: 'Broward Spotlight', url: site }, isBasedOn: 'https://www2.myfloridalicense.com/hotels-restaurants/public-records/',
+      spatialCoverage: `${city.name}, Broward County, Florida`, ...(latest ? { dateModified: latest } : {})},
+  ],
+};
+// Worth a search result only when there's something on it.
+const indexable = total >= 5;
+const faq = [
+  total ? { q: `How many restaurants in ${city.name} passed inspection?`, a: `In the last 90 days, state inspectors made ${total.toLocaleString()} food service inspections in ${city.name}. ${ok.toLocaleString()} (${pct}%) ended with no further action or with every problem fixed on the follow-up visit${countyPct !== null ? `; across Broward County the figure was ${countyPct}%` : ''}.` } : null,
+  { q: `Which ${city.name} restaurants were closed by inspectors?`, a: closed.length
+    ? `${closed.length} ${city.name} food ${closed.length === 1 ? 'business was' : 'businesses were'} ordered closed at least once in the past 12 months: ${closed.slice(0, 8).map((c) => c.name).join(', ')}${closed.length > 8 ? ' and others' : ''}. A closure lasts until the business passes a follow-up inspection, often within a day or two.`
+    : `State records show no ${city.name} food business ordered closed in the past 12 months.` },
+  { q: 'Who inspects restaurants in Broward County?', a: `The Florida Department of Business and Professional Regulation (DBPR), Division of Hotels and Restaurants, inspects restaurants, food trucks and caterers. Each visit ends with a result such as "Inspection Completed - No Further Action" or "Warning Issued". This page shows those results in plain words and links to the full record for every business.` },
+].filter(Boolean) as { q: string; a: string }[];
+(jsonld['@graph'] as unknown[]).push({ '@type': 'FAQPage', mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) });
+Astro.response.headers.set('Cache-Control', 'public, max-age=600');
+---
+<Base title={title} description={desc} search city={slug} noindex={!indexable} canonical={`${site}${path}`} jsonld={jsonld}>
+  <div class="wrap stack-lg">
+    <header class="stack" style="max-width:780px">
+      <p class="label"><a href="/cities">Cities</a> / <a href={`/city/${slug}`}>{city.name}</a> / <a href="/inspections">Inspections</a></p>
+      <h1>Restaurant inspections in {city.name}</h1>
+      <p>{total
+        ? <>Florida inspectors made <strong>{total.toLocaleString()}</strong> food service inspections in {city.name} in the last 90 days. <strong>{pct}%</strong> passed or had every problem fixed on the follow-up visit{countyPct !== null && <>, against {countyPct}% across Broward County</>}. Every result below is from state records, in plain words.</>
+        : <>No state food service inspections are on record for {city.name} in the last 90 days.</>}</p>
+      {latest && <p class="small muted">State records through {fmtDate(latest)}. Updated weekly.</p>}
+    </header>
+
+    {total > 0 && (
+      <section aria-label={`${city.name} inspections by the numbers`}>
+        <div class="stats">
+          <div class="stat"><b>{total.toLocaleString()}</b><span>Inspections, last 90 days</span></div>
+          <div class="stat"><b>{pct}%</b><span>Passed or fixed on recheck</span></div>
+          <div class="stat"><b>{flaggedN.toLocaleString()}</b><span>Warnings and follow-ups</span></div>
+          <div class="stat"><b>{closed.length}</b><span>Businesses ordered closed, last 12 months</span></div>
+        </div>
+      </section>
+    )}
+
+    {closed.length > 0 && (
+      <section id="closed">
+        <div class="section-head"><h2>Ordered closed in the past 12 months</h2></div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Date</th><th>Business</th><th>High priority</th><th>Latest result</th></tr></thead>
+          <tbody>{closed.map((i) => (
+            <tr><td class="record">{fmtDate(i.date)}</td><td><a href={`/business/${i.slug}`}>{i.name}</a></td><td class="record">{i.high_priority ?? '—'}</td><td><Status tone={i.tone} text={i.disposition} plain /></td></tr>
+          ))}</tbody>
+        </table></div>
+        <p class="small muted">An emergency closure lasts until the business passes a follow-up inspection. Each listing shows what happened next, including the reopening.</p>
+      </section>
+    )}
+
+    {flagged.length > 0 && (
+      <section id="warnings">
+        <div class="section-head"><h2>Warnings and follow-ups, last 90 days</h2></div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Date</th><th>Business</th><th>Visit</th><th>Result</th></tr></thead>
+          <tbody>{flagged.map((i) => (
+            <tr><td class="record">{fmtDate(i.date)}</td><td><a href={`/business/${i.slug}`}>{i.name}</a></td><td class="small">{plainInspectionType(i.type)}</td><td><Status tone={i.tone} text={i.disposition} plain /></td></tr>
+          ))}</tbody>
+        </table></div>
+      </section>
+    )}
+
+    {passed.length > 0 && (
+      <section id="passed">
+        <div class="section-head"><h2>Recently passed</h2><a href={`/city/${slug}/restaurants`}>All {city.name} restaurants</a></div>
+        <p class="small muted">The latest {passed.length} inspections in {city.name} that ended with no further action or with everything fixed.</p>
+        <ul class="cols" style="columns:2 260px;padding-left:18px">
+          {passed.map((i) => <li><a href={`/business/${i.slug}`}>{i.name}</a> <span class="small muted">{fmtDate(i.date)}</span></li>)}
+        </ul>
+      </section>
+    )}
+
+    <section class="stack" id="faq" style="max-width:780px">
+      <h2>Questions people ask</h2>
+      {faq.map((f) => <details class="panel"><summary><strong>{f.q}</strong></summary><p style="margin-top:8px">{f.a}</p></details>)}
+    </section>
+
+    <Subscribe city={slug} compact source={`city-inspections-${slug}`} title="Broward restaurant inspections, by email"
+      lead="One email every Thursday: how many Broward restaurants passed, got warnings or were ordered closed that week, with a link to the full list, plus this weekend's events and city news. Free. Unsubscribe any time." />
+
+    <p class="small muted">Source: Florida DBPR, Division of Hotels and Restaurants public inspection records. A single inspection is a snapshot of one visit, and records can lag behind real-world fixes. <a href="/inspections">Countywide report</a> · <a href="/how-it-works">How this site works</a></p>
+  </div>
+</Base>

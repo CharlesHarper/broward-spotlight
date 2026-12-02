@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { CATEGORIES } from '../lib/shared';
 import { listStories } from '../lib/stories';
-import { subcatsFor, subcatCounts } from '../lib/subcats';
+import { subcatsFor, subcatCounts, subcatCityCounts, TRADE_PAGE_MIN } from '../lib/subcats';
 export const GET: APIRoute = async ({ locals }) => {
   const e = locals.runtime.env;
   const { results } = await e.DB.prepare(`SELECT c.slug FROM cities c WHERE EXISTS (SELECT 1 FROM businesses b WHERE b.city_slug = c.slug AND b.status = 'active')`).all<{ slug: string }>();
@@ -13,6 +13,15 @@ export const GET: APIRoute = async ({ locals }) => {
   // City news and events pages that have enough items.
   const feeds = await e.DB.prepare(`SELECT city_slug, kind, COUNT(*) AS n FROM city_items WHERE kind = 'news' OR COALESCE(ends_at, starts_at) >= datetime('now', '-5 hours') GROUP BY city_slug, kind HAVING n >= (CASE kind WHEN 'event' THEN 5 ELSE 3 END)`).all<{ city_slug: string; kind: string }>().catch(() => ({ results: [] as { city_slug: string; kind: string }[] }));
   for (const f of feeds.results) urls.push(`/city/${f.city_slug}/${f.kind === 'event' ? 'events' : 'news'}`);
+  // Restaurant inspections for one city, when there are enough recent ones to be worth a page.
+  const insp = await e.DB.prepare(`SELECT b.city_slug, COUNT(*) AS n FROM inspections i JOIN businesses b ON b.id = i.business_id
+    WHERE i.date >= date('now', '-90 days') AND b.city_slug IN (SELECT slug FROM cities) GROUP BY b.city_slug HAVING n >= 5`).all<{ city_slug: string }>().catch(() => ({ results: [] as { city_slug: string }[] }));
+  for (const c of insp.results) urls.push(`/city/${c.city_slug}/inspections`);
+  // One trade in one city, such as /city/davie/home-services/plumbers, when the city has enough of them.
+  for (const cat of CATEGORIES) {
+    const byCity = await subcatCityCounts(e.DB, cat.slug).catch(() => ({} as Record<string, Record<string, number>>));
+    for (const [city, row] of Object.entries(byCity)) for (const [sub, n] of Object.entries(row)) if (n >= TRADE_PAGE_MIN) urls.push(`/city/${city}/${cat.slug}/${sub}`);
+  }
   // Sub-category landing pages such as /category/auto/tint-wraps, when they have listings.
   for (const cat of CATEGORIES) {
     if (!subcatsFor(cat.slug).length) continue;
