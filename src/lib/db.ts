@@ -10,6 +10,8 @@ export interface Business {
   last_inspection_date: string | null; last_inspection_disposition: string | null; last_inspection_tone: Tone | null;
   claimed: number; status: string; featured?: number;
   btr_account: number | null; btr_category: string | null; started_on: string | null; hide_street: number;
+  /** 'show' or 'hide' once someone has decided; empty means the category rule (hide_street) applies. */
+  street_choice?: string | null; service_area?: string | null; owner_address?: string | null; owner_zip?: string | null;
   lat: number | null; lng: number | null; description_len?: number;
   osm_id: string | null; website_source: string | null;
 }
@@ -26,6 +28,27 @@ export interface Review {
 export const PAGE_SIZE = 24;
 
 /** One rule for "this listing is worth indexing", shared by the sitemap and the listing page's noindex. Empty strings count as missing. */
+/**
+ * What a listing shows for "where". Public records give us an address for everyone, and for home-based and mobile
+ * businesses that address is somebody's house. So the street is public only when the owner says so or, with no decision
+ * yet, when the category is a storefront kind. Claiming a listing never reveals a street by itself.
+ */
+export function whereOf(b: Pick<Business, 'address' | 'zip' | 'hide_street' | 'street_choice' | 'service_area' | 'owner_address' | 'owner_zip'>) {
+  const street = (b.owner_address || b.address || '').trim() || null;
+  const zip = b.owner_zip || b.zip;
+  const show = !!street && (b.street_choice === 'show' || (b.street_choice !== 'hide' && !b.hide_street));
+  // Only a deliberate "hide" turns the listing into a service-area business; the category default just shows the city.
+  const area: 'county' | 'city' | null = !show && b.street_choice === 'hide' ? (b.service_area === 'city' ? 'city' : 'county') : null;
+  return { show, street: show ? street : null, zip: area === 'county' ? null : zip, area };
+}
+/** Adds the columns behind whereOf() the first time they're needed (the database is changed in place, not by migration). */
+let whereReady = false;
+export async function ensureWhere(db: D1Database) {
+  if (whereReady) return;
+  for (const col of ['street_choice', 'service_area', 'owner_address', 'owner_zip']) await db.prepare(`ALTER TABLE businesses ADD COLUMN ${col} TEXT`).run().catch(() => {});
+  whereReady = true;
+}
+
 export const INDEXABLE_SQL = `(source != 'unverified' AND (source != 'county' OR claimed = 1 OR TRIM(COALESCE(description, '')) != '' OR TRIM(COALESCE(phone, '')) != '' OR TRIM(COALESCE(website, '')) != ''
   OR EXISTS (SELECT 1 FROM reviews r WHERE r.business_id = businesses.id AND r.status = 'approved')
   OR EXISTS (SELECT 1 FROM mentions m WHERE m.business_id = businesses.id)))`;

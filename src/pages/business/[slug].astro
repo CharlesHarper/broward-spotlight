@@ -3,7 +3,7 @@ import Base from '../../layouts/Base.astro';
 import Status from '../../components/Status.astro';
 import Icon from '../../components/Icon.astro';
 import BotFields from '../../components/BotFields.astro';
-import { getBusiness, businessDetail, related, isThin } from '../../lib/db';
+import { getBusiness, businessDetail, related, isThin, whereOf } from '../../lib/db';
 import ListingCard from '../../components/ListingCard.astro';
 import Subscribe from '../../components/Subscribe.astro';
 import CategoryIcon from '../../components/CategoryIcon.astro';
@@ -25,7 +25,10 @@ const webLinks = [
   { label: 'Reddit discussions', href: `https://www.reddit.com/search/?q=${q}` },
   { label: 'Florida business registration (Sunbiz)', href: `https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResults?inquiryType=EntityName&searchTerm=${encodeURIComponent(b.license_holder ?? b.name)}` },
 ];
-const showStreet = !!b.address && (!b.hide_street || !!b.claimed);
+const where = whereOf(b);
+const showStreet = where.show, street = where.street;
+// "Serving Broward County" for businesses that go to their customers and don't publish a street address.
+const serving = where.area === 'county' ? 'Serving Broward County' : where.area === 'city' && cityName ? `Serving ${cityName} and nearby` : null;
 const isFood = !!b.dbpr_license || b.category === 'restaurants' || b.category === 'food-trucks';
 // Added by the public and not yet matched to a website or public record: shown, labelled, and kept out of search engines.
 const unverified = b.source === 'unverified';
@@ -38,18 +41,21 @@ const bizLd = {
   '@type': schemaType,
   name: b.name,
   url: new URL(`/business/${b.slug}`, e.SITE_URL).toString(),
-  ...(cityName ? { address: { '@type': 'PostalAddress', streetAddress: showStreet ? b.address : undefined, addressLocality: cityName, addressRegion: 'FL', postalCode: b.zip ?? undefined, addressCountry: 'US' } } : {}),
+  ...(cityName ? { address: { '@type': 'PostalAddress', streetAddress: street ?? undefined, addressLocality: cityName, addressRegion: 'FL', postalCode: where.zip ?? undefined, addressCountry: 'US' } } : {}),
   ...(b.phone ? { telephone: b.phone } : {}),
   ...(b.website || b.facebook || b.instagram ? { sameAs: [b.website, b.facebook, b.instagram].filter(Boolean) } : {}),
-  ...(b.lat && b.lng ? { geo: { '@type': 'GeoCoordinates', latitude: b.lat, longitude: b.lng } } : {}),
-  ...(cityName ? { areaServed: { '@type': 'City', name: `${cityName}, FL` }, hasMap: mapsUrl(b.name, showStreet ? b.address : null, cityName) } : {}),
+  // Coordinates pinpoint the address, so they're only published with it.
+  ...(showStreet && !b.owner_address && b.lat && b.lng ? { geo: { '@type': 'GeoCoordinates', latitude: b.lat, longitude: b.lng } } : {}),
+  ...(cityName ? { areaServed: where.area === 'county' ? { '@type': 'AdministrativeArea', name: 'Broward County, FL' } : { '@type': 'City', name: `${cityName}, FL` },
+    ...(serving ? {} : { hasMap: mapsUrl(b.name, street, cityName) }) } : {}),
   ...(sinceDate ? { foundingDate: sinceDate } : {}),
 };
 const gKey = await mapsKey(e);
 // Verified listings can show their live Google rating (the owner can turn it off).
 const showGoogle = !!gKey && !!b.claimed && !!(b as any).google_place_id && !(b as any).google_off;
-const mapSrc = gKey && cityName
-  ? `https://www.google.com/maps/embed/v1/place?key=${gKey}&q=${encodeURIComponent([b.name, showStreet ? b.address : null, cityName, 'FL', showStreet ? b.zip : null].filter(Boolean).join(', '))}`
+// No map for a business that asked not to be placed at an address: Google would drop a pin on it anyway.
+const mapSrc = gKey && cityName && !serving
+  ? `https://www.google.com/maps/embed/v1/place?key=${gKey}&q=${encodeURIComponent([b.name, street, cityName, 'FL', showStreet ? where.zip : null].filter(Boolean).join(', '))}`
   : null;
 // A plain-language summary built only from records on this page. Helps people, search engines and AI assistants alike.
 const latest = d.inspections[0];
@@ -73,7 +79,7 @@ const place = cityName ? `${cityName}, FL` : 'Broward County, FL';
 const foodTail = 'Inspections & Reviews';
 const whereQ = encodeURIComponent([b.name, cityName, 'FL'].filter(Boolean).join(' '));
 const elsewhere = [
-  { label: 'Google reviews', href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([b.name, showStreet ? b.address : null, cityName, 'FL'].filter(Boolean).join(', '))}` },
+  { label: 'Google reviews', href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([b.name, street, cityName, 'FL'].filter(Boolean).join(', '))}` },
   { label: 'Yelp', href: `https://www.yelp.com/search?find_desc=${encodeURIComponent(b.name)}&find_loc=${encodeURIComponent(`${cityName ?? 'Broward County'}, FL`)}` },
   ...(b.facebook ? [{ label: 'Facebook', href: b.facebook }] : []),
   ...(isFood ? [{ label: 'Tripadvisor', href: `https://www.tripadvisor.com/Search?q=${whereQ}` }] : []),
@@ -86,7 +92,9 @@ const pageTitle = isFood && d.inspections.length
 const sub = subcatOf(b.category, b.subtype, b.name);
 // Plain questions and answers, built only from facts already on this page.
 const faq: { q: string; a: string }[] = [];
-if (cityName) faq.push({ q: `Where is ${b.name} located?`, a: showStreet ? `${b.name} is at ${b.address}, ${cityName}, FL ${b.zip ?? ''}`.trim() + '.' : `${b.name} is in ${cityName}, FL${b.zip ? ` ${b.zip}` : ''}. The owner hasn't confirmed a street address yet.` });
+if (cityName) faq.push(serving
+  ? { q: `What area does ${b.name} serve?`, a: `${b.name} is based in ${cityName}, FL and ${where.area === 'county' ? 'serves customers across Broward County' : `serves ${cityName} and nearby`}. It goes to its customers, so it doesn't list a street address.` }
+  : { q: `Where is ${b.name} located?`, a: showStreet ? `${b.name} is at ${street}, ${cityName}, FL ${where.zip ?? ''}`.trim() + '.' : `${b.name} is in ${cityName}, FL${where.zip ? ` ${where.zip}` : ''}. No street address is published for this business.` });
 if (b.phone) faq.push({ q: `What is the phone number for ${b.name}?`, a: `You can reach ${b.name} at ${fmtPhone(b.phone)}.` });
 if (b.website) faq.push({ q: `Does ${b.name} have a website?`, a: `Yes. ${b.name}'s website is ${b.website.replace(/^https?:\/\//, '').replace(/\/$/, '')}.` });
 if (b.hours) faq.push({ q: `What are ${b.name}'s hours?`, a: `${b.name} lists these hours: ${b.hours.replace(/\n+/g, '; ')}. Hours can change, so call ahead to confirm.` });
@@ -129,6 +137,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
     {msg === 'claim-verified' && <p class="notice notice-ok" role="status">You're verified. We just emailed your private owner link. Open it to add your phone, hours, photos and more.</p>}
     {b.status === 'inactive' && b.source === 'dbpr' && <p class="notice notice-warn" role="status">This location no longer appears on the state's list of active food service licenses. It may have closed, moved or changed owners. Its records are kept here for reference.</p>}
     {unverified && <p class="notice notice-warn" role="status">This listing was added by the business and hasn't been confirmed against its website or public records yet. {b.website ? 'We re-check it daily.' : 'It gets confirmed automatically once it has a website that shows the same phone number.'}</p>}
+    {msg === 'hidden' && <p class="notice notice-ok" role="status">Done. The street address and Directions button are off this listing.</p>}
     {msg === 'correction' && <p class="notice notice-ok" role="status">Thanks. We'll check that against the source and update the listing if it's wrong.</p>}
 
     <nav class="label" aria-label="Breadcrumb" style="margin-top:4px">
@@ -148,11 +157,11 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
           </div>
         </div>
       </div>
-      <p class="small"><Icon name="pin" /> {showStreet ? `${b.address}, ${cityName}, FL ${b.zip ?? ''}` : `${cityName}, FL ${b.zip ?? ''}`}</p>
+      <p class="small"><Icon name="pin" /> {serving ?? (showStreet ? `${street}, ${cityName}, FL ${where.zip ?? ''}` : `${cityName}, FL ${where.zip ?? ''}`)}</p>
       <div class="action-bar">
         {b.phone && <a class="btn btn-primary" href={telHref(b.phone)}><Icon name="phone" />Call</a>}
         {b.website && <a class="btn" href={b.website} target="_blank" rel={unverified ? 'noopener nofollow ugc' : 'noopener'}><Icon name="globe" />Website</a>}
-        {(showStreet || b.lat) && <a class="btn" href={showStreet ? mapsUrl(b.name, b.address, cityName) : mapsUrl(b.name, null, cityName)} target="_blank" rel="noopener"><Icon name="map" />Directions</a>}
+        {showStreet && <a class="btn" href={mapsUrl(b.name, street, cityName)} target="_blank" rel="noopener"><Icon name="map" />Directions</a>}
         <button class="btn" type="button" data-share={`${b.name} on Broward Spotlight`}><Icon name="share" />Share</button>
       </div>
       <dl class="glance">

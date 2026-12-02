@@ -1,5 +1,6 @@
 ---
 import { env } from '../../lib/util';
+import { whereOf, ensureWhere } from '../../lib/db';
 import { CITY_NAMES, categoryLabel } from '../../lib/shared';
 import { ensureHgs, hgsPost, ISSUES } from '../../lib/hgs';
 import { subcatOf } from '../../lib/subcats';
@@ -10,8 +11,9 @@ import { previewServices, tradeDefaults } from '../../lib/hgspreview';
 const e = env(Astro.locals);
 const db = e.DB;
 await ensureHgs(db);
+await ensureWhere(db);
 const t = String(Astro.params.token ?? '');
-const r = /^[a-f0-9]{20}$/.test(t) ? await db.prepare(`SELECT h.*, b.name, b.city_slug, b.category, b.subtype, b.phone, b.website, b.hours, b.description, b.address, b.zip
+const r = /^[a-f0-9]{20}$/.test(t) ? await db.prepare(`SELECT h.*, b.name, b.city_slug, b.category, b.subtype, b.phone, b.website, b.hours, b.description, b.address, b.zip, b.hide_street, b.street_choice, b.service_area, b.owner_address, b.owner_zip
   FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE h.token = ?`).bind(t).first<any>() : null;
 if (!r || (r.picked_at && Date.parse(r.picked_at.replace(' ', 'T') + 'Z') < Date.now() - 60 * 864e5)) return new Response('This preview link has expired.', { status: 404 });
 
@@ -121,7 +123,9 @@ const svcPhotos = own.map((x) => x ?? free());
 const aboutPhoto = free() ?? heroImg;
 const gallery = projects.length >= 2 ? [] : Array.from({ length: 6 }, free).filter(Boolean) as typeof photos;
 const year = new Date().getUTCFullYear();
-const mapQ = encodeURIComponent([r.name, r.address, city, 'FL', r.zip].filter(Boolean).join(', '));
+// Only use the street when the listing itself shows it (home-based and mobile businesses don't).
+const spot = whereOf(r);
+const mapQ = encodeURIComponent([r.name, spot.street, city, 'FL', spot.show ? spot.zip : null].filter(Boolean).join(', '));
 const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?key=${e.GOOGLE_MAPS_KEY}&q=${mapQ}` : `https://maps.google.com/maps?q=${mapQ}&z=14&output=embed`;
 ---
 <!doctype html>
@@ -378,7 +382,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
         <h2 class="title">Visit or call {r.name}</h2>
         <dl>
           {phone && <div><dt>Phone</dt><dd><a href={`tel:+1${phone}`}>{phoneFmt}</a></dd></div>}
-          {(r.address && r.address.length < 80) && <div><dt>Address</dt><dd>{r.address}, {city}, FL {r.zip ?? ''}</dd></div>}
+          {(spot.street && spot.street.length < 80) && <div><dt>Address</dt><dd>{spot.street}, {city}, FL {spot.zip ?? ''}</dd></div>}
           {(r.hours || sd?.hours) && <div><dt>Hours</dt><dd>{r.hours ?? sd?.hours}</dd></div>}
         </dl>
       </div>

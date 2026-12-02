@@ -21,6 +21,13 @@ const v = (k: string) => (b?.[k] ?? '') as string;
       <label class="field"><span>Category</span><select name="category">{CATEGORIES.map((c) => <option value={c.slug} selected={c.slug === v('category')}>{c.label}</option>)}</select></label>
       <label class="field"><span>Type label</span><input name="subtype" value={v('subtype')} placeholder="e.g. Window tint and PPF" /></label>
       <label class="field"><span>Street address</span><input name="address" value={v('address')} /></label>
+      <label class="field"><span>Street address on the listing</span>
+        <select name="street_choice">
+          <option value="" selected={!v('street_choice')}>Automatic (storefront categories show it, others show the city)</option>
+          <option value="show" selected={v('street_choice') === 'show'}>Show the street address</option>
+          <option value="hide-county" selected={v('street_choice') === 'hide' && v('service_area') !== 'city'}>Hide it: "Serving Broward County"</option>
+          <option value="hide-city" selected={v('street_choice') === 'hide' && v('service_area') === 'city'}>Hide it: "Serving [city] and nearby"</option>
+        </select><small>Owners can set this themselves in their listing editor. Use "Hide" for home-based and mobile businesses.</small></label>
       <label class="field"><span>City</span><select name="city_slug"><option value="">—</option>{Object.entries(CITY_NAMES).map(([s, n]) => <option value={s} selected={s === v('city_slug')}>{n}</option>)}</select></label>
       <label class="field"><span>ZIP</span><input name="zip" value={v('zip')} /></label>
       <label class="field"><span>Public business phone</span><input name="phone" value={v('phone')} /><small>Only a number the business publishes. The state-record phone stays private.</small></label>

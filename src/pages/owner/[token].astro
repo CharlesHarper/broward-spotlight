@@ -7,7 +7,7 @@ import { PLANS, money, payLink } from '../../lib/plans';
 import { CITY_NAMES, categoryLabel } from '../../lib/shared';
 import { ownerEmail, ownerAccess, maskEmail } from '../../lib/owner';
 import { mapsKey } from '../../lib/google';
-import { spotsTaken, FEATURED_SPOTS } from '../../lib/db';
+import { spotsTaken, FEATURED_SPOTS, whereOf } from '../../lib/db';
 const e = env(Astro.locals);
 const access = await ownerAccess<Business>(e.DB, Astro.cookies, Astro.params.token ?? '', '*');
 const b = access.b;
@@ -16,6 +16,7 @@ Astro.response.headers.set('Cache-Control', 'no-store');
 Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 // The address alone doesn't open the page: confirm through the owner's inbox first.
 const locked = !access.ok;
+const street = whereOf(b);
 const gKey = locked ? null : await mapsKey(e);
 const gPlace = (b as any).google_place_id as string | null | undefined;
 const gOff = !!(b as any).google_off;
@@ -78,6 +79,21 @@ const featuredWhere = `${categoryLabel(b.category).toLowerCase()} in ${b.city_sl
       <label class="field"><span>Public phone</span><input name="phone" type="tel" value={b.phone ?? ''} /></label>
       <label class="field"><span>Website</span><input name="website" type="url" value={b.website ?? ''} placeholder="https://" /></label>
       <label class="field"><span>Public email (optional)</span><input name="email" type="email" value={b.email ?? ''} /></label>
+      <fieldset class="field stack" style="border:1px solid var(--line);border-radius:10px;padding:12px 14px">
+        <legend>Your address on the listing</legend>
+        {!street.show && !b.street_choice && <p class="small notice" style="margin:0">Your street address isn't shown right now; the listing shows only {CITY_NAMES[b.city_slug ?? ''] ?? 'your city'}. Pick one of these so customers see the right thing.</p>}
+        <label class="row" style="gap:8px;align-items:flex-start"><input type="radio" name="street_choice" value="show" checked={street.show} />
+          <span><strong>Show my street address.</strong> Customers come to this location. The listing gets a map and a Directions button.</span></label>
+        <label class="row" style="gap:8px;align-items:flex-start"><input type="radio" name="street_choice" value="hide" checked={b.street_choice === 'hide'} />
+          <span><strong>Hide my street address.</strong> I'm home-based or mobile and go to my customers. No street, map pin or Directions button.</span></label>
+        <label class="field"><span>When the street is hidden, show</span>
+          <select name="service_area">
+            <option value="county" selected={b.service_area !== 'city'}>Serving Broward County</option>
+            <option value="city" selected={b.service_area === 'city'}>Serving {CITY_NAMES[b.city_slug ?? ''] ?? 'my city'} and nearby</option>
+          </select></label>
+        <label class="field"><span>Street address</span><input name="owner_address" maxlength="160" value={b.owner_address ?? b.address ?? ''} autocomplete="street-address" /><small>From the public record. Correct it here if you've moved; it's only shown when you choose "Show".</small></label>
+        <label class="field"><span>ZIP</span><input name="owner_zip" maxlength="10" inputmode="numeric" value={b.owner_zip ?? b.zip ?? ''} style="max-width:140px" /></label>
+      </fieldset>
       <label class="field"><span>Hours</span><textarea name="hours" maxlength="500" placeholder="Mon–Fri 9–6&#10;Sat 10–4&#10;Sun closed">{b.hours ?? ''}</textarea></label>
       <label class="field"><span>In business since</span><input name="owner_since" type="date" value={(b as any).owner_since ?? ''} /><small>Shown as "In business since" on your listing. Leave blank to use the Broward County tax record date.</small></label>
       <label class="field"><span>About your business</span><textarea name="description" maxlength="2000">{b.description ?? ''}</textarea><small>Shown with the note "Written by the business owner".</small></label>
