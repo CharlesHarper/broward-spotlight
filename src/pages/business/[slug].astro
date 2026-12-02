@@ -5,6 +5,7 @@ import Icon from '../../components/Icon.astro';
 import BotFields from '../../components/BotFields.astro';
 import { getBusiness, businessDetail, related, isThin } from '../../lib/db';
 import ListingCard from '../../components/ListingCard.astro';
+import Subscribe from '../../components/Subscribe.astro';
 import CategoryIcon from '../../components/CategoryIcon.astro';
 import { categoryLabel, CITY_NAMES, titleCase, plainDisposition, plainInspectionType } from '../../lib/shared';
 import { mapsKey } from '../../lib/google';
@@ -26,6 +27,7 @@ const webLinks = [
 ];
 const showStreet = !!b.address && (!b.hide_street || !!b.claimed);
 const isFood = !!b.dbpr_license || b.category === 'restaurants' || b.category === 'food-trucks';
+const hasCity = !!(b.city_slug && CITY_NAMES[b.city_slug] && b.city_slug !== 'unincorporated-broward');
 const schemaType = b.category === 'restaurants' ? 'Restaurant' : b.category === 'food-trucks' ? 'FoodEstablishment' : b.category === 'beauty' ? 'HealthAndBeautyBusiness' : b.category === 'auto' ? 'AutomotiveBusiness' : b.category === 'home-services' ? 'HomeAndConstructionBusiness' : b.category === 'professional' ? 'ProfessionalService' : 'LocalBusiness';
 // The owner's own start date wins over the county tax record when the owner has given one.
 const ownerSince: string | null = (b as any).owner_since || null;
@@ -214,6 +216,12 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
               </>
             ) : <p class="notice">No state inspections on file for this location in the records we've imported.</p>}
           </section>
+        )}
+
+        {isFood && hasCity && (
+          <Subscribe city={b.city_slug} compact source="listing-food"
+            title="Broward restaurant inspections, by email"
+            lead="One email every Thursday: how many Broward restaurants passed, got warnings or were ordered closed that week, with a link to the full list, plus this weekend's events and city news. Free. Unsubscribe any time." />
         )}
 
         {faq.length >= 2 && (

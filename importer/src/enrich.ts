@@ -1,4 +1,5 @@
 import { inSendingHours } from '../../src/lib/sendhours';
+import { cleanEmail, mailServer } from '../../src/lib/hgs';
 // Automatic enrichment, two sources:
 //  1. OpenStreetMap (ODbL, © OpenStreetMap contributors): website, phone and opening hours for mapped places.
 //  2. The business's own website: confirms the site belongs to the listing, then reads its phone, social links
@@ -221,17 +222,26 @@ export async function sendClaimInvites(env: EnrichEnv) {
   const sentToday = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM businesses WHERE invited_at >= date('now')`).first<{ n: number }>())?.n ?? 0;
   const room = Math.min(10, perDay - sentToday);
   if (room <= 0) return { read: 0, kept: 0, note: `daily invitation limit reached (${perDay})` };
+  // Bounces and dead inboxes hurt the sending address, so addresses that can't receive mail are set aside for good.
+  await env.DB.prepare(`ALTER TABLE businesses ADD COLUMN invite_skip TEXT`).run().catch(() => {});
   const { results } = await env.DB.prepare(`SELECT id, slug, name, city, category, contact_email, phone, website FROM businesses
-    WHERE status = 'active' AND claimed = 0 AND contact_email IS NOT NULL AND invited_at IS NULL
+    WHERE status = 'active' AND claimed = 0 AND contact_email IS NOT NULL AND invited_at IS NULL AND invite_skip IS NULL
       AND contact_email NOT IN (SELECT contact_email FROM businesses WHERE invited_at IS NOT NULL AND contact_email IS NOT NULL)
-    GROUP BY contact_email ORDER BY id LIMIT ?`).bind(room).all<{ id: number; slug: string; name: string; city: string | null; category: string; contact_email: string; phone: string | null; website: string | null }>();
-  let sent = 0;
+    GROUP BY contact_email ORDER BY id LIMIT ?`).bind(room * 3).all<{ id: number; slug: string; name: string; city: string | null; category: string; contact_email: string; phone: string | null; website: string | null }>();
+  let sent = 0, skipped = 0;
+  const setAside = async (id: number, why: string) => { skipped++; await env.DB.prepare(`UPDATE businesses SET invite_skip = ? WHERE id = ?`).bind(why, id).run(); };
   for (const b of results) {
+    if (sent >= room) break;
+    const email = cleanEmail(b.contact_email);
+    if (!email) { await setAside(b.id, 'not a usable business inbox'); continue; }
+    const ms = await mailServer(email);
+    if (ms === 'none') { await setAside(b.id, 'email domain has no mail server'); continue; }
+    if (ms === 'unknown') continue;                                        // lookup failed: try again next run
     const ok = await fetch(env.GHL_WEBHOOK_URL, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       // Same field set as every event the site sends, blank where not relevant.
       body: JSON.stringify({ event: 'claim_invite', source: 'browardspotlight.com', sent_at: new Date().toISOString(),
-        email: b.contact_email, name: '', phone: b.phone ?? '', business_name: b.name, city: b.city ?? '', category: b.category, website: b.website ?? '',
+        email, name: '', phone: b.phone ?? '', business_name: b.name, city: b.city ?? '', category: b.category, website: b.website ?? '',
         claim_url: `${env.SITE_URL}/claim/${b.slug}`, listing_url: `${env.SITE_URL}/business/${b.slug}`, verify_url: '', owner_url: '',
         business_url: `${env.SITE_URL}/business/${b.slug}`, rating: '', interest: '', target: '', details: '', is_owner: '', tags: ['spotlight-claim-invite'] }),
     }).then((r) => r.ok).catch(() => false);
@@ -239,7 +249,7 @@ export async function sendClaimInvites(env: EnrichEnv) {
     await env.DB.prepare(`UPDATE businesses SET invited_at = datetime('now') WHERE id = ?`).bind(b.id).run();
     sent++;
   }
-  return { read: results.length, kept: sent, note: `claim invitations handed to HighLevel: ${sent}` };
+  return { read: results.length, kept: sent, note: `claim invitations handed to HighLevel: ${sent}${skipped ? `; set aside ${skipped} with unusable addresses` : ''}` };
 }
 
 /** Three days after an owner verifies, email them the "Verified on Broward Spotlight" badge for their website (once). */

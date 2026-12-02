@@ -1,3 +1,4 @@
+import { cleanEmail } from './hgs';
 export function env(locals: App.Locals): Env {
   return locals.runtime.env;
 }
@@ -89,7 +90,8 @@ export async function stopInviteReminders(e: Env, businessId: number) {
   const b = await e.DB.prepare(`SELECT name, slug, contact_email, invited_at FROM businesses WHERE id = ?`).bind(businessId)
     .first<{ name: string; slug: string; contact_email: string | null; invited_at: string | null }>();
   if (!b?.contact_email || !b.invited_at) return false;
-  return ghl(e, 'listing_claimed', { email: b.contact_email, business_name: b.name, business_url: new URL(`/business/${b.slug}`, e.SITE_URL).toString(), tags: ['spotlight-owner'] });
+  // Same cleaned address the invitation went to, so HighLevel finds the right contact.
+  return ghl(e, 'listing_claimed', { email: cleanEmail(b.contact_email) ?? b.contact_email, business_name: b.name, business_url: new URL(`/business/${b.slug}`, e.SITE_URL).toString(), tags: ['spotlight-owner'] });
 }
 
 /** Makes someone the verified owner and emails them their private owner link through HighLevel. */

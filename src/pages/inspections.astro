@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Status from '../components/Status.astro';
+import Subscribe from '../components/Subscribe.astro';
 import { recentFlagged } from '../lib/db';
 import { env, fmtDate } from '../lib/util';
 import { plainDisposition, type Tone } from '../lib/shared';
@@ -64,5 +65,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
     ))}
     {r.items.length === 0 && <p class="notice">No warnings or emergency orders in this period's records.</p>}
     <p class="small muted">Source: Florida Department of Business and Professional Regulation, Division of Hotels and Restaurants, food service inspection data. Records can lag behind corrections; see each listing for its full history.</p>
+    <Subscribe source="inspections" title="Broward restaurant inspections, by email"
+      lead="One email every Thursday: how many Broward restaurants passed, got warnings or were ordered closed that week, with a link to the full list, plus this weekend's events and city news. Free. Unsubscribe any time." />
   </div>
 </Base>
