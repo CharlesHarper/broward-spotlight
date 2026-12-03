@@ -43,7 +43,7 @@ const msg = Astro.url.searchParams.get('msg');
       <label class="field"><span>Hours</span><textarea name="hours">{v('hours')}</textarea></label>
       <label class="field"><span>In business since (owner's date)</span><input name="owner_since" type="date" value={v('owner_since')} /><small>Overrides the county tax start date at the top of the listing. Leave blank to use the county record.</small></label>
       <label class="field"><span>Description</span><textarea name="description">{v('description')}</textarea></label>
-      <label class="field"><span>Status</span><select name="status">{['active', 'pending', 'hidden'].map((s) => <option selected={s === (v('status') || 'active')}>{s}</option>)}</select></label>
+      <label class="field"><span>Status</span><select name="status">{[...new Set(['active', 'pending', 'hidden', v('status') || 'active'])].map((s) => <option selected={s === (v('status') || 'active')}>{s}</option>)}</select></label>
       {b && <label class="field"><span>Owner email (gets the owner link)</span><input name="owner_email" value={v('owner_email')} /></label>}
       <button class="btn btn-primary">{b ? 'Save listing' : 'Create listing'}</button>
     </form>

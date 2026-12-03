@@ -104,7 +104,7 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
         city: citySlug ? CITY_NAMES[citySlug] : null, city_slug: citySlug, zip: str(f.get('zip'), 10) || null,
         phone: str(f.get('phone'), 40) || null, website: normUrl(str(f.get('website'), 300)), facebook: normUrl(str(f.get('facebook'), 300)),
         instagram: normUrl(str(f.get('instagram'), 300)), hours: str(f.get('hours'), 500) || null, description: str(f.get('description'), 2000) || null,
-        status: ['active', 'pending', 'hidden'].includes(str(f.get('status'))) ? str(f.get('status')) : 'active',
+        status: ['active', 'pending', 'hidden', 'merged', 'inactive'].includes(str(f.get('status'))) ? str(f.get('status')) : 'active',
       };
       if (!name) return new Response('Name is required', { status: 400 });
       if (id) {
