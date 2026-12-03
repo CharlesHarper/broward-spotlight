@@ -4,6 +4,7 @@ import { env, fmtDate } from '../../lib/util';
 import { categoryLabel } from '../../lib/shared';
 import { paymentsKey } from '../../lib/payments';
 import { payLink } from '../../lib/plans';
+import { possibleDuplicates } from '../../lib/merge';
 const db = env(Astro.locals).DB;
 const tab = Astro.url.searchParams.get('tab') ?? 'queue';
 const msg = Astro.url.searchParams.get('msg');
@@ -17,13 +18,19 @@ const autoAdds = (await db.prepare(`SELECT id, business_name, name, email, paylo
   .map((l) => { let p: any = {}; try { p = JSON.parse(l.payload ?? '{}'); } catch {} return { ...l, p }; });
 const [reviews, claims, pendingBiz, leads, runs, counts] = await db.batch([
   db.prepare(`SELECT r.*, b.name AS business_name, b.slug AS business_slug FROM reviews r JOIN businesses b ON b.id = r.business_id WHERE r.status = 'pending' ORDER BY r.created_at LIMIT 50`),
-  db.prepare(`SELECT c.*, b.name AS business_name, b.slug AS business_slug, b.record_phone, b.phone AS business_phone, b.website FROM claims c JOIN businesses b ON b.id = c.business_id WHERE c.status = 'pending' ORDER BY c.created_at LIMIT 50`),
+  db.prepare(`SELECT c.*, b.name AS business_name, b.slug AS business_slug, b.record_phone, b.phone AS business_phone, b.website, b.address AS business_address, b.city AS business_city FROM claims c JOIN businesses b ON b.id = c.business_id WHERE c.status = 'pending' ORDER BY c.created_at LIMIT 50`),
   db.prepare(`SELECT * FROM businesses WHERE status = 'pending' ORDER BY created_at LIMIT 50`),
   db.prepare(`SELECT * FROM leads WHERE status = 'new' ORDER BY created_at DESC LIMIT 50`),
   db.prepare(`SELECT * FROM import_runs ORDER BY id DESC LIMIT 6`),
   db.prepare(`SELECT (SELECT COUNT(*) FROM businesses WHERE status='active') AS biz, (SELECT COUNT(*) FROM businesses WHERE claimed=1) AS claimed, (SELECT COUNT(*) FROM inspections) AS insp, (SELECT COUNT(*) FROM reviews WHERE status='approved') AS reviews, (SELECT COUNT(*) FROM placements WHERE ends_on >= date('now')) AS placements`),
 ]);
 const R = reviews.results as any[], C = claims.results as any[], P = pendingBiz.results as any[], L = leads.results as any[], I = runs.results as any[], N = counts.results[0] as any;
+// For each claim: other listings that look like the same business, so approving one doesn't hide a duplicate.
+const claimTwins = new Map<number, Awaited<ReturnType<typeof possibleDuplicates>>>();
+for (const c of C.slice(0, 15)) {
+  const row = await db.prepare(`SELECT * FROM businesses WHERE id = ?`).bind(c.business_id).first<any>();
+  if (row) claimTwins.set(c.id, (await possibleDuplicates(db, row, 4).catch(() => [])).filter((d) => d.why.startsWith('same name')));
+}
 const found = q ? (await db.prepare(`SELECT id, slug, name, city, category, claimed, status FROM businesses WHERE name LIKE ? ORDER BY name LIMIT 30`).bind(`%${q}%`).all<any>()).results : [];
 const placements = tab === 'money' ? (await db.prepare(`SELECT p.*, b.name, b.slug FROM placements p JOIN businesses b ON b.id = p.business_id ORDER BY p.ends_on DESC LIMIT 50`).all<any>()).results : [];
 const ads = tab === 'money' ? (await db.prepare(`SELECT * FROM ads ORDER BY ends_on DESC LIMIT 50`).all<any>()).results : [];
@@ -79,7 +86,9 @@ const cities = tab === 'cities' ? (await db.prepare(`SELECT c.*, (SELECT COUNT(*
         <h2>Ownership claims ({C.length})</h2>
         {C.map((c) => (
           <div class="panel">
-            <p><a href={`/business/${c.business_slug}`}>{c.business_name}</a> · {c.name} ({c.role}) · {c.email} · {c.phone}</p>
+            <p><a href={`/business/${c.business_slug}`}>{c.business_name}</a> · {[c.business_address, c.business_city].filter(Boolean).join(', ')}</p>
+            <p class="small">{c.name} ({c.role}) · {c.email} · {c.phone}</p>
+            {(claimTwins.get(c.id) ?? []).length > 0 && <p class="notice small">Also listed under this name: {(claimTwins.get(c.id) ?? []).map((d, i) => <>{i ? '; ' : ''}<a href={`/admin/business?id=${d.id}`}>{[d.address, d.city].filter(Boolean).join(', ') || d.name}</a>{d.why === 'same name in the same city, different address' ? '' : ` (${d.why}, will be combined automatically)`}</>)}. If this person claimed those too, approving here approves them all with one email, and their editor then offers to combine them.</p>}
             <p class="small">{c.domain_match ? <span class="badge badge-verified">Email matches website</span> : <span class="badge badge-record">Email doesn't match website</span>} Number to call to verify: <span class="record">{c.business_phone || c.record_phone || 'none on file'}</span></p>
             {c.note && <p class="small muted">{c.note}</p>}
             <div class="row-actions">

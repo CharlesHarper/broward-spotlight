@@ -24,6 +24,7 @@ interface Env {
 import { refreshCityFeeds, refreshStationNews } from '../../src/lib/citynews';
 import { hgsCheckBatch } from '../../src/lib/hgs';
 import { recheckUnverified } from '../../src/lib/vet';
+import { dedupeListings } from '../../src/lib/merge';
 import { queueSocial } from '../../src/lib/social';
 import { hgsAutopilot } from '../../src/lib/hgspreview';
 
@@ -279,6 +280,11 @@ async function routine(env: Env) {
     const v = await recheckUnverified(env.DB);
     if (v.read) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('listing-recheck', datetime('now'), datetime('now'), ?, ?, ?)`).bind(v.read, v.kept, v.note).run();
   } catch (e) { console.log('listing recheck failed', String(e)); }
+  // One business listed twice (same name and city, plus the same street, phone or website): combine them. Daily, until the backlog is done.
+  try {
+    const d = await dedupeListings(env.DB);
+    if (d.read) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('duplicates', datetime('now'), datetime('now'), ?, ?, ?)`).bind(d.read, d.kept, d.note.slice(0, 500)).run();
+  } catch (e) { console.log('duplicates failed', String(e)); }
   // Facebook and Instagram: queue closures, reopenings, newly verified businesses and city news into the day's posting slots.
   try {
     const s = await queueSocial(env.DB, env.SITE_URL.replace(/\/$/, ''));

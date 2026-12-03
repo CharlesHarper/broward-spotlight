@@ -15,6 +15,8 @@ import { subcatOf, isLocalTrade, tradeName } from '../../lib/subcats';
 const e = env(Astro.locals);
 const b = await getBusiness(e.DB, Astro.params.slug!);
 if (!b) return Astro.rewrite('/404');
+// Combined into another listing: send people and search engines to the one that's kept.
+if (b.slug !== Astro.params.slug) return Astro.redirect(`/business/${b.slug}${Astro.url.search}`, 301);
 const d = await businessDetail(e.DB, b);
 const msg = Astro.url.searchParams.get('sent');
 const cityName = b.city_slug && CITY_NAMES[b.city_slug] ? CITY_NAMES[b.city_slug] : b.city;
@@ -141,6 +143,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
     {b.status === 'inactive' && b.source === 'dbpr' && <p class="notice notice-warn" role="status">This location no longer appears on the state's list of active food service licenses. It may have closed, moved or changed owners. Its records are kept here for reference.</p>}
     {unverified && <p class="notice notice-warn" role="status">This listing was added by the business and hasn't been confirmed against its website or public records yet. {b.website ? 'We re-check it daily.' : 'It gets confirmed automatically once it has a website that shows the same phone number.'}</p>}
     {msg === 'hidden' && <p class="notice notice-ok" role="status">Done. The street address and Directions button are off this listing.</p>}
+    {msg === 'owner-fix' && <p class="notice notice-ok" role="status">That email belongs to this business, so there's nothing to wait for: we just emailed you a link to your listing editor. Open it to fix this yourself; changes show right away.</p>}
     {msg === 'correction' && <p class="notice notice-ok" role="status">Thanks. We'll check that against the source and update the listing if it's wrong.</p>}
 
     <nav class="label" aria-label="Breadcrumb" style="margin-top:4px">

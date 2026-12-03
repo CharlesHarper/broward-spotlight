@@ -8,10 +8,17 @@ import { CITY_NAMES, categoryLabel } from '../../lib/shared';
 import { ownerEmail, ownerAccess, maskEmail } from '../../lib/owner';
 import { mapsKey } from '../../lib/google';
 import { spotsTaken, FEATURED_SPOTS, whereOf } from '../../lib/db';
+import { nameKey } from '../../lib/vet';
 const e = env(Astro.locals);
 const access = await ownerAccess<Business>(e.DB, Astro.cookies, Astro.params.token ?? '', '*');
 const b = access.b;
 if (!b) return new Response('This owner link is not valid. Ask us for a new one.', { status: 404 });
+// This listing was combined into another one. Same owner: go to the kept listing's editor.
+if (b.status === 'merged') {
+  const k = await e.DB.prepare(`SELECT owner_token, owner_email FROM businesses WHERE id = ?`).bind((b as any).merged_into ?? 0).first<{ owner_token: string | null; owner_email: string | null }>();
+  if (k?.owner_token && (k.owner_email ?? '').toLowerCase() === (b.owner_email ?? '').toLowerCase()) return Astro.redirect(`/owner/${k.owner_token}`, 303);
+  return new Response('This listing was combined with another one. Sign in at /owner/login to manage it.', { status: 404 });
+}
 Astro.response.headers.set('Cache-Control', 'no-store');
 Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 // The address alone doesn't open the page: confirm through the owner's inbox first.
@@ -22,6 +29,10 @@ const gPlace = (b as any).google_place_id as string | null | undefined;
 const gOff = !!(b as any).google_off;
 const gQuery = [b.name, b.address, b.city, 'FL', b.zip].filter(Boolean).join(', ');
 const linkSent = Astro.url.searchParams.has('sent');
+// Other listings this owner has under the same name: usually one business that the county lists once per license.
+const twins = locked || !b.owner_email ? [] : (await e.DB.prepare(`SELECT id, name, address, city, zip, subtype FROM businesses WHERE claimed = 1 AND lower(owner_email) = lower(?) AND id != ? AND status IN ('active', 'inactive')`)
+  .bind(b.owner_email, b.id).all<{ id: number; name: string; address: string | null; city: string | null; zip: string | null; subtype: string | null }>()).results
+  .filter((x) => nameKey(x.name) === nameKey(b.name));
 const { results: reviews } = await e.DB.prepare(`SELECT * FROM reviews WHERE business_id = ? AND status = 'approved' ORDER BY created_at DESC`).bind(b.id).all<Review>();
 const saved = Astro.url.searchParams.get('saved');
 const photos = await livePhotos(e.DB, b.id);
@@ -72,7 +83,21 @@ const featuredWhere = `${categoryLabel(b.category).toLowerCase()} in ${b.city_sl
         ? <form method="post" action="/owner/logout" class="small muted">Signed in as {signedIn} · <a href="/owner">All your listings</a> · <button class="linkish" type="submit">Sign out</button></form>
         : <p class="small muted">Next time, sign in at <a href="/owner/login">browardspotlight.com/owner/login</a> with {b.owner_email ?? 'your email'}. No password needed.</p>}
     </header>
-    {saved && <p class="notice notice-ok" role="status">{saved === 'photos' ? 'Photos updated.' : 'Saved. Your listing is updated.'}</p>}
+    {saved && <p class="notice notice-ok" role="status">{saved === 'photos' ? 'Photos updated.' : saved === 'merged' ? 'Combined. Everything from the other listing is on this one now, and its old address forwards here.' : 'Saved. Your listing is updated.'}</p>}
+    {twins.length > 0 && (
+      <section class="panel stack" id="combine">
+        <h2 style="font-size:20px">You have {twins.length === 1 ? 'another listing' : `${twins.length} other listings`} under this name</h2>
+        <p class="small">The county issues a separate business tax receipt for each license, so one company can show up more than once. This listing is {[b.address, b.city].filter(Boolean).join(', ') || 'in your city'}{b.subtype ? ` (${b.subtype})` : ''}. If the one below is the same business, combine it into this one: its reviews and photos move here, and its page forwards here. If it's a separate location, leave it.</p>
+        {twins.map((x) => (
+          <form method="post" action="/api/owner/merge" class="row-actions" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+            <input type="hidden" name="token" value={t} /><input type="hidden" name="other" value={x.id} />
+            <span><b>{[x.address, x.city, x.zip].filter(Boolean).join(', ') || x.name}</b>{x.subtype && <span class="small muted"> · {x.subtype}</span>}</span>
+            <button class="btn btn-sm" type="submit">Same business: combine into this listing</button>
+          </form>
+        ))}
+        <p class="small muted">To keep the other address instead, open that listing from <a href="/owner">your listings</a> and combine from there.</p>
+      </section>
+    )}
     <form method="post" action="/api/owner/update" class="panel stack">
       <h2>Listing details</h2>
       <input type="hidden" name="token" value={t} />

@@ -141,8 +141,15 @@ export async function searchCategories(db: D1Database, q: string, city: string |
   return results;
 }
 
+/** A listing by its address. A listing that was combined into another returns the one it became, so callers can redirect. */
 export async function getBusiness(db: D1Database, slug: string) {
-  return db.prepare(`SELECT * FROM businesses WHERE slug = ? AND status != 'hidden' AND NOT (status = 'inactive' AND source = 'county')`).bind(slug).first<Business>();
+  const live = `status != 'hidden' AND NOT (status = 'inactive' AND source = 'county')`;
+  let b = await db.prepare(`SELECT * FROM businesses WHERE slug = ? AND ${live}`).bind(slug).first<Business>();
+  for (let hop = 0; b && b.status === 'merged' && hop < 4; hop++) {
+    const to = (b as any).merged_into as number | null;
+    b = to ? await db.prepare(`SELECT * FROM businesses WHERE id = ? AND ${live}`).bind(to).first<Business>() : null;
+  }
+  return b && b.status !== 'merged' ? b : null;
 }
 
 export async function businessDetail(db: D1Database, b: Business) {

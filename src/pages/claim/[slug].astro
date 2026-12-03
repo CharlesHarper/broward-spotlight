@@ -9,6 +9,7 @@ import { env } from '../../lib/util';
 const db = env(Astro.locals).DB;
 const b0 = await getBusiness(db, Astro.params.slug!);
 if (!b0) return Astro.rewrite('/404');
+if (b0.slug !== Astro.params.slug) return Astro.redirect(`/claim/${b0.slug}`, 301);
 const b = (await db.prepare(`SELECT b.*, ${CARD_EXTRAS} FROM businesses b WHERE b.id = ?`).bind(b0.id).first<Business>())!;
 let site: string | null = null;
 try { site = b.website ? new URL(b.website).hostname.replace(/^www\./, '') : null; } catch {}

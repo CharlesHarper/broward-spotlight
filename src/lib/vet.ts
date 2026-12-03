@@ -46,7 +46,7 @@ export const nameKey = (n: string) => n.normalize('NFKD').replace(/[̀-ͯ]/g, ''
   .split(' ').filter((w) => w && !STOP.has(w)).join(' ');
 export const digits10 = (p: string | null | undefined) => { const d = (p ?? '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
 /** Hosts lots of unrelated businesses share, so a match on them proves nothing. */
-const SHARED_HOST = /(^|\.)(facebook|instagram|linktr|linktree|google|goo|yelp|wixsite|square|squareup|godaddysites|business|weebly|wordpress|blogspot|shopify|myshopify|etsy|tiktok|youtube|x|twitter|linkedin|nextdoor|booksy|vagaro|setmore|calendly|canva|carrd|bio|beacons|doordash|ubereats|grubhub|toasttab|clover|opentable)\.[a-z.]+$/i;
+export const SHARED_HOST = /(^|\.)(facebook|instagram|linktr|linktree|google|goo|yelp|wixsite|square|squareup|godaddysites|business|weebly|wordpress|blogspot|shopify|myshopify|etsy|tiktok|youtube|x|twitter|linkedin|nextdoor|booksy|vagaro|setmore|calendly|canva|carrd|bio|beacons|doordash|ubereats|grubhub|toasttab|clover|opentable)\.[a-z.]+$/i;
 export function siteHost(url: string | null | undefined): string {
   if (!url) return '';
   try { return new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; }

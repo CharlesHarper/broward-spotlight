@@ -18,7 +18,7 @@ export async function ownerEmail(db: D1Database, cookies: AstroCookies): Promise
 
 /** Claimed listings this email manages. */
 export async function ownedListings(db: D1Database, email: string) {
-  const { results } = await db.prepare(`SELECT id, slug, name, city, category, owner_token FROM businesses WHERE claimed = 1 AND lower(owner_email) = lower(?) AND status != 'hidden' ORDER BY name`)
+  const { results } = await db.prepare(`SELECT id, slug, name, city, category, owner_token FROM businesses WHERE claimed = 1 AND lower(owner_email) = lower(?) AND status NOT IN ('hidden', 'merged') ORDER BY name`)
     .bind(email).all<{ id: number; slug: string; name: string; city: string | null; category: string; owner_token: string }>();
   return results;
 }

@@ -5,6 +5,7 @@ import { getBusiness } from '../../lib/db';
 import { env } from '../../lib/util';
 const b = await getBusiness(env(Astro.locals).DB, Astro.params.slug!);
 if (!b) return Astro.rewrite('/404');
+if (b.slug !== Astro.params.slug) return Astro.redirect(`/correction/${b.slug}`, 301);
 ---
 <Base title={`Report a mistake: ${b.name}`} noindex>
   <div class="wrap stack-lg" style="max-width:680px">

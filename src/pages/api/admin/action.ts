@@ -2,6 +2,8 @@ import type { APIRoute } from 'astro';
 import { env, str, token, ghl, normUrl, isEmail, stopInviteReminders, grantOwnership, ensureOwnerSince, ownerSinceValue } from '../../../lib/util';
 import { CATEGORIES, CITY_NAMES, slugify } from '../../../lib/shared';
 import { ensureWhere } from '../../../lib/db';
+import { mergeListings } from '../../../lib/merge';
+import { nameKey } from '../../../lib/vet';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -35,6 +37,16 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
       if (c) {
         await sendOwnerLink(c.business_id, c.email, c.name);
         await db.prepare(`UPDATE claims SET status = 'rejected' WHERE business_id = ? AND status = 'pending'`).bind(c.business_id).run();
+        // The same person's other claims under the same business name are covered by this check: approve them too, without a second email.
+        // Their editor then offers to combine the listings.
+        const me = await db.prepare(`SELECT name FROM businesses WHERE id = ?`).bind(c.business_id).first<{ name: string }>();
+        const { results: more } = await db.prepare(`SELECT c.id, c.business_id, b.name FROM claims c JOIN businesses b ON b.id = c.business_id
+          WHERE c.status = 'pending' AND lower(c.email) = lower(?) AND b.claimed = 0`).bind(c.email).all<{ id: number; business_id: number; name: string }>();
+        for (const m of more.filter((x) => me && nameKey(x.name) === nameKey(me.name))) {
+          await db.prepare(`UPDATE claims SET status = 'approved' WHERE id = ?`).bind(m.id).run();
+          await grantOwnership(e, m.business_id, c.email, c.name, false);
+          await db.prepare(`UPDATE claims SET status = 'rejected' WHERE business_id = ? AND status = 'pending'`).bind(m.business_id).run();
+        }
       }
       return back(e.GHL_WEBHOOK_URL ? 'Claim approved. Owner link sent through HighLevel.' : 'Claim approved. Set GHL_WEBHOOK_URL to email owner links automatically; for now copy it from the listing edit page.');
     }
@@ -56,6 +68,11 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
         if (e.PHOTOS) await e.PHOTOS.delete(`photos/${p.key}.jpg`);
       }
       return redirect(`/admin/business?id=${p?.business_id ?? ''}`, 303);
+    }
+    case 'merge': {
+      const keep = Number(str(f.get('keep'))) || 0, dup = Number(str(f.get('dup'))) || 0;
+      const r = await mergeListings(db, keep, dup);
+      return redirect(`/admin/business?id=${keep}&msg=${encodeURIComponent(r.ok ? 'Combined. The other listing now forwards here.' : `Not combined: ${r.why}.`)}`, 303);
     }
     case 'lead_done':
       await db.prepare(`UPDATE leads SET status = 'done' WHERE id = ?`).bind(id).run();

@@ -95,7 +95,7 @@ export async function stopInviteReminders(e: Env, businessId: number) {
 }
 
 /** Makes someone the verified owner and emails them their private owner link through HighLevel. */
-export async function grantOwnership(e: Env, businessId: number, email: string, name?: string) {
+export async function grantOwnership(e: Env, businessId: number, email: string, name?: string, notify = true) {
   const t = token(24);
   const b = await e.DB.prepare(`UPDATE businesses SET claimed = 1, owner_token = ?, owner_email = ?, updated_at = datetime('now') WHERE id = ? RETURNING name, slug, contact_email`)
     .bind(t, email, businessId).first<{ name: string; slug: string; contact_email: string | null }>();
@@ -104,7 +104,7 @@ export async function grantOwnership(e: Env, businessId: number, email: string, 
   // The emailed link signs them in once (good for 7 days). After that they use Owner sign in, which emails a fresh link.
   const lt = token(32);
   await e.DB.prepare(`INSERT INTO owner_logins (token, email, expires_at) VALUES (?, ?, datetime('now', '+7 days'))`).bind(lt, email.toLowerCase()).run();
-  await ghl(e, 'owner_link', { email, name: name ?? '', business_name: b.name, owner_url: site(`/owner/signin?t=${lt}&to=${t}`), business_url: site(`/business/${b.slug}`), badge_img: site('/badge-verified.png'), badge_page: site(`/owner/${t}#badge`), tags: ['spotlight-owner'] });
+  if (notify) await ghl(e, 'owner_link', { email, name: name ?? '', business_name: b.name, owner_url: site(`/owner/signin?t=${lt}&to=${t}`), business_url: site(`/business/${b.slug}`), badge_img: site('/badge-verified.png'), badge_page: site(`/owner/${t}#badge`), tags: ['spotlight-owner'] });
   if (b.contact_email && b.contact_email.toLowerCase() !== email.toLowerCase()) await stopInviteReminders(e, businessId);
   return t;
 }

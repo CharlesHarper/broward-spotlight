@@ -2,17 +2,23 @@
 import Base from '../../layouts/Base.astro';
 import { env, fmtDate } from '../../lib/util';
 import { CATEGORIES, CITY_NAMES } from '../../lib/shared';
+import { possibleDuplicates } from '../../lib/merge';
 const db = env(Astro.locals).DB;
 const id = Number(Astro.url.searchParams.get('id') ?? 0);
 const b: any = id ? await db.prepare(`SELECT * FROM businesses WHERE id = ?`).bind(id).first() : null;
 const mentions = b ? (await db.prepare(`SELECT * FROM mentions WHERE business_id = ? ORDER BY published_on DESC`).bind(b.id).all<any>()).results : [];
 const photos = b ? (await db.prepare(`SELECT id, key, caption, created_at FROM photos WHERE business_id = ? AND status = 'live' ORDER BY id`).bind(b.id).all<any>()).results : [];
 const v = (k: string) => (b?.[k] ?? '') as string;
+const dups = b && b.status !== 'merged' ? await possibleDuplicates(db, b, 10).catch(() => []) : [];
+const mergedInto: any = b?.status === 'merged' && b.merged_into ? await db.prepare(`SELECT id, name, slug FROM businesses WHERE id = ?`).bind(b.merged_into).first() : null;
+const msg = Astro.url.searchParams.get('msg');
 ---
 <Base title={b ? `Edit ${b.name}` : 'Add a listing'} noindex>
   <div class="wrap stack-lg" style="max-width:820px">
     <p><a href="/admin">← Admin</a>{b && <> · <a href={`/business/${b.slug}`}>View public page</a></>}</p>
     <h1>{b ? b.name : 'Add a listing'}</h1>
+    {msg && <p class="notice notice-ok" role="status">{msg}</p>}
+    {mergedInto && <p class="notice">This listing was combined into <a href={`/admin/business?id=${mergedInto.id}`}>{mergedInto.name}</a>. Its page forwards there.</p>}
     {b?.source === 'dbpr' && <p class="notice">Name, address and license fields on state-record listings are refreshed by the weekly import. Edit contact details, description and category here.</p>}
     <form method="post" action="/api/admin/action" class="panel stack">
       <input type="hidden" name="action" value="business_save" />
@@ -41,6 +47,28 @@ const v = (k: string) => (b?.[k] ?? '') as string;
       {b && <label class="field"><span>Owner email (gets the owner link)</span><input name="owner_email" value={v('owner_email')} /></label>}
       <button class="btn btn-primary">{b ? 'Save listing' : 'Create listing'}</button>
     </form>
+    {b && dups.length > 0 && (
+      <section class="stack" id="duplicates">
+        <h2>Other listings that may be this business ({dups.length})</h2>
+        <p class="small muted">Combining keeps this listing, moves the other one's reviews, photos, owner and Featured spots here, and forwards its page here. Same name with a different address can be a second location; combine only if it's the same place.</p>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Listing</th><th>Address</th><th>Why</th><th></th></tr></thead>
+          <tbody>{dups.map((d) => (
+            <tr>
+              <td><a href={`/admin/business?id=${d.id}`}>{d.name}</a><span class="small muted" style="display:block">{d.subtype ?? ''}{d.claimed ? ' · verified owner' : ''}{d.status !== 'active' ? ` · ${d.status}` : ''}</span></td>
+              <td class="small">{[d.address, d.city, d.zip].filter(Boolean).join(', ')}</td>
+              <td class="small">{d.why}</td>
+              <td>{d.blocked ? <span class="small muted">Can't combine: {d.blocked}</span> : (
+                <form method="post" action="/api/admin/action" class="row-actions" style="flex-wrap:wrap;gap:6px">
+                  <input type="hidden" name="action" value="merge" /><input type="hidden" name="keep" value={b.id} /><input type="hidden" name="dup" value={d.id} />
+                  <button class="btn btn-sm">Combine into this one</button>
+                </form>
+              )}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      </section>
+    )}
     {b && <>
       <section class="stack">
         <h2>Owner access</h2>
