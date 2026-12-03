@@ -6,8 +6,10 @@ import { ensureHgs, hgsPost, ISSUES } from '../../lib/hgs';
 import { subcatOf } from '../../lib/subcats';
 import type { SiteData } from '../../lib/sitegrab';
 import { previewServices, tradeDefaults } from '../../lib/hgspreview';
+import { liveFor, maskEmail } from '../../lib/previewlive';
 
-// A concept website for one prospect, made by Harper Growth Systems. Clearly labeled as a preview; the form doesn't send anything.
+// A concept website for one prospect, made by Harper Growth Systems. Clearly labeled as a preview. The form and the chat work:
+// once the preview was sent to the business, a request lands in their own inbox (see lib/previewlive.ts).
 const e = env(Astro.locals);
 const db = e.DB;
 await ensureHgs(db);
@@ -126,6 +128,10 @@ const year = new Date().getUTCFullYear();
 // Only use the street when the listing itself shows it (home-based and mobile businesses don't).
 const spot = whereOf(r);
 const mapQ = encodeURIComponent([r.name, spot.street, city, 'FL', spot.show ? spot.zip : null].filter(Boolean).join(', '));
+const me = Astro.url.searchParams.get('me') === '1';
+const live = liveFor(r, me);
+const inbox = maskEmail(r.email);
+const firstSvc = services[0]?.title ?? type;
 const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?key=${e.GOOGLE_MAPS_KEY}&q=${mapQ}` : `https://maps.google.com/maps?q=${mapQ}&z=14&output=embed`;
 ---
 <!doctype html>
@@ -166,6 +172,9 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
     /* Hero */
     .hero { position: relative; color: #fff; background: linear-gradient(100deg, color-mix(in srgb, var(--ink) 94%, transparent) 0%, color-mix(in srgb, var(--ink) 78%, transparent) 45%, color-mix(in srgb, var(--ink) 25%, transparent) 100%), var(--hero) center/cover no-repeat, var(--ink); }
     .hero .wrap { display: grid; gap: 36px; padding-top: 64px; padding-bottom: 72px; }
+    .hero .wrap > * { min-width: 0; }
+    .hero h1 { overflow-wrap: break-word; hyphens: auto; }
+    .quote input, .quote textarea, .quote select { width: 100%; min-width: 0; }
     @media (min-width: 960px) { .hero .wrap { grid-template-columns: 1.25fr .9fr; align-items: center; padding-top: 96px; padding-bottom: 104px; } }
     .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #fff; background: rgba(255,255,255,.14); padding: 6px 12px; border-radius: 999px; margin-bottom: 18px; }
     .hero h1 { font-size: clamp(36px, 5.4vw, 60px); line-height: 1.05; letter-spacing: -.025em; margin: 0 0 18px; font-weight: 800; text-wrap: balance; }
@@ -182,6 +191,36 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
     .quote textarea { min-height: 84px; resize: vertical; }
     .quote .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .demo-note { font-size: 12px; color: #6b7682; margin: 10px 0 0; text-align: center; }
+    .q-err { color: #b42318; font-size: 14px; font-weight: 600; margin: 10px 0 0; text-align: center; }
+    .q-done { text-align: center; }
+    .q-check { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; margin: 4px auto 14px; background: #12b76a; color: #fff; font-size: 34px; font-weight: 800; animation: pop .5s cubic-bezier(.2,1.6,.4,1); }
+    @keyframes pop { from { transform: scale(.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    .q-where { color: #3b4651; margin: 0 0 18px; }
+    .sms { background: #f2f4f7; border-radius: 14px; padding: 14px; text-align: left; }
+    .sms-label { margin: 0 0 8px; font-size: 12px; font-weight: 700; color: #667085; text-transform: uppercase; letter-spacing: .06em; }
+    .sms-bubble { background: #e9e9eb; color: #111; border-radius: 18px 18px 18px 4px; padding: 10px 14px; font-size: 15px; line-height: 1.4; max-width: 92%; }
+    /* Chat assistant */
+    .chat-launch { position: fixed; right: 18px; bottom: 88px; z-index: 40; width: 62px; height: 62px; border-radius: 50%; border: 0; cursor: pointer; background: var(--brand); color: #fff; box-shadow: 0 12px 30px rgba(0,0,0,.28); display: grid; place-items: center; transition: transform .2s; }
+    .chat-launch:hover { transform: scale(1.06); }
+    .chat-launch svg { width: 28px; height: 28px; }
+    .chat-launch .dot { position: absolute; top: 4px; right: 4px; width: 14px; height: 14px; border-radius: 50%; background: #12b76a; border: 2px solid #fff; }
+    .chat-teaser { position: fixed; right: 18px; bottom: 162px; z-index: 40; max-width: 260px; background: #fff; color: #1a1f24; border-radius: 16px 16px 4px 16px; padding: 12px 34px 12px 14px; font-size: 14px; box-shadow: 0 12px 30px rgba(0,0,0,.18); cursor: pointer; animation: rise .4s ease-out; }
+    .chat-teaser button { position: absolute; top: 6px; right: 6px; border: 0; background: none; font-size: 16px; color: #98a2b3; cursor: pointer; }
+    @keyframes rise { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+    .chat { position: fixed; right: 18px; bottom: 88px; z-index: 41; width: min(380px, calc(100vw - 24px)); height: min(560px, calc(100vh - 120px)); background: #fff; border-radius: 20px; box-shadow: 0 24px 60px rgba(0,0,0,.3); display: flex; flex-direction: column; overflow: hidden; animation: rise .25s ease-out; }
+    .chat[hidden], .chat-teaser[hidden] { display: none; }
+    .chat-head { background: linear-gradient(120deg, var(--brand), var(--ink)); color: #fff; padding: 16px 18px; display: flex; align-items: center; gap: 12px; }
+    .chat-head .av { width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.18); display: grid; place-items: center; font-weight: 800; overflow: hidden; flex: none; }
+    .chat-head .av img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+    .chat-head b { display: block; font-size: 16px; line-height: 1.2; }
+    .chat-head small { opacity: .85; font-size: 12px; display: flex; align-items: center; gap: 6px; }
+    .chat-head small::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #5be0a6; }
+    .chat-head .x { margin-left: auto; background: none; border: 0; color: #fff; font-size: 22px; cursor: pointer; opacity: .85; }
+    .chat-log { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; background: #f8f9fb; }
+    .chat-in { display: flex; gap: 8px; padding: 12px; border-top: 1px solid #eceff2; background: #fff; }
+    .chat-in input { flex: 1; font: inherit; font-size: 15px; padding: 12px 14px; border-radius: 999px; border: 1px solid #d5dbe1; background: #f8fafb; }
+    .chat-in button { width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--brand); color: #fff; cursor: pointer; display: grid; place-items: center; flex: none; }
+    @media (min-width: 900px) { .chat-launch, .chat { bottom: 24px; } .chat-teaser { bottom: 98px; } }
     /* Trust strip */
     .strip { background: #f4f6f8; border-bottom: 1px solid #e6eaee; }
     .strip .wrap { display: flex; flex-wrap: wrap; gap: 14px 40px; justify-content: center; padding-top: 22px; padding-bottom: 22px; font-weight: 700; color: var(--ink); }
@@ -244,9 +283,27 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
     .callbar .btn { flex: 1; min-height: 52px; }
     @media (min-width: 900px) { .callbar { display: none; } }
   </style>
+  <style is:global>
+    /* Added by the chat script at runtime, so these can't be scoped to the page's markup. */
+    .msg { max-width: 82%; padding: 10px 14px; border-radius: 18px; font-size: 15px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; animation: rise .2s ease-out; }
+    .msg.bot { background: #fff; border: 1px solid #e6eaee; border-bottom-left-radius: 4px; align-self: flex-start; }
+    .msg.me { background: var(--brand); color: #fff; border-bottom-right-radius: 4px; align-self: flex-end; }
+    .msg.note { align-self: center; background: #ecfdf3; color: #05603a; border: 1px solid #abefc6; font-size: 13px; text-align: center; max-width: 95%; }
+    .typing { display: inline-flex; gap: 4px; }
+    .typing i { width: 7px; height: 7px; border-radius: 50%; background: #98a2b3; animation: blink 1s infinite; }
+    .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+    @keyframes blink { 0%, 80%, 100% { opacity: .3; } 40% { opacity: 1; } }
+    .chips-q { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chips-q button { border: 1.5px solid var(--brand); color: var(--brand); background: #fff; border-radius: 999px; padding: 7px 13px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .chips-q button:hover { background: var(--brand); color: #fff; }
+    .chat-log .msg { animation: chatrise .2s ease-out; }
+    @keyframes chatrise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+  </style>
 </head>
 <body>
-  <div class="ribbon">Website concept made for {r.name} by <a href="#hgs">Harper Growth Systems</a>{sd ? ', using content and photos from your current site' : ''}. Preview only: the form doesn't send anything.</div>
+  <div class="ribbon">Website concept made for {r.name} by <a href="#hgs">Harper Growth Systems</a>{sd ? ', using content and photos from your current site' : ''}. {live
+    ? <><b style="color:#fff">It works:</b> send a request or ask the chat a question, and it lands in {inbox} like a real customer.</>
+    : me ? 'Your view (me=1): requests are not emailed to the business.' : 'Preview: requests are not emailed until this preview is sent to the business.'}</div>
 
   <header class="top">
     <div class="wrap">
@@ -268,14 +325,29 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
         </div>
         {facts.length > 0 && <div class="chips">{facts.map((f) => <span>{f}</span>)}</div>}
       </div>
-      <form class="quote" id="quote" onsubmit="event.preventDefault(); this.querySelector('.demo-note').textContent = 'On your live site, this request goes straight to your phone and inbox, and the customer gets a text back right away.';">
-        <h2>{th.cta}</h2>
-        <p class="hint">Takes 30 seconds. We'll get back to you fast.</p>
-        <div class="row2"><label>Name <input autocomplete="off" /></label><label>Phone <input type="tel" autocomplete="off" /></label></div>
-        {services.length > 1 && <label>Service <select>{services.map((x) => <option>{x.title}</option>)}</select></label>}
-        <label>{th.fields.find(([, k]) => k === 'textarea')?.[0] ?? 'How can we help?'} <textarea></textarea></label>
-        <button class="btn btn-brand" type="submit" style="width:100%">Send request</button>
-        <p class="demo-note">Preview only: nothing is sent.</p>
+      <form class="quote" id="quote" novalidate>
+        <div class="q-fields">
+          <h2>{th.cta}</h2>
+          <p class="hint">Takes 30 seconds. We'll get back to you fast.</p>
+          <div class="row2"><label>Name <input name="name" autocomplete="name" required /></label><label>Phone <input name="phone" type="tel" autocomplete="tel" /></label></div>
+          <label>Email <input name="email" type="email" autocomplete="email" /></label>
+          {services.length > 1 && <label>Service <select name="service">{services.map((x) => <option>{x.title}</option>)}</select></label>}
+          <label>{th.fields.find(([, k]) => k === 'textarea')?.[0] ?? 'How can we help?'} <textarea name="message"></textarea></label>
+          <input name="hp" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px" />
+          <button class="btn btn-brand" type="submit" style="width:100%">Send request</button>
+          <p class="q-err" role="alert" hidden></p>
+          <p class="demo-note">{live ? `Try it: your request goes to ${inbox}, just like a real customer's.` : 'Preview: this request is saved but not emailed.'}</p>
+        </div>
+        <div class="q-done" hidden aria-live="polite">
+          <div class="q-check" aria-hidden="true">✓</div>
+          <h2>Request sent!</h2>
+          <p class="q-where"></p>
+          <div class="sms">
+            <p class="sms-label">What the customer gets back, instantly, by text</p>
+            <div class="sms-bubble"></div>
+          </div>
+          <button class="btn btn-light q-again" type="button" style="width:100%;border:2px solid #dfe4e9;margin-top:14px">Send another</button>
+        </div>
       </form>
     </div>
   </section>
@@ -399,6 +471,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
         <p class="muted" style="margin:0 0 6px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12px">From Harper Growth Systems</p>
         <h2>What this concept fixes{host ? ` compared with ${host}` : ''}</h2>
         <ul>{(fixes.length ? fixes : ['A faster, cleaner site built around getting the phone to ring.']).map((x) => <li>{x}</li>)}<li>Every request lands in one inbox with an instant text-back, so leads don't go cold.</li></ul>
+        {live && <p>This preview already works. Send yourself a test request above, or ask the chat a question: it arrives in your inbox the same way a real customer's would.</p>}
         <p><strong>Want it live?</strong> We build it with your real services, photos and reviews, connect your domain, host it and keep it updated for $97 a month. Nothing upfront.</p>
         <div class="actions"><a class="btn" href={`mailto:charles@tryharpergrowth.com?subject=${encodeURIComponent(`Website for ${r.name}`)}`}>Email Charles</a></div>
         <p class="muted" style="font-size:13px;margin-bottom:0">{sd ? `Text and photos above come from ${host ?? 'your current website'} and belong to ${r.name}. ` : ''}Not interested? No problem: just ignore this, and this preview link stops working in 60 days.</p>
@@ -407,5 +480,132 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
   </section>
 
   {phone && <div class="callbar"><a class="btn btn-brand" href={`tel:+1${phone}`}>Call now</a><a class="btn btn-light" style="border:2px solid #dfe4e9" href="#quote">{th.cta}</a></div>}
+
+  <div class="chat-teaser" id="chat-teaser" hidden>👋 Hi! Questions about {firstSvc}? I can help right now.<button type="button" aria-label="Dismiss">×</button></div>
+  <button class="chat-launch" id="chat-launch" type="button" aria-label={`Chat with ${r.name}`}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span class="dot"></span></button>
+  <div class="chat" id="chat" hidden role="dialog" aria-label={`Chat with ${r.name}`}>
+    <div class="chat-head">
+      <div class="av">{logoImg ? <img src={img(logoImg.i)} alt="" /> : r.name.slice(0, 1)}</div>
+      <div><b>{r.name}</b><small>Online now · replies instantly</small></div>
+      <button class="x" type="button" aria-label="Close chat">×</button>
+    </div>
+    <div class="chat-log" id="chat-log" aria-live="polite"></div>
+    <form class="chat-in" id="chat-in"><input placeholder="Type your message…" aria-label="Message" autocomplete="off" maxlength="500" /><button type="submit" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></form>
+  </div>
+
+  <script is:inline define:vars={{ T: t, LIVE: live, ME: me, INBOX: inbox, BIZ: r.name, SVCS: services.slice(0, 4).map((x) => x.title), PHONE: phoneFmt ?? '', CITY: city }}>
+  (function () {
+    var started = Date.now();
+    var first = function (n) { return (n || '').trim().split(/\s+/)[0] || 'there'; };
+    var digits = function (s) { return (s || '').replace(/\D/g, ''); };
+    var isEmail = function (s) { return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(s || ''); };
+    function post(path, body) {
+      return fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ t: T, me: ME, ts: started }, body)) })
+        .then(function (r) { return r.json().catch(function () { return {}; }); }).catch(function () { return {}; });
+    }
+    function where(res) {
+      if (res && res.delivered) return 'It just landed in ' + res.to + '. Check your inbox: that\'s exactly what a real customer request looks like.';
+      return LIVE ? 'Saved. (This preview has sent its limit of test requests for today.)' : 'On the live site, this goes straight to the owner\'s phone and inbox.';
+    }
+    function textBack(name, svc) {
+      return 'Hi ' + first(name) + ', thanks for reaching out to ' + BIZ + '! We got your request' + (svc ? ' for ' + svc : '') + ' and will get back to you shortly. Reply here anytime.';
+    }
+
+    // ---- Quote form ----
+    var q = document.getElementById('quote');
+    if (q) {
+      var fields = q.querySelector('.q-fields'), done = q.querySelector('.q-done'), err = q.querySelector('.q-err'), btn = q.querySelector('button[type=submit]');
+      q.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var f = new FormData(q), name = (f.get('name') || '').trim(), phone = (f.get('phone') || '').trim(), email = (f.get('email') || '').trim();
+        if (!name || (digits(phone).length < 10 && !isEmail(email))) { err.textContent = 'Please add your name and a phone number or email.'; err.hidden = false; return; }
+        err.hidden = true; btn.disabled = true; btn.textContent = 'Sending…';
+        post('/api/p/lead', { source: 'form', name: name, phone: phone, email: email, service: f.get('service') || '', message: f.get('message') || '', hp: f.get('hp') || '' }).then(function (res) {
+          btn.disabled = false; btn.textContent = 'Send request';
+          if (res && res.ok === false) { err.textContent = res.error || 'Something went wrong. Please try again.'; err.hidden = false; return; }
+          done.querySelector('.q-where').textContent = where(res);
+          done.querySelector('.sms-bubble').textContent = textBack(name, f.get('service'));
+          fields.hidden = true; done.hidden = false;
+        });
+      });
+      q.querySelector('.q-again').addEventListener('click', function () { q.reset(); done.hidden = true; fields.hidden = false; });
+    }
+
+    // ---- Chat assistant ----
+    var box = document.getElementById('chat'), log = document.getElementById('chat-log'), input = document.querySelector('#chat-in input');
+    var launch = document.getElementById('chat-launch'), teaser = document.getElementById('chat-teaser');
+    var history = [], state = 'start', lead = { name: '', service: '', questions: [] }, opened = false, asked = false;
+    function scroll() { log.scrollTop = log.scrollHeight; }
+    function add(kind, text) { var d = document.createElement('div'); d.className = 'msg ' + kind; d.textContent = text; log.appendChild(d); scroll(); return d; }
+    function chips(list) {
+      var w = document.createElement('div'); w.className = 'chips-q';
+      list.forEach(function (c) { var b = document.createElement('button'); b.type = 'button'; b.textContent = c; b.onclick = function () { w.remove(); handle(c, true); }; w.appendChild(b); });
+      log.appendChild(w); scroll();
+    }
+    function say(text, delay) {
+      return new Promise(function (res) {
+        var t = document.createElement('div'); t.className = 'msg bot'; t.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>'; log.appendChild(t); scroll();
+        setTimeout(function () { t.textContent = text; history.push({ role: 'assistant', content: text }); scroll(); res(); }, delay || Math.min(1400, 450 + text.length * 12));
+      });
+    }
+    function open() {
+      box.hidden = false; teaser.hidden = true; launch.style.display = 'none';
+      if (!opened) {
+        opened = true;
+        say('Hi! 👋 Welcome to ' + BIZ + '. What can we help you with today?', 700).then(function () { chips(SVCS.concat(['Ask a question'])); });
+      }
+      setTimeout(function () { input.focus(); }, 50);
+    }
+    function close() { box.hidden = true; launch.style.display = ''; }
+    launch.onclick = open;
+    teaser.onclick = function (ev) { if (ev.target.tagName === 'BUTTON') { teaser.hidden = true; return; } open(); };
+    box.querySelector('.x').onclick = close;
+    setTimeout(function () { if (!opened && !(q && q.contains(document.activeElement))) teaser.hidden = false; }, 6000);
+
+    function askName() { asked = true; state = 'name'; return say('Want ' + BIZ + ' to reach out with an answer or a quote? What\'s your name?'); }
+    function ai(text) {
+      var thinking = document.createElement('div'); thinking.className = 'msg bot'; thinking.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>'; log.appendChild(thinking); scroll();
+      return post('/api/p/chat', { messages: history }).then(function (res) {
+        thinking.remove();
+        var reply = res && res.reply ? res.reply : 'Good question! The team at ' + BIZ + ' can answer that personally' + (PHONE ? ', or you can call ' + PHONE : '') + '.';
+        return say(reply, 350);
+      });
+    }
+    function finish(contact) {
+      var phone = digits(contact).length >= 10 ? contact : '', email = isEmail(contact) ? contact : '';
+      state = 'sending';
+      return post('/api/p/lead', { source: 'chat', name: lead.name, phone: phone, email: email, service: lead.service, message: lead.questions.join('\n') }).then(function (res) {
+        state = 'done';
+        return say('All set, ' + first(lead.name) + '! ✅ ' + BIZ + ' has your request and will reach out shortly.').then(function () {
+          add('note', res && res.delivered ? 'Preview: this chat just went to ' + res.to + ' as a new lead.' : 'Preview: on the live site, this chat goes straight to the owner\'s inbox as a new lead.');
+        });
+      });
+    }
+    function handle(text, fromChip) {
+      text = (text || '').trim(); if (!text || state === 'sending') return;
+      add('me', text); history.push({ role: 'user', content: text });
+      if (fromChip && text === 'Ask a question') { state = 'chat'; return say('Sure! Ask me anything about ' + BIZ + '.'); }
+      if (fromChip && state === 'start') {
+        lead.service = text; lead.questions.push('Interested in: ' + text);
+        return say('Great choice! ' + text + ' is one of our specialties' + (CITY ? ' here in ' + CITY : '') + '.').then(askName);
+      }
+      var looksLikeQuestion = /\?$/.test(text) || text.split(/\s+/).length > 4;
+      if (state === 'name' && !looksLikeQuestion) {
+        lead.name = text.replace(/^(my name is|i'?m|it'?s|this is)\s+/i, '').slice(0, 60);
+        state = 'contact';
+        return say('Thanks, ' + first(lead.name) + '! What\'s the best phone number or email to reach you?');
+      }
+      if (state === 'contact' && (digits(text).length >= 10 || isEmail(text))) return finish(text.match(/[^@\s]+@[^@\s]+\.[a-z]{2,}/i) ? text.match(/[^@\s]+@[^@\s]+\.[a-z]{2,}/i)[0] : text);
+      if (state === 'contact' && !looksLikeQuestion) return say('Hmm, that doesn\'t look like a phone number or email. Could you try again?');
+      lead.questions.push(text);
+      return ai(text).then(function () {
+        if (state === 'start' || state === 'chat') return askName();
+        if (state === 'name' && asked) return say('And what name should we put down?');
+        if (state === 'contact') return say('What\'s the best phone number or email to reach you?');
+      });
+    }
+    document.getElementById('chat-in').addEventListener('submit', function (ev) { ev.preventDefault(); var v = input.value; input.value = ''; handle(v, false); });
+  })();
+  </script>
 </body>
 </html>

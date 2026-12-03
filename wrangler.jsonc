@@ -16,6 +16,8 @@
   ],
   // Owner photos live here (private bucket; the site serves them at /photo/<key>.jpg).
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "broward-spotlight-photos" }],
+  // Workers AI: the chat assistant on HGS preview websites (capped well inside the free daily allowance).
+  "ai": { "binding": "AI" },
   "d1_databases": [
     {
       "binding": "DB",

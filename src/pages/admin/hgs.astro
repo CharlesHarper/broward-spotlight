@@ -3,6 +3,7 @@ import Base from '../../layouts/Base.astro';
 import { env } from '../../lib/util';
 import { CATEGORIES, CITY_NAMES, categoryLabel } from '../../lib/shared';
 import { ensureHgs, hgsWebhook, ISSUES, cleanEmail, BIG_NAMES } from '../../lib/hgs';
+import { ensurePreviewLeads } from '../../lib/previewlive';
 import { autoSettings, previewProblems, previewServices, tradeDefaults } from '../../lib/hgspreview';
 
 // Harper Growth Systems prospects found from Broward Spotlight listings.
@@ -43,6 +44,12 @@ const rows = rawRows.filter((r) => {
 const stats = await db.prepare(`SELECT COUNT(*) AS checked, SUM(site_status = 'weak') AS weak, SUM(site_status = 'dead') AS dead, SUM(site_status = 'none') AS none,
   SUM(sent_at IS NOT NULL) AS sent, SUM(views > 0) AS viewed, SUM(email IS NOT NULL) AS emails FROM hgs_prospects`).first<any>();
 const hook = await hgsWebhook(db);
+// Owners who tried their own preview's form or chat: the warmest prospects there are.
+await ensurePreviewLeads(db);
+const tried = (await db.prepare(`SELECT l.business_id, b.name, h.token, h.email, COUNT(*) AS n, MAX(l.created_at) AS last, SUM(l.delivered) AS delivered,
+  GROUP_CONCAT(DISTINCT l.source) AS sources FROM preview_leads l JOIN businesses b ON b.id = l.business_id JOIN hgs_prospects h ON h.business_id = l.business_id
+  WHERE h.sent_at IS NOT NULL GROUP BY l.business_id ORDER BY last DESC LIMIT 30`).all<any>()).results;
+const triedBy = new Map(tried.map((x: any) => [x.business_id, x]));
 const auto = await autoSettings(db);
 const sentToday = (await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE sent_at >= datetime('now', '-14 hours')`).first<{ n: number }>())?.n ?? 0;
 const site = e.SITE_URL.replace(/\/$/, '');
@@ -59,8 +66,15 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
         <div class="stat"><b>{(stats?.checked ?? 0).toLocaleString()}</b><span>Listings checked</span></div>
         <div class="stat"><b>{((stats?.weak ?? 0) + (stats?.dead ?? 0)).toLocaleString()}</b><span>Sites with problems</span></div>
         <div class="stat"><b>{(stats?.none ?? 0).toLocaleString()}</b><span>No website</span></div>
-        <div class="stat"><b>{stats?.sent ?? 0}</b><span>Previews sent · {stats?.viewed ?? 0} opened</span></div>
+        <div class="stat"><b>{stats?.sent ?? 0}</b><span>Previews sent · {stats?.viewed ?? 0} opened · {tried.length} tried it</span></div>
       </div>
+      {tried.length > 0 && (
+        <section class="panel stack" id="tried">
+          <h2 style="font-size:20px">Tried their preview ({tried.length})</h2>
+          <p class="small muted">These owners sent a request through their own preview's form or chat, so they've seen it work. Call them first.</p>
+          <ul style="margin:0;padding-left:18px">{tried.map((x: any) => <li><b>{x.name}</b> · {x.n} {x.n === 1 ? 'request' : 'requests'} by {x.sources?.replace(',', ' and ')} · last {x.last?.slice(0, 16)} UTC{x.delivered ? '' : ' · not emailed'} · <a href={`${site}/p/${x.token}?me=1`} target="_blank">open</a></li>)}</ul>
+        </section>
+      )}
       {msg && <p class="notice notice-ok" role="status">{msg}</p>}
       {hook && (
         <form method="post" action="/api/admin/hgs" class="panel stack">
@@ -109,7 +123,7 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
                 <td><small>{issues.map((i) => ISSUES[i]?.label ?? i).join(', ')}</small><br /><small class="muted">score {r.score}{r.outcome ? ` · ${r.outcome}` : ''}</small></td>
                 <td><small>{email ?? '—'}</small></td>
                 <td>{pickable ? <input name={`first_${r.business_id}`} maxlength="40" placeholder="optional" value={r.first_name ?? ''} style="width:110px" /> : (r.first_name ?? '')}</td>
-                {view !== 'new' && <td><small>{r.token ? <a href={`${site}/p/${r.token}?me=1`} target="_blank">open</a> : ''}{r.views ? ` · ${r.views} views` : ''}
+                {view !== 'new' && <td><small>{r.token ? <a href={`${site}/p/${r.token}?me=1`} target="_blank">open</a> : ''}{r.views ? ` · ${r.views} views` : ''}{triedBy.get(r.business_id) ? <b style="color:#1E6E46"> · tried it {triedBy.get(r.business_id).n}×</b> : ''}
                   {view === 'ready' && (() => { const sd = r.site_data ? JSON.parse(r.site_data) : null; const city = r.city_slug && r.city_slug !== 'unincorporated-broward' ? CITY_NAMES[r.city_slug] : 'Broward County';
                     const p = previewProblems({ site_status: r.site_status, website: r.website }, sd, previewServices(sd, tradeDefaults(r.category, r.subtype, r.name), city, r.name));
                     return <><br />{p.length ? <span style="color:#9E3127">Not ready: {p.join('; ')}</span> : <span style="color:#1E6E46">Passes the check</span>}</>; })()}</small></td>}

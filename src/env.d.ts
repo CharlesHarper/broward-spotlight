@@ -16,6 +16,8 @@ interface Env {
   GHL_LINK_SPOTLIGHT?: string;
   GHL_LINK_AD?: string;
   PAYMENTS_LIVE?: string;
+  /** Workers AI, for the preview websites' chat assistant. */
+  AI?: { run(model: string, input: Record<string, unknown>): Promise<any> };
 }
 declare namespace App {
   interface Locals extends Runtime {}
