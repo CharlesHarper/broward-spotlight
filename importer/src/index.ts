@@ -284,7 +284,10 @@ async function routine(env: Env) {
   try {
     const d = await dedupeListings(env.DB);
     if (d.read) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('duplicates', datetime('now'), datetime('now'), ?, ?, ?)`).bind(d.read, d.kept, d.note.slice(0, 500)).run();
-  } catch (e) { console.log('duplicates failed', String(e)); }
+  } catch (e) {
+    console.log('duplicates failed', String(e));
+    await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('duplicates', datetime('now'), datetime('now'), 0, 0, ?)`).bind(`failed: ${String(e)}`.slice(0, 500)).run().catch(() => {});
+  }
   // Facebook and Instagram: queue closures, reopenings, newly verified businesses and city news into the day's posting slots.
   try {
     const s = await queueSocial(env.DB, env.SITE_URL.replace(/\/$/, ''));

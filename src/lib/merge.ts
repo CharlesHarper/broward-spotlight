@@ -139,9 +139,20 @@ export async function dedupeListings(db: D1Database, maxMerges = 120) {
     GROUP BY lower(trim(name)), city_slug HAVING COUNT(*) > 1 AND SUM(dbpr_license IS NULL) > 0`).all<{ ids: string }>();
   let merged = 0, checked = 0;
   const examples: string[] = [];
-  for (let g = 0; g < groups.length && merged < maxMerges; g += 40) {
-    const chunk = groups.slice(g, g + 40);
-    const ids = chunk.flatMap((x) => x.ids.split(',').map(Number)).slice(0, 400);
+  // D1 takes at most 100 values per query, so read the groups in batches of up to 90 listings.
+  // A name with more than 90 listings in one city is a chain; those are skipped.
+  const batches: { ids: string }[][] = [];
+  let cur: { ids: string }[] = [], n = 0;
+  for (const grp of groups) {
+    const k = grp.ids.split(',').length;
+    if (k > 90) continue;
+    if (n + k > 90) { batches.push(cur); cur = []; n = 0; }
+    cur.push(grp); n += k;
+  }
+  if (cur.length) batches.push(cur);
+  for (const chunk of batches) {
+    if (merged >= maxMerges) break;
+    const ids = chunk.flatMap((x) => x.ids.split(',').map(Number));
     const { results } = await db.prepare(`SELECT * FROM businesses WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<Row>();
     const byId = new Map(results.map((r) => [r.id, r]));
     const ex = await extras(db, ids);
@@ -160,7 +171,7 @@ export async function dedupeListings(db: D1Database, maxMerges = 120) {
           stmts.push(...mergeStatements(db, keep, dup));
           moved.push([keep.id, dup.id]);
           gone.add(dup.id); merged++;
-          if (examples.length < 4) examples.push(`${keep.name} (${keep.city_slug})`);
+          { const ex1 = `${keep.name} (${keep.city_slug})`; if (examples.length < 4 && !examples.includes(ex1)) examples.push(ex1); }
           // What the kept listing now holds, so a third copy is folded in on top of the combined record.
           for (const c of [...FILL, 'started_on']) if ((keep[c] == null || keep[c] === '') && dup[c] != null) keep[c] = dup[c];
           if (dup.claimed && !keep.claimed) { keep.claimed = 1; keep.owner_email = dup.owner_email; keep.owner_token = dup.owner_token; }
