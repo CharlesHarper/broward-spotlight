@@ -6,7 +6,7 @@ import { ensureHgs, hgsPost, ISSUES } from '../../lib/hgs';
 import { subcatOf } from '../../lib/subcats';
 import type { SiteData } from '../../lib/sitegrab';
 import { previewServices, tradeDefaults } from '../../lib/hgspreview';
-import { liveFor, maskEmail } from '../../lib/previewlive';
+import { liveFor, maskEmail, leadEmailOn } from '../../lib/previewlive';
 
 // A concept website for one prospect, made by Harper Growth Systems. Clearly labeled as a preview. The form and the chat work:
 // once the preview was sent to the business, a request lands in their own inbox (see lib/previewlive.ts).
@@ -129,7 +129,7 @@ const year = new Date().getUTCFullYear();
 const spot = whereOf(r);
 const mapQ = encodeURIComponent([r.name, spot.street, city, 'FL', spot.show ? spot.zip : null].filter(Boolean).join(', '));
 const me = Astro.url.searchParams.get('me') === '1';
-const live = liveFor(r, me);
+const live = liveFor(r, me, await leadEmailOn(db));
 const inbox = maskEmail(r.email);
 const firstSvc = services[0]?.title ?? type;
 const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?key=${e.GOOGLE_MAPS_KEY}&q=${mapQ}` : `https://maps.google.com/maps?q=${mapQ}&z=14&output=embed`;
@@ -303,7 +303,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
 <body>
   <div class="ribbon">Website concept made for {r.name} by <a href="#hgs">Harper Growth Systems</a>{sd ? ', using content and photos from your current site' : ''}. {live
     ? <><b style="color:#fff">It works:</b> send a request or ask the chat a question, and it lands in {inbox} like a real customer.</>
-    : me ? 'Your view (me=1): requests are not emailed to the business.' : 'Preview: requests are not emailed until this preview is sent to the business.'}</div>
+    : me ? 'Your view (me=1): requests are not emailed to the business.' : 'Try the form or the chat: on the live site, every request goes straight to your inbox.'}</div>
 
   <header class="top">
     <div class="wrap">
@@ -336,7 +336,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
           <input name="hp" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px" />
           <button class="btn btn-brand" type="submit" style="width:100%">Send request</button>
           <p class="q-err" role="alert" hidden></p>
-          <p class="demo-note">{live ? `Try it: your request goes to ${inbox}, just like a real customer's.` : 'Preview: this request is saved but not emailed.'}</p>
+          <p class="demo-note">{live ? `Try it: your request goes to ${inbox}, just like a real customer's.` : 'Try it: see exactly what your customers will see.'}</p>
         </div>
         <div class="q-done" hidden aria-live="polite">
           <div class="q-check" aria-hidden="true">✓</div>

@@ -6,7 +6,11 @@ import { buildPreview, sendPreview, saveAutoSettings } from '../../../lib/hgspre
 
 const SAMPLE = { email: 'sample.prospect@example.com', first_name: 'Sam', business_name: 'Sample Plumbing Co', city: 'Davie', category: 'Home services', phone: '9545550100',
   website: 'sampleplumbing.example', preview_url: 'https://browardspotlight.com/p/sample', problem: 'there\'s no tap-to-call button, so people on their phone have to copy your number by hand',
-  problems: 'No tap-to-call, No quote or booking button', has_website: 'yes', views: 1, tags: ['hgs-preview'] };
+  problems: 'No tap-to-call, No quote or booking button', has_website: 'yes', views: 1, tags: ['hgs-preview'],
+  // Fields of a request sent from a preview's form or chat (event hgs_preview_lead), so HighLevel can offer them in emails.
+  subject: 'New website request from Jane Rivera: Water heater repair', lead_name: 'Jane Rivera', lead_phone: '(954) 555-0177', lead_email: 'jane@example.com',
+  lead_service: 'Water heater repair', lead_message: 'No hot water since this morning. Can someone come out today?', lead_source: 'the request form on your website',
+  lead_phone_link: 'tel:+19545550177', tested: 1 };
 
 export const POST: APIRoute = async ({ request, locals, redirect }) => {
   const e = env(locals);
@@ -29,6 +33,11 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     const per = Math.max(1, Math.min(40, Number(str(f.get('per_day'))) || 10));
     await saveAutoSettings(db, { on, per_day: per });
     return back(on ? `Autopilot on: up to ${per} previews each weekday morning.` : 'Autopilot off. Nothing will be sent on its own.');
+  }
+  if (action === 'lead_email') {
+    const on = f.get('on') === '1';
+    await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_lead_email', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(on ? '1' : '0').run();
+    return back(on ? 'Preview requests now email the owner.' : 'Preview requests are saved but not emailed.');
   }
   if (action === 'sample') { const ok = await hgsPost(db, 'hgs_sample', SAMPLE); return back(ok ? 'Sample sent to HighLevel.' : 'Couldn\'t reach HighLevel. Check the webhook URL.'); }
   // Each preview reads the business's website, so keep batches small.

@@ -3,7 +3,7 @@ import Base from '../../layouts/Base.astro';
 import { env } from '../../lib/util';
 import { CATEGORIES, CITY_NAMES, categoryLabel } from '../../lib/shared';
 import { ensureHgs, hgsWebhook, ISSUES, cleanEmail, BIG_NAMES } from '../../lib/hgs';
-import { ensurePreviewLeads } from '../../lib/previewlive';
+import { ensurePreviewLeads, leadEmailOn } from '../../lib/previewlive';
 import { autoSettings, previewProblems, previewServices, tradeDefaults } from '../../lib/hgspreview';
 
 // Harper Growth Systems prospects found from Broward Spotlight listings.
@@ -49,6 +49,7 @@ await ensurePreviewLeads(db);
 const tried = (await db.prepare(`SELECT l.business_id, b.name, h.token, h.email, COUNT(*) AS n, MAX(l.created_at) AS last, SUM(l.delivered) AS delivered,
   GROUP_CONCAT(DISTINCT l.source) AS sources FROM preview_leads l JOIN businesses b ON b.id = l.business_id JOIN hgs_prospects h ON h.business_id = l.business_id
   WHERE h.sent_at IS NOT NULL GROUP BY l.business_id ORDER BY last DESC LIMIT 30`).all<any>()).results;
+const leadOn = await leadEmailOn(db);
 const triedBy = new Map(tried.map((x: any) => [x.business_id, x]));
 const auto = await autoSettings(db);
 const sentToday = (await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE sent_at >= datetime('now', '-14 hours')`).first<{ n: number }>())?.n ?? 0;
@@ -68,6 +69,13 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
         <div class="stat"><b>{(stats?.none ?? 0).toLocaleString()}</b><span>No website</span></div>
         <div class="stat"><b>{stats?.sent ?? 0}</b><span>Previews sent · {stats?.viewed ?? 0} opened · {tried.length} tried it</span></div>
       </div>
+      <form method="post" action="/api/admin/hgs" class="panel row-actions" style="justify-content:space-between;flex-wrap:wrap;gap:10px">
+        <input type="hidden" name="action" value="lead_email" />
+        <p class="small" style="margin:0;max-width:70ch"><strong>Preview requests email the owner: {leadOn ? 'ON' : 'OFF'}.</strong> {leadOn
+          ? 'When an owner tries the form or chat on their preview, the request lands in their inbox and HighLevel alerts you.'
+          : 'Requests from preview forms and chats are saved below but not emailed. Turn this on once the "Preview lead" path is in the HGS - Preview outreach workflow.'}</p>
+        <button class="btn btn-sm" name="on" value={leadOn ? '0' : '1'}>{leadOn ? 'Turn off' : 'Turn on'}</button>
+      </form>
       {tried.length > 0 && (
         <section class="panel stack" id="tried">
           <h2 style="font-size:20px">Tried their preview ({tried.length})</h2>

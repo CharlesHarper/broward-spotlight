@@ -29,7 +29,12 @@ export async function previewByToken(db: D1Database, t: string): Promise<Preview
 export const maskEmail = (e: string | null | undefined) => (e && e.includes('@') ? `${e[0]}***@${e.split('@')[1]}` : '');
 
 /** Whether a lead from this preview reaches the business: only once the preview was sent to them, and never on Charles's own views. */
-export const liveFor = (r: PreviewRow, me: boolean) => !!(r.sent_at && r.email && !me);
+export const liveFor = (r: PreviewRow, me: boolean, on = true) => !!(on && r.sent_at && r.email && !me);
+
+/** The switch for emailing preview requests to owners. On only once the "Preview lead" path exists in the HGS HighLevel workflow. */
+export async function leadEmailOn(db: D1Database) {
+  return (await db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_lead_email'`).first<{ value: string }>().catch(() => null))?.value === '1';
+}
 
 const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
 export const ipKey = (req: Request) => sha(`${req.headers.get('cf-connecting-ip') ?? ''}|${new Date().toISOString().slice(0, 10)}`);
@@ -46,7 +51,8 @@ export async function sendPreviewLead(env: Env, r: PreviewRow, lead: Lead, ip: s
     db.prepare(`SELECT COUNT(*) AS n FROM preview_leads WHERE ip = ? AND created_at >= datetime('now', '-1 day')`).bind(ip),
   ]);
   const perPreview = (a.results[0] as { n: number }).n, perIp = (b.results[0] as { n: number }).n;
-  const live = liveFor(r, me) && perPreview < 6 && perIp < 10;
+  const on = await leadEmailOn(db);
+  const live = liveFor(r, me, on) && perPreview < 6 && perIp < 10;
   const city = r.city_slug && CITY_NAMES[r.city_slug] ? CITY_NAMES[r.city_slug] : 'Broward County';
   let delivered = false;
   if (live) {
@@ -63,7 +69,7 @@ export async function sendPreviewLead(env: Env, r: PreviewRow, lead: Lead, ip: s
   }
   await db.prepare(`INSERT INTO preview_leads (business_id, source, name, phone, email, service, message, ip, delivered) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(r.business_id, lead.source, lead.name || null, lead.phone || null, lead.email || null, lead.service || null, lead.message || null, ip, delivered ? 1 : 0).run();
-  return { delivered, to: delivered ? maskEmail(r.email) : '', reason: delivered ? '' : !liveFor(r, me) ? 'preview' : live ? 'failed' : 'limit' };
+  return { delivered, to: delivered ? maskEmail(r.email) : '', reason: delivered ? '' : !liveFor(r, me, on) ? 'preview' : live ? 'failed' : 'limit' };
 }
 
 /** What the chat assistant is allowed to say: the business's own facts, from the listing and their current website. */
