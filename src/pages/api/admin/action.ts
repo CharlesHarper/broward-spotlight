@@ -3,6 +3,7 @@ import { env, str, token, ghl, normUrl, isEmail, stopInviteReminders, grantOwner
 import { CATEGORIES, CITY_NAMES, slugify } from '../../../lib/shared';
 import { ensureWhere } from '../../../lib/db';
 import { mergeListings } from '../../../lib/merge';
+import { sendEditor, FIX_COLS, type FixRow } from '../../../lib/ownerfix';
 import { nameKey } from '../../../lib/vet';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -73,6 +74,15 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
       const keep = Number(str(f.get('keep'))) || 0, dup = Number(str(f.get('dup'))) || 0;
       const r = await mergeListings(db, keep, dup);
       return redirect(`/admin/business?id=${keep}&msg=${encodeURIComponent(r.ok ? 'Combined. The other listing now forwards here.' : `Not combined: ${r.why}.`)}`, 303);
+    }
+    case 'lead_owner_fix': {
+      // An older correction from the business's own email: send them their editor, as new ones now get automatically.
+      const l = await db.prepare(`SELECT email, payload FROM leads WHERE id = ? AND kind = 'correction'`).bind(id).first<{ email: string; payload: string }>();
+      const slug = (() => { try { return JSON.parse(l?.payload ?? '{}').slug as string; } catch { return ''; } })();
+      const b = l && slug ? await db.prepare(`SELECT ${FIX_COLS} FROM businesses WHERE slug = ?`).bind(slug).first<FixRow>() : null;
+      const done = b && l ? await sendEditor(e, b, l.email) : '';
+      if (done) await db.prepare(`UPDATE leads SET status = 'done', payload = json_set(payload, '$.outcome', ?) WHERE id = ?`).bind(done, id).run();
+      return redirect(`/admin?msg=${encodeURIComponent(done ? 'Sent them their editor. The report is closed.' : 'That email does not belong to the business, so nothing was sent.')}`, 303);
     }
     case 'lead_done':
       await db.prepare(`UPDATE leads SET status = 'done' WHERE id = ?`).bind(id).run();

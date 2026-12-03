@@ -5,6 +5,7 @@ import { categoryLabel } from '../../lib/shared';
 import { paymentsKey } from '../../lib/payments';
 import { payLink } from '../../lib/plans';
 import { possibleDuplicates } from '../../lib/merge';
+import { fromBusiness, FIX_COLS, type FixRow } from '../../lib/ownerfix';
 const db = env(Astro.locals).DB;
 const tab = Astro.url.searchParams.get('tab') ?? 'queue';
 const msg = Astro.url.searchParams.get('msg');
@@ -30,6 +31,13 @@ const claimTwins = new Map<number, Awaited<ReturnType<typeof possibleDuplicates>
 for (const c of C.slice(0, 15)) {
   const row = await db.prepare(`SELECT * FROM businesses WHERE id = ?`).bind(c.business_id).first<any>();
   if (row) claimTwins.set(c.id, (await possibleDuplicates(db, row, 4).catch(() => [])).filter((d) => d.why.startsWith('same name')));
+}
+// Corrections that came from the business's own email (sent before that was automatic) get a one-click "send them their editor".
+const fixable = new Set<number>();
+for (const l of L.filter((x) => x.kind === 'correction')) {
+  const slug = (() => { try { return JSON.parse(l.payload).slug as string; } catch { return ''; } })();
+  const b = slug ? await db.prepare(`SELECT ${FIX_COLS} FROM businesses WHERE slug = ?`).bind(slug).first<FixRow>() : null;
+  if (b && fromBusiness(b, l.email).canFix) fixable.add(l.id);
 }
 const found = q ? (await db.prepare(`SELECT id, slug, name, city, category, claimed, status FROM businesses WHERE name LIKE ? ORDER BY name LIMIT 30`).bind(`%${q}%`).all<any>()).results : [];
 const placements = tab === 'money' ? (await db.prepare(`SELECT p.*, b.name, b.slug FROM placements p JOIN businesses b ON b.id = p.business_id ORDER BY p.ends_on DESC LIMIT 50`).all<any>()).results : [];
@@ -132,7 +140,10 @@ const cities = tab === 'cities' ? (await db.prepare(`SELECT c.*, (SELECT COUNT(*
           <div class="panel">
             <p><span class="badge badge-record">{l.kind}</span> {l.business_name} · {l.name} · {l.email} {l.phone} · <span class="muted small">{fmtDate(l.created_at)}</span></p>
             <p class="small record" style="white-space:pre-wrap;overflow-wrap:anywhere">{l.payload}</p>
-            <form method="post" action="/api/admin/action"><input type="hidden" name="action" value="lead_done" /><input type="hidden" name="id" value={l.id} /><button class="btn btn-sm">Mark handled</button></form>
+            <div class="row-actions" style="flex-wrap:wrap;gap:8px">
+              {fixable.has(l.id) && <form method="post" action="/api/admin/action"><input type="hidden" name="action" value="lead_owner_fix" /><input type="hidden" name="id" value={l.id} /><button class="btn btn-sm">From the business: email them their editor</button></form>}
+              <form method="post" action="/api/admin/action"><input type="hidden" name="action" value="lead_done" /><input type="hidden" name="id" value={l.id} /><button class="btn btn-sm">Mark handled</button></form>
+            </div>
           </div>
         ))}
       </section>
