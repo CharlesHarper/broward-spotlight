@@ -69,7 +69,7 @@ export async function sendFeaturedEmails(env: { DB: D1Database; GHL_WEBHOOK_URL?
     const kind = b.insp_date ? 'spotless' : 'listed';
     const subject = kind === 'spotless' ? `${b.name}: zero violations on your latest state inspection` : `${b.name} is featured on Broward Spotlight`;
     const reason = kind === 'spotless'
-      ? `${b.name} passed its routine Florida state food inspection on ${fmtDay(b.insp_date!)} with zero violations, and we featured it on Broward Spotlight, the Broward County business directory built from public records. Not many restaurants get a perfect score, so congratulations.`
+      ? `${b.name} passed its routine Florida state food inspection on ${fmtDay(b.insp_date!)} with zero violations, and we featured it on Broward Spotlight, the Broward County business directory built from public records. Not many restaurants get a perfect score, so congratulations.${b.city_slug && CITY_NAMES[b.city_slug] && b.city_slug !== 'unincorporated-broward' ? ` You're on our list of spotless restaurants in ${city}: ${site}/city/${b.city_slug}/inspections#spotless` : ''}`
       : `${b.name} is featured on Broward Spotlight, the Broward County business directory built from public records, among ${sc ? tradeName(b.category, sc).toLowerCase() : 'local businesses'} in ${city}.`;
     const ok = await fetch(env.GHL_WEBHOOK_URL, {
       method: 'POST', headers: { 'content-type': 'application/json' },

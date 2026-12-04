@@ -18,7 +18,7 @@ const site = e.SITE_URL.replace(/\/$/, '');
 const d = (days: number) => new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
 const since90 = d(90), since365 = d(365);
 type Row = { id: number; business_id: number; date: string; disposition: string; tone: Tone; type: string | null; high_priority: number | null; total_violations: number | null; name: string; slug: string };
-const [tonesQ, countyQ, flaggedQ, closedQ, passedQ, latestQ] = await db.batch([
+const [tonesQ, countyQ, flaggedQ, closedQ, passedQ, latestQ, spotlessQ] = await db.batch([
   db.prepare(`SELECT i.tone, COUNT(*) AS n, COUNT(DISTINCT i.business_id) AS biz FROM inspections i JOIN businesses b ON b.id = i.business_id WHERE b.city_slug = ? AND i.date >= ? GROUP BY i.tone`).bind(slug, since90),
   db.prepare(`SELECT tone, COUNT(*) AS n FROM inspections WHERE date >= ? GROUP BY tone`).bind(since90),
   db.prepare(`SELECT i.*, b.name, b.slug FROM inspections i JOIN businesses b ON b.id = i.business_id
@@ -28,6 +28,11 @@ const [tonesQ, countyQ, flaggedQ, closedQ, passedQ, latestQ] = await db.batch([
   db.prepare(`SELECT i.*, b.name, b.slug FROM inspections i JOIN businesses b ON b.id = i.business_id
     WHERE b.city_slug = ? AND i.date >= ? AND i.tone = 'ok' AND b.status = 'active' ORDER BY i.date DESC, i.id DESC LIMIT 24`).bind(slug, since90),
   db.prepare(`SELECT MAX(i.date) AS latest FROM inspections i JOIN businesses b ON b.id = i.business_id WHERE b.city_slug = ?`).bind(slug),
+  // Spotless: the business's most recent inspection was a routine one with zero violations, in the last 6 months.
+  db.prepare(`SELECT i.*, b.name, b.slug FROM inspections i JOIN businesses b ON b.id = i.business_id
+    WHERE b.city_slug = ? AND b.status = 'active' AND i.date >= date('now', '-183 days') AND COALESCE(i.total_violations, -1) = 0
+      AND UPPER(COALESCE(i.type, '')) LIKE 'ROUTINE%' AND i.date = (SELECT MAX(date) FROM inspections WHERE business_id = b.id)
+    ORDER BY i.date DESC, b.name LIMIT 60`).bind(slug),
 ]);
 const sum = (rows: { n: number }[]) => rows.reduce((a, r) => a + r.n, 0);
 const tones = tonesQ.results as { tone: string; n: number; biz: number }[];
@@ -37,6 +42,7 @@ const countyTotal = sum(county), countyOk = county.find((t) => t.tone === 'ok')?
 const pct = total ? Math.round((ok / total) * 100) : null, countyPct = countyTotal ? Math.round((countyOk / countyTotal) * 100) : null;
 const flagged = flaggedQ.results as unknown as Row[];
 const passed = passedQ.results as unknown as Row[];
+const spotless = spotlessQ.results as unknown as Row[];
 // One line per closed business (its most recent closure order in the year).
 const seen = new Set<number>();
 const closed = (closedQ.results as unknown as Row[]).filter((r) => !seen.has(r.business_id) && !!seen.add(r.business_id));
@@ -73,6 +79,7 @@ const faq = [
   { q: `Which ${city.name} restaurants were closed by inspectors?`, a: closed.length
     ? `${closed.length} ${city.name} food ${closed.length === 1 ? 'business was' : 'businesses were'} ordered closed at least once in the past 12 months: ${closed.slice(0, 8).map((c) => c.name).join(', ')}${closed.length > 8 ? ' and others' : ''}. A closure lasts until the business passes a follow-up inspection, often within a day or two.`
     : `State records show no ${city.name} food business ordered closed in the past 12 months.` },
+  ...(spotless.length ? [{ q: `Which ${city.name} restaurants had a perfect inspection?`, a: `${spotless.length >= 60 ? 'At least 60' : spotless.length} ${city.name} food ${spotless.length === 1 ? 'business' : 'businesses'} had zero violations on their most recent routine state inspection in the last six months, including ${spotless.slice(0, 6).map((r) => r.name).join(', ')}.` }] : []),
   { q: 'Who inspects restaurants in Broward County?', a: `The Florida Department of Business and Professional Regulation (DBPR), Division of Hotels and Restaurants, inspects restaurants, food trucks and caterers. Each visit ends with a result such as "Inspection Completed - No Further Action" or "Warning Issued". This page shows those results in plain words and links to the full record for every business.` },
 ].filter(Boolean) as { q: string; a: string }[];
 (jsonld['@graph'] as unknown[]).push({ '@type': 'FAQPage', mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) });
@@ -122,6 +129,16 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
             <tr><td class="record">{fmtDate(i.date)}</td><td><a href={`/business/${i.slug}`}>{i.name}</a></td><td class="small">{plainInspectionType(i.type)}</td><td><Status tone={i.tone} text={i.disposition} plain /></td></tr>
           ))}</tbody>
         </table></div>
+      </section>
+    )}
+
+    {spotless.length > 0 && (
+      <section id="spotless">
+        <div class="section-head"><h2>Spotless: zero violations</h2></div>
+        <p class="small muted">{city.name} food businesses whose most recent routine state inspection, in the last six months, found no violations at all.</p>
+        <ul class="cols" style="columns:2 260px;padding-left:18px">
+          {spotless.map((i) => <li><a href={`/business/${i.slug}`}>{i.name}</a> <span class="small muted">{fmtDate(i.date)}</span></li>)}
+        </ul>
       </section>
     )}
 
