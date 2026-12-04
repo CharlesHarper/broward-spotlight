@@ -122,7 +122,8 @@ const DIRS: Record<string, string> = { NB: 'northbound', SB: 'southbound', EB: '
 
 /** "FLORIDA'S TPKE NB (SR-91 NB) [MM69] x[MM69] [COCONUT CREEK]" -> road "Florida's Turnpike northbound", near "mile marker 69", city. */
 export function parseFhpLocation(raw: string) {
-  const s = raw.replace(/\s?&?#39;/g, '\'').replace(/&amp;/g, '&');
+  // FHP's location text sometimes carries a phone number (a caller's or a business's); never let one onto the site.
+  const s = raw.replace(/\s?&?#39;/g, '\'').replace(/&amp;/g, '&').replace(/\(?\b\d{3}\)?[-. ]?\d{3}[-. ]\d{4}\b/g, ' ').replace(/\s+/g, ' ').trim();
   const brackets = [...s.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1].trim());
   const cityRaw = brackets.length >= 2 ? brackets[brackets.length - 1] : '';
   const city = CITY_BY_UPPER[cityRaw.toUpperCase()] ?? (cityRaw ? null : null);
@@ -158,17 +159,22 @@ export async function refreshRoadIncidents(db: D1Database) {
   for (const r of rows) {
     const [type, reported, , arrived, , location, remarks, lat, lng] = r;
     const loc = parseFhpLocation(location);
-    const k = `${reported}|${type}|${location}`;
+    // FHP sometimes rewrites an incident's location after posting it; the report time and type identify it.
+    const k = `${reported}|${type}`;
     stmts.push(db.prepare(`INSERT INTO road_incidents (k, type, reported_at, arrived_at, road, near, city_slug, blocked, remarks, lat, lng)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(k) DO UPDATE SET arrived_at = excluded.arrived_at, remarks = excluded.remarks, blocked = excluded.blocked, last_seen = datetime('now'), cleared_at = NULL`)
-      .bind(k, type, fhpTime(reported), arrived ? fhpTime(arrived) : null, loc.road, loc.near, loc.city ?? 'broward',
+      ON CONFLICT(k) DO UPDATE SET arrived_at = excluded.arrived_at, remarks = excluded.remarks, blocked = excluded.blocked, road = excluded.road, near = excluded.near,
+        city_slug = excluded.city_slug, lat = excluded.lat, lng = excluded.lng, last_seen = datetime('now'), cleared_at = NULL`)
+      .bind(k, type, fhpTime(reported), arrived ? fhpTime(arrived) : null, loc.road || null, loc.near, loc.city ?? 'broward',
         /\bROADBLOCK\b/i.test(remarks) && !/\bNO ROADBLOCK\b/i.test(remarks) ? 1 : 0, remarks || null, Number(lat) || null, Number(lng) || null));
   }
   // Gone from FHP's list means cleared: everything still listed was just stamped with this run's time.
   const runStart = new Date(Date.now() - 2000).toISOString().slice(0, 19).replace('T', ' ');
   stmts.push(db.prepare(`UPDATE road_incidents SET cleared_at = datetime('now') WHERE cleared_at IS NULL AND last_seen < ?`).bind(runStart));
   stmts.push(db.prepare(`DELETE FROM road_incidents WHERE first_seen < datetime('now', '-14 days')`));
+  // One row per incident (rows saved under the older, location-based key), and no phone numbers in what's stored.
+  stmts.push(db.prepare(`DELETE FROM road_incidents WHERE id NOT IN (SELECT MAX(id) FROM road_incidents GROUP BY reported_at, type)`));
+  for (const col of ['road', 'near', 'remarks']) stmts.push(db.prepare(`UPDATE road_incidents SET ${col} = NULL WHERE ${col} GLOB '*[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]*' OR ${col} GLOB '*[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*'`));
   await db.batch(stmts);
   return { read: rows.length, kept: rows.length, note: `${rows.length} open Broward incidents on FHP's list` };
 }

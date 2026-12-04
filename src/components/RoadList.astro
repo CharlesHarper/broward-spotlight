@@ -15,7 +15,7 @@ const { items, showCity = true, mapButtons = false, stories = [] } = Astro.props
         <span class="rt"><b>{etTime(i.reported_at)}</b><small>{i.cleared_at ? 'cleared' : 'open'}</small></span>
         <span class="rb">
           <span><b>{i.type}</b>{i.blocked ? <span class="tag-blocked">Lanes blocked</span> : null}</span>
-          <small>{[i.road, i.near ? `near ${i.near}` : null, showCity && i.city_slug && i.city_slug !== 'broward' ? CITY_NAMES[i.city_slug] : null].filter(Boolean).join(' · ')}</small>
+          <small>{[i.road || 'Location not listed', i.near ? `near ${i.near}` : null, showCity && i.city_slug && i.city_slug !== 'broward' ? CITY_NAMES[i.city_slug] : null].filter(Boolean).join(' · ')}</small>
           {i.lat && i.lng && (mapButtons
             ? <button type="button" class="live-btn" data-lat={i.lat} data-lng={i.lng}>Live map &amp; traffic cameras here</button>
             : <a class="live-btn" href={`/traffic?lat=${i.lat.toFixed(5)}&lng=${i.lng.toFixed(5)}#live-map`}>Live map &amp; traffic cameras here</a>)}
