@@ -1,0 +1,17 @@
+---
+// Invite visitors to follow Broward Spotlight on Facebook and Instagram, worded for the page they're on.
+interface Props { lead?: string }
+const { lead = 'Get Broward news, restaurant inspection results and new local businesses in your feed.' } = Astro.props;
+---
+<aside class="follow-box">
+  <p><b>Follow Broward Spotlight.</b> {lead}</p>
+  <div class="follow-links">
+    <a class="btn btn-sm" href="https://www.facebook.com/profile.php?id=61596965464229" target="_blank" rel="noopener">Follow on Facebook</a>
+    <a class="btn btn-sm" href="https://www.instagram.com/browardspotlightfl/" target="_blank" rel="noopener">Follow on Instagram</a>
+  </div>
+</aside>
+<style>
+  .follow-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 16px; border-radius: 14px; background: var(--soft, #eef5f6); border: 1px solid var(--line, #dfe6e8); }
+  .follow-box p { margin: 0; max-width: 60ch; }
+  .follow-links { display: flex; gap: 8px; flex-wrap: wrap; }
+</style>

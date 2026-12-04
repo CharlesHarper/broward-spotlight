@@ -3,6 +3,7 @@
 import Base from '../layouts/Base.astro';
 import RoadList from '../components/RoadList.astro';
 import WeatherBanner from '../components/WeatherBanner.astro';
+import FollowBox from '../components/FollowBox.astro';
 import { roadIncidents, weatherAlerts, etTime, fl511Embed, safetyItems } from '../lib/safety';
 import { CITY_NAMES } from '../lib/shared';
 import { env } from '../lib/util';
@@ -70,6 +71,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
         <p class="small muted">Headlines from local TV newsrooms; each links to the station's story.</p>
       </section>
     )}
+    <FollowBox lead="Crashes, closures and weather alerts for Broward, in your feed." />
     {!city && roads.length > 0 && <p class="small"><b>Busiest roads today:</b> {roads.map(([r, n]) => `${r} (${n})`).join(' · ')}</p>}
     {byCity.length > 0 && (
       <nav class="chips" aria-label="By city">

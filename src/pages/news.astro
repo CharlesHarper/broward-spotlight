@@ -7,6 +7,7 @@ import { CITY_NAMES } from '../lib/shared';
 import { env } from '../lib/util';
 import RoadList from '../components/RoadList.astro';
 import WeatherBanner from '../components/WeatherBanner.astro';
+import FollowBox from '../components/FollowBox.astro';
 import { safetyItems, roadIncidents, weatherAlerts } from '../lib/safety';
 
 // One page for news and events across Broward: /news?show=events, filtered by ?city=
@@ -81,6 +82,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=900');
       news.length ? <section class="panel"><CityItems items={news} kind="news" full thumbs={!city} /></section>
         : <p class="notice">No city news posted{city ? ` for ${CITY_NAMES[city]}` : ''} right now. We check every day.</p>
     )}
+    <FollowBox lead={show === 'safety' ? 'Sheriff\'s Office news, crashes and weather alerts for Broward, in your feed.' : 'Broward events, city news and restaurant inspection results, in your feed.'} />
     <Subscribe city={city} source="news" />
     {city && <p class="small"><a href={`/city/${city}`}>Businesses in {CITY_NAMES[city]}</a> · <a href={`/city/${city}/events`}>{CITY_NAMES[city]} events page</a> · <a href={`/city/${city}/news`}>{CITY_NAMES[city]} news page</a></p>}
     <p class="small muted">Broward Spotlight is independent and not affiliated with any city. Items come from each city's public news and calendar feeds from the headline feeds of WSVN 7News, Local 10 and NBC 6, and, under Public safety, from the Broward Sheriff's Office, the Florida Highway Patrol and the National Weather Service. Headlines link to the original source.</p>

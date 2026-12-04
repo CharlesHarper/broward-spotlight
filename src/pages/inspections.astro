@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import FollowBox from '../components/FollowBox.astro';
 import Status from '../components/Status.astro';
 import Subscribe from '../components/Subscribe.astro';
 import { recentFlagged } from '../lib/db';
@@ -78,5 +79,6 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
     <p class="small muted">Source: Florida Department of Business and Professional Regulation, Division of Hotels and Restaurants, food service inspection data. Records can lag behind corrections; see each listing for its full history.</p>
     <Subscribe source="inspections" title="Broward restaurant inspections, by email"
       lead="One email every Thursday: how many Broward restaurants passed, got warnings or were ordered closed that week, with a link to the full list, plus this weekend's events and city news. Free. Unsubscribe any time." />
+    <FollowBox lead="Restaurant closures, reopenings and spotless inspections across Broward, in your feed." />
   </div>
 </Base>
