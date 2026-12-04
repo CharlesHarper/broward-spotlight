@@ -310,13 +310,14 @@ async function routine(env: Env) {
   const osmAt = await env.DB.prepare(`SELECT value FROM import_state WHERE key = 'osm_done_at'`).first<{ value: string }>();
   const osmGen = await env.DB.prepare(`SELECT value FROM import_state WHERE key = 'osm_generated'`).first<{ value: string }>();
   let newExtract = false;
+  // Look for a new extract every 3 hours; a look only counts once the file is actually there.
   const osmChecked = await env.DB.prepare(`SELECT value FROM import_state WHERE key = 'osm_checked_at'`).first<{ value: string }>();
-  if (!osmChecked || Date.now() - Date.parse(osmChecked.value) > 864e5) {
-    await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('osm_checked_at', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(new Date().toISOString()).run();
+  if (!osmChecked || Date.now() - Date.parse(osmChecked.value) > 3 * 36e5) {
     try {
-      const r = await fetch(`${env.SITE_URL.replace(/\/$/, '')}/data/osm-broward.json`, { method: 'GET', headers: { range: 'bytes=0-400' } });
-      const head = r.ok ? await r.text() : '';
+      const r = await fetch(`${env.SITE_URL.replace(/\/$/, '')}/data/osm-broward.json`, { method: 'GET', headers: { range: 'bytes=0-600' } });
+      const head = r.ok ? (await r.text()).slice(0, 2000) : '';
       const gen = head.match(/"generated":"([\d-]+)"/)?.[1];
+      if (gen) await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('osm_checked_at', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(new Date().toISOString()).run();
       newExtract = !!gen && gen !== osmGen?.value;
     } catch { /* not there yet */ }
   }

@@ -164,8 +164,9 @@ export async function hgsAutopilot(env: Env, perRun = 4) {
     if (!room) break;
     const email = cleanEmail(r.email ?? r.contact_email);
     const setAside = async (why: string) => { await db.prepare(`UPDATE hgs_prospects SET skip = 2, outcome = ? WHERE business_id = ?`).bind(`auto: ${why}`, r.business_id).run(); notes.push(`${r.name}: ${why}`); };
+    // Chains and corporate records ("CVS Pharmacy #2848 Attn Licensing Dept") have a head office that buys their websites.
+    if (BIG_NAMES.test(r.name)) { await setAside('big brand or chain'); continue; }
     if (!email) { await setAside('no usable email'); continue; }
-    if (BIG_NAMES.test(r.name)) { await setAside('big brand'); continue; }
     // A dead mail domain means a bounce, and bounces hurt the sending address. Check before doing any work.
     const ms = await mailServer(email);
     if (ms === 'none') { await setAside('email domain has no mail server'); continue; }

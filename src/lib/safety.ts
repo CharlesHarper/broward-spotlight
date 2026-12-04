@@ -7,11 +7,16 @@ import { CITY_NAMES } from './shared';
 const UA = 'BrowardSpotlightCityFeeds/1.0 (+https://browardspotlight.com/how-it-works)';
 export const BSO = "Broward Sheriff's Office";
 
+/** Agency sites drop the odd request; one quick retry before giving up until the next run. */
 async function get(url: string, accept = 'text/html, */*'): Promise<string | null> {
-  try {
-    const r = await fetch(url, { headers: { 'user-agent': UA, accept }, redirect: 'follow' });
-    return r.ok ? await r.text() : null;
-  } catch { return null; }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetch(url, { headers: { 'user-agent': UA, accept }, redirect: 'follow', signal: AbortSignal.timeout(15000) });
+      if (r.ok) return await r.text();
+    } catch { /* retry */ }
+    if (attempt === 0) await new Promise((res) => setTimeout(res, 2000));
+  }
+  return null;
 }
 
 /** "2026-12-03T15:30:00" in Eastern time -> "2026-12-03 20:30:00" UTC, the way every other time on the site is stored. */
