@@ -61,6 +61,8 @@ const mapSrc = gKey && cityName && !serving
   : null;
 // A plain-language summary built only from records on this page. Helps people, search engines and AI assistants alike.
 const latest = d.inspections[0];
+// Latest inspection a clean routine one in the last six months: worth saying, and linking to the city's spotless list.
+const spotless = !!latest && latest.total_violations === 0 && /^ROUTINE/i.test(latest.type ?? '') && Date.parse(latest.date) > Date.now() - 183 * 864e5;
 const sentences: string[] = [
   `${b.name} is listed in ${cityName ?? 'Broward County'}, Florida under ${categoryLabel(b.category)}${b.subtype ? ` (${b.subtype.toLowerCase()})` : ''}.`,
 ];
@@ -224,6 +226,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
             </div>
             {d.inspections.length ? (
               <>
+                {spotless && hasCity && <p class="notice notice-ok">Spotless: zero violations on its latest routine state inspection ({fmtDate(latest!.date)}). See <a href={`/city/${b.city_slug}/inspections#spotless`}>every spotless restaurant in {cityName}</a>.</p>}
                 <ul class="insp-list">
                   {d.inspections.map((i) => (
                     <li>
