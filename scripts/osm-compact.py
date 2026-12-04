@@ -1,6 +1,6 @@
 """Turn osmium's GeoJSON sequence of Broward points of interest into the small file the site matches against listings.
 Keeps only named places that carry something useful (phone, website, hours or social links)."""
-import json, sys, datetime
+import json, os, sys, datetime
 
 src, dst = sys.argv[1], sys.argv[2]
 out = []
@@ -45,6 +45,7 @@ with open(src, encoding="utf-8") as f:
 out.sort(key=lambda r: r["id"])
 doc = {"source": "OpenStreetMap contributors, via Geofabrik's Florida extract", "license": "ODbL 1.0 (https://opendatacommons.org/licenses/odbl/)",
        "attribution": "© OpenStreetMap contributors", "generated": datetime.date.today().isoformat(), "count": len(out), "places": out}
+os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
 with open(dst, "w", encoding="utf-8") as f:
     json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
 print(f"{len(out)} Broward places with contact details")

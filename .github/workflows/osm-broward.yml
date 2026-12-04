@@ -26,7 +26,7 @@ jobs:
           python3 scripts/osm-compact.py pois.geojsonseq public/data/osm-broward.json
       - name: Commit if changed
         run: |
-          if git diff --quiet -- public/data/osm-broward.json; then echo "No change"; exit 0; fi
+          if [ -z "$(git status --porcelain -- public/data/osm-broward.json)" ]; then echo "No change"; exit 0; fi
           git config user.name "broward-spotlight-bot"
           git config user.email "charles@browardspotlight.com"
           git add public/data/osm-broward.json
