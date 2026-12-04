@@ -1,0 +1,37 @@
+---
+// Where Broward Spotlight's data comes from, and the OpenStreetMap-based data we share back under its license.
+import Base from '../layouts/Base.astro';
+import { env } from '../lib/util';
+const e = env(Astro.locals);
+const site = e.SITE_URL.replace(/\/$/, '');
+const n = await e.DB.prepare(`SELECT COUNT(*) AS n FROM businesses WHERE osm_id IS NOT NULL AND status = 'active'`).first<{ n: number }>().catch(() => null);
+Astro.response.headers.set('Cache-Control', 'public, max-age=3600');
+---
+<Base title="Open data and sources" description="Where Broward Spotlight's listings, inspections and news come from, and the OpenStreetMap data we share back under the Open Database License." canonical={`${site}/open-data`}>
+  <div class="wrap stack-lg" style="max-width:760px">
+    <header class="stack">
+      <h1>Open data and sources</h1>
+      <p class="muted">Every listing starts from public records. Here's where each piece comes from.</p>
+    </header>
+    <section class="stack">
+      <h2>Sources</h2>
+      <ul>
+        <li><b>Businesses:</b> Broward County Local Business Tax records and Florida DBPR licenses.</li>
+        <li><b>Restaurant and hotel inspections:</b> Florida DBPR, Division of Hotels and Restaurants.</li>
+        <li><b>Phone numbers, websites, hours and social links</b> (when the owner hasn't added their own): the business's own website, and <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.</li>
+        <li><b>News and events:</b> each city's official website, the Broward Sheriff's Office, the Florida Highway Patrol, the National Weather Service, and headline feeds from WSVN 7News, Local 10 and NBC 6.</li>
+        <li><b>Live traffic map and cameras:</b> Florida 511 (FDOT).</li>
+        <li><b>Verified details:</b> business owners who claim their listing.</li>
+      </ul>
+    </section>
+    <section class="stack" id="openstreetmap">
+      <h2>OpenStreetMap</h2>
+      <p>Some contact details and opening hours come from OpenStreetMap, © OpenStreetMap contributors, available under the <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener">Open Database License (ODbL)</a>. As that license asks, we share what we built from it under the same license:</p>
+      <ul>
+        <li><a href="/data/osm-broward.json">osm-broward.json</a>: Broward places with contact details, extracted monthly from OpenStreetMap (via Geofabrik's Florida file).</li>
+        <li><a href="/data/osm-matches.csv">osm-matches.csv</a>: which Broward Spotlight listings were matched to which OpenStreetMap places{n?.n ? ` (${n.n.toLocaleString()} listings)` : ''}, with the details used.</li>
+      </ul>
+      <p class="small muted">Spot something wrong? You can fix it for everyone at <a href="https://www.openstreetmap.org/" target="_blank" rel="noopener">openstreetmap.org</a>, or tell us with the "Suggest a correction" link on any listing.</p>
+    </section>
+  </div>
+</Base>

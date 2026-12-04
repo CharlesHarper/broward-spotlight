@@ -42,13 +42,52 @@ export function readableHours(oh: string | undefined): string | null {
   return oh.split(';').map((p) => p.trim().replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, (m) => DAYS[m]).replace(/\boff\b/g, 'closed').replace(/-/g, '–')).filter(Boolean).join('\n');
 }
 
-/** Stage 1: OpenStreetMap. One request for the whole county, matched by location and name. Runs monthly. */
-export async function enrichFromOsm(env: EnrichEnv) {
-  const db = env.DB;
+type OsmElement = { type: string; id: number | string; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> };
+
+/**
+ * Where the OpenStreetMap places come from. First choice: the site's own monthly extract (public/data/osm-broward.json,
+ * built by a GitHub job from Geofabrik's Florida file, because the Overpass servers refuse Cloudflare). Fallback: Overpass.
+ */
+async function osmPlaces(env: EnrichEnv & { SITE_URL?: string }): Promise<{ elements: OsmElement[]; generated: string | null }> {
+  if (env.SITE_URL) {
+    try {
+      const r = await fetch(`${env.SITE_URL.replace(/\/$/, '')}/data/osm-broward.json`, { headers: { 'user-agent': UA } });
+      if (r.ok) {
+        const doc = await r.json() as { generated?: string; places?: { id: string; name: string; phone?: string; website?: string; hours?: string; facebook?: string; instagram?: string; zip?: string; lat: number; lng: number }[] };
+        if (doc.places?.length) return {
+          generated: doc.generated ?? null,
+          elements: doc.places.map((p) => {
+            const [type, id] = /^[nwr]\d+$/.test(p.id) ? [{ n: 'node', w: 'way', r: 'relation' }[p.id[0]]!, p.id.slice(1)] : ['node', p.id];
+            const tags: Record<string, string> = { name: p.name };
+            if (p.website) tags.website = p.website;
+            if (p.phone) tags.phone = p.phone;
+            if (p.hours) tags.opening_hours = p.hours;
+            if (p.facebook) tags['contact:facebook'] = p.facebook;
+            if (p.instagram) tags['contact:instagram'] = p.instagram;
+            if (p.zip) tags['addr:postcode'] = p.zip;
+            return { type, id, lat: p.lat, lon: p.lng, tags };
+          }),
+        };
+      }
+    } catch { /* fall back to Overpass */ }
+  }
   const q = `[out:json][timeout:120];area["name"="Broward County"]["admin_level"="6"]->.a;(nwr(area.a)["name"]["website"];nwr(area.a)["name"]["contact:website"];nwr(area.a)["name"]["phone"];nwr(area.a)["name"]["contact:phone"];nwr(area.a)["name"]["opening_hours"];);out tags center;`;
   const res = await fetch(env.OVERPASS_URL, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'user-agent': UA, 'content-type': 'application/x-www-form-urlencoded' } });
   if (!res.ok) throw new Error(`OpenStreetMap request failed: ${res.status}`);
-  const data = (await res.json()) as { elements: { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> }[] };
+  return { elements: ((await res.json()) as { elements: OsmElement[] }).elements, generated: null };
+}
+
+const socialUrl = (v: string | undefined, host: string) => {
+  if (!v) return null;
+  if (/^https?:\/\//i.test(v)) return cleanUrl(v);
+  const h = v.replace(/^@/, '').trim();
+  return /^[\w.]{2,60}$/.test(h) ? `https://www.${host}/${h}` : null;
+};
+
+/** Stage 1: OpenStreetMap, matched to listings by location and name. Runs when a new monthly extract is out. */
+export async function enrichFromOsm(env: EnrichEnv & { SITE_URL?: string }) {
+  const db = env.DB;
+  const data = await osmPlaces(env);
 
   // Listings without coordinates (state restaurant records) are matched by name and city or ZIP.
   const byName = new Map<string, { id: number; city_slug: string | null; zip: string | null }[]>();
@@ -59,7 +98,7 @@ export async function enrichFromOsm(env: EnrichEnv) {
   const near = db.prepare(`SELECT id, name FROM businesses WHERE status = 'active' AND lat BETWEEN ?1 AND ?2 AND lng BETWEEN ?3 AND ?4 AND name LIKE ?5 ORDER BY (lower(name) = lower(?6)) DESC LIMIT 40`);
   const update = db.prepare(`UPDATE businesses SET
       website = COALESCE(website, ?2), website_source = CASE WHEN website IS NULL AND ?2 IS NOT NULL THEN 'osm' ELSE website_source END,
-      phone = COALESCE(phone, ?3), hours = COALESCE(hours, ?4), osm_id = ?5, updated_at = datetime('now')
+      phone = COALESCE(phone, ?3), hours = COALESCE(hours, ?4), osm_id = ?5, facebook = COALESCE(facebook, ?6), instagram = COALESCE(instagram, ?7), updated_at = datetime('now')
     WHERE id = ?1 AND claimed = 0`);
 
   const els = data.elements.filter((e) => e.tags?.name);
@@ -93,14 +132,16 @@ export async function enrichFromOsm(env: EnrichEnv) {
       const website = cleanUrl(t.website ?? t['contact:website']);
       const phone = cleanPhone(t.phone ?? t['contact:phone']);
       const hours = readableHours(t.opening_hours);
-      if (!website && !phone && !hours) return;
-      pending.push(update.bind(id, website, phone, hours, `${e.type}/${e.id}`));
+      const facebook = socialUrl(t['contact:facebook'], 'facebook.com'), instagram = socialUrl(t['contact:instagram'], 'instagram.com');
+      if (!website && !phone && !hours && !facebook && !instagram) return;
+      pending.push(update.bind(id, website, phone, hours, `${e.type}/${e.id}`, facebook, instagram));
       matched++;
     });
     if (pending.length >= 60) await db.batch(pending.splice(0));
   }
   if (pending.length) await db.batch(pending.splice(0));
-  return { read: els.length, kept: matched, note: `OpenStreetMap places with details: ${els.length}; matched to listings: ${matched}` };
+  if (data.generated) await db.prepare(`INSERT INTO import_state (key, value) VALUES ('osm_generated', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(data.generated).run();
+  return { read: els.length, kept: matched, note: `OpenStreetMap places with details: ${els.length}${data.generated ? ` (extract of ${data.generated})` : ''}; matched to listings: ${matched}` };
 }
 
 // ---------- Stage 2: the business's own website ----------

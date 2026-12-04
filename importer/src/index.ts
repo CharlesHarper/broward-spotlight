@@ -306,8 +306,21 @@ async function routine(env: Env) {
   const county = await countySlice(env);
   if (!(county as { skipped?: boolean }).skipped) return county;
   const started = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  // OpenStreetMap: whenever the monthly extract is newer than the last one matched (checked at most once a day), or every 30 days.
   const osmAt = await env.DB.prepare(`SELECT value FROM import_state WHERE key = 'osm_done_at'`).first<{ value: string }>();
-  if (!osmAt || Date.now() - Date.parse(osmAt.value) > 30 * 864e5) {
+  const osmGen = await env.DB.prepare(`SELECT value FROM import_state WHERE key = 'osm_generated'`).first<{ value: string }>();
+  let newExtract = false;
+  const osmChecked = await env.DB.prepare(`SELECT value FROM import_state WHERE key = 'osm_checked_at'`).first<{ value: string }>();
+  if (!osmChecked || Date.now() - Date.parse(osmChecked.value) > 864e5) {
+    await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('osm_checked_at', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(new Date().toISOString()).run();
+    try {
+      const r = await fetch(`${env.SITE_URL.replace(/\/$/, '')}/data/osm-broward.json`, { method: 'GET', headers: { range: 'bytes=0-400' } });
+      const head = r.ok ? await r.text() : '';
+      const gen = head.match(/"generated":"([\d-]+)"/)?.[1];
+      newExtract = !!gen && gen !== osmGen?.value;
+    } catch { /* not there yet */ }
+  }
+  if (newExtract || !osmAt || Date.now() - Date.parse(osmAt.value) > 30 * 864e5) {
     const r = await logRun(env.DB, 'openstreetmap', started, () => enrichFromOsm(env));
     await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('osm_done_at', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = datetime('now')`).bind(new Date().toISOString()).run();
     return r;
