@@ -223,11 +223,15 @@ export async function weatherAlerts(db: D1Database) {
   return results;
 }
 
-/** Recent BSO releases (and any other agency releases), newest first, optionally for one city. */
-export async function safetyItems(db: D1Database, city?: string | null, limit = 30) {
+/**
+ * Public safety items, newest first, optionally for one city. `from`: 'agency' for the Sheriff's Office's own releases,
+ * 'news' for TV-station headlines about crime and crashes, or both.
+ */
+export async function safetyItems(db: D1Database, city?: string | null, limit = 30, from: 'agency' | 'news' | 'all' = 'agency') {
+  const src = from === 'agency' ? `AND i.source = '${BSO.replace(/'/g, "''")}'` : from === 'news' ? `AND i.source != '${BSO.replace(/'/g, "''")}'` : '';
   const st = city
-    ? db.prepare(`SELECT i.*, c.name AS city_name FROM city_items i LEFT JOIN cities c ON c.slug = i.city_slug WHERE i.kind = 'safety' AND i.city_slug = ? ORDER BY i.published_at DESC LIMIT ?`).bind(city, limit)
-    : db.prepare(`SELECT i.*, c.name AS city_name FROM city_items i LEFT JOIN cities c ON c.slug = i.city_slug WHERE i.kind = 'safety' ORDER BY i.published_at DESC LIMIT ?`).bind(limit);
+    ? db.prepare(`SELECT i.*, c.name AS city_name FROM city_items i LEFT JOIN cities c ON c.slug = i.city_slug WHERE i.kind = 'safety' ${src} AND i.city_slug = ? ORDER BY i.published_at DESC LIMIT ?`).bind(city, limit)
+    : db.prepare(`SELECT i.*, c.name AS city_name FROM city_items i LEFT JOIN cities c ON c.slug = i.city_slug WHERE i.kind = 'safety' ${src} ORDER BY i.published_at DESC LIMIT ?`).bind(limit);
   const { results } = await st.all<any>().catch(() => ({ results: [] as any[] }));
   // A "Search for Missing 71-year-old Man" post is out of date once BSO posts that they located him: show only the update.
   const missingKey = (t: string) => t.toLowerCase().replace(/^.*?\bmissing\b/, '').trim();
@@ -240,5 +244,20 @@ export function etTime(utc: string | null, withDay = false) {
   if (!utc) return '';
   const d = new Date(utc.replace(' ', 'T') + 'Z');
   return d.toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', ...(withDay ? { weekday: 'short' } : {}) });
+}
+/** FL511's official embeddable map (traffic speeds, incidents and traffic cameras), centered on a spot. */
+export const fl511Embed = (lat = 26.15, lng = -80.25, zoom = 10) =>
+  `https://fl511.com/Map/EmbeddedMap?lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}&zoom=${zoom}&layers=TrafficSpeeds,Incidents,RoadConditionIncident,DisabledVehicles,Cameras&size=0`;
+const CRASHY = /\b(crash|crashes|wreck|collision|hit-and-run|hit and run|rollover|choque|accidente|i-95|i-595|i-75|turnpike|sawgrass)\b/i;
+/** TV-station headlines about a crash that are probably about this incident: same city (or the same highway), within a few hours. */
+export function relatedStories<T extends { title: string; city_slug: string; published_at: string | null }>(i: RoadIncident, stories: T[]) {
+  const road = (i.road ?? '').match(/\b(I-\d+|Turnpike|Sawgrass)\b/i)?.[1]?.toLowerCase();
+  const t0 = i.reported_at ? Date.parse(i.reported_at.replace(' ', 'T') + 'Z') : 0;
+  return stories.filter((s) => {
+    if (!CRASHY.test(s.title) || !s.published_at || !t0) return false;
+    const dt = Date.parse(s.published_at.replace(' ', 'T') + 'Z') - t0;
+    if (dt < -30 * 60e3 || dt > 18 * 3600e3) return false;
+    return (i.city_slug && s.city_slug === i.city_slug) || (!!road && s.title.toLowerCase().includes(road));
+  }).slice(0, 2);
 }
 export const mapLink = (i: { lat: number | null; lng: number | null }) => (i.lat && i.lng ? `https://www.google.com/maps/search/?api=1&query=${i.lat.toFixed(5)},${i.lng.toFixed(5)}` : null);

@@ -1,21 +1,29 @@
 ---
 // Florida Highway Patrol incidents as a list: open ones first with a "lanes blocked" flag, then cleared ones.
-import { etTime, mapLink, type RoadIncident } from '../lib/safety';
+// Each one can open FL511's live map (with traffic cameras) right where it happened, and shows TV coverage when a station reported it.
+import { etTime, relatedStories, type RoadIncident } from '../lib/safety';
 import { CITY_NAMES } from '../lib/shared';
-interface Props { items: RoadIncident[]; showCity?: boolean }
-const { items, showCity = true } = Astro.props;
+interface Story { title: string; url: string; source: string | null; city_slug: string; published_at: string | null }
+interface Props { items: RoadIncident[]; showCity?: boolean; mapButtons?: boolean; stories?: Story[] }
+const { items, showCity = true, mapButtons = false, stories = [] } = Astro.props;
 ---
 <ul class="road-list">
-  {items.map((i) => (
-    <li class:list={[{ open: !i.cleared_at }]}>
-      <span class="rt"><b>{etTime(i.reported_at)}</b><small>{i.cleared_at ? 'cleared' : 'open'}</small></span>
-      <span class="rb">
-        <span><b>{i.type}</b>{i.blocked ? <span class="tag-blocked">Lanes blocked</span> : null}</span>
-        <small>{[i.road, i.near ? `near ${i.near}` : null, showCity && i.city_slug && i.city_slug !== 'broward' ? CITY_NAMES[i.city_slug] : null].filter(Boolean).join(' · ')}
-          {mapLink(i) && <> · <a href={mapLink(i)} target="_blank" rel="noopener">map</a></>}</small>
-      </span>
-    </li>
-  ))}
+  {items.map((i) => {
+    const news = relatedStories(i, stories);
+    return (
+      <li class:list={[{ open: !i.cleared_at }]}>
+        <span class="rt"><b>{etTime(i.reported_at)}</b><small>{i.cleared_at ? 'cleared' : 'open'}</small></span>
+        <span class="rb">
+          <span><b>{i.type}</b>{i.blocked ? <span class="tag-blocked">Lanes blocked</span> : null}</span>
+          <small>{[i.road, i.near ? `near ${i.near}` : null, showCity && i.city_slug && i.city_slug !== 'broward' ? CITY_NAMES[i.city_slug] : null].filter(Boolean).join(' · ')}</small>
+          {i.lat && i.lng && (mapButtons
+            ? <button type="button" class="live-btn" data-lat={i.lat} data-lng={i.lng}>Live map &amp; traffic cameras here</button>
+            : <a class="live-btn" href={`/traffic?lat=${i.lat.toFixed(5)}&lng=${i.lng.toFixed(5)}#live-map`}>Live map &amp; traffic cameras here</a>)}
+          {news.map((s) => <small class="road-news">In the news: <a href={s.url} target="_blank" rel="noopener">{s.title}</a>{s.source ? ` (${s.source})` : ''}</small>)}
+        </span>
+      </li>
+    );
+  })}
 </ul>
 <style>
   .road-list { list-style: none; margin: 0; padding: 0; }
@@ -24,7 +32,9 @@ const { items, showCity = true } = Astro.props;
   .rt { flex: none; width: 74px; display: flex; flex-direction: column; }
   .rt small { color: var(--muted, #6b7682); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
   .open .rt small { color: #b42318; font-weight: 700; }
-  .rb { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .rb { display: flex; flex-direction: column; gap: 3px; min-width: 0; align-items: flex-start; }
   .rb small { color: var(--muted, #6b7682); }
   .tag-blocked { display: inline-block; margin-left: 8px; font-size: 12px; font-weight: 700; color: #fff; background: #b42318; border-radius: 999px; padding: 1px 8px; vertical-align: 2px; }
+  .live-btn { font: inherit; font-size: 13px; font-weight: 700; color: var(--brand, #0e5a63); background: none; border: 0; padding: 2px 0; cursor: pointer; text-decoration: underline; }
+  .road-news { color: var(--ink, #1a1f24) !important; }
 </style>

@@ -3,7 +3,7 @@
 import Base from '../layouts/Base.astro';
 import RoadList from '../components/RoadList.astro';
 import WeatherBanner from '../components/WeatherBanner.astro';
-import { roadIncidents, weatherAlerts, etTime } from '../lib/safety';
+import { roadIncidents, weatherAlerts, etTime, fl511Embed, safetyItems } from '../lib/safety';
 import { CITY_NAMES } from '../lib/shared';
 import { env } from '../lib/util';
 
@@ -11,7 +11,15 @@ const e = env(Astro.locals);
 const site = e.SITE_URL.replace(/\/$/, '');
 const cityParam = Astro.url.searchParams.get('city');
 const city = cityParam && CITY_NAMES[cityParam] ? cityParam : null;
-const [items, alerts] = await Promise.all([roadIncidents(e.DB, { hours: 24, city, limit: 200 }), weatherAlerts(e.DB)]);
+const [items, alerts, stories] = await Promise.all([roadIncidents(e.DB, { hours: 24, city, limit: 200 }), weatherAlerts(e.DB), safetyItems(e.DB, null, 60, 'news')]);
+// The live map starts on a spot passed in (from a "live map" link elsewhere), on the city's incidents, or on all of Broward.
+const lat = Number(Astro.url.searchParams.get('lat')), lng = Number(Astro.url.searchParams.get('lng'));
+const spot = lat > 25 && lat < 27 && lng > -81 && lng < -79.9 ? { lat, lng, zoom: 14 } : null;
+const located = items.filter((i) => i.lat && i.lng);
+const center = spot ?? (city && located.length
+  ? { lat: located.reduce((a, i) => a + i.lat!, 0) / located.length, lng: located.reduce((a, i) => a + i.lng!, 0) / located.length, zoom: 12 }
+  : { lat: 26.15, lng: -80.25, zoom: 10 });
+const crashNews = stories.filter((s: any) => /\b(crash|wreck|collision|hit-and-run|rollover|choque|accidente)\b/i.test(s.title)).slice(0, 8);
 const open = items.filter((i) => !i.cleared_at);
 const cleared = items.filter((i) => i.cleared_at);
 const crashes = items.filter((i) => /crash/i.test(i.type)).length;
@@ -42,12 +50,24 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
     </div>
     <section class="panel stack">
       <h2>Open now</h2>
-      {open.length ? <RoadList items={open} showCity={!city} /> : <p class="muted">Nothing open on FHP's list{city ? ` in ${where}` : ''} right now.</p>}
+      {open.length ? <RoadList items={open} showCity={!city} mapButtons stories={stories} /> : <p class="muted">Nothing open on FHP's list{city ? ` in ${where}` : ''} right now.</p>}
+    </section>
+    <section class="stack" id="live-map">
+      <div class="section-head"><h2>Live map &amp; traffic cameras</h2><a href="https://fl511.com/" target="_blank" rel="noopener">Open FL511</a></div>
+      <p class="small muted">Florida 511's live map: traffic speeds, incidents and the state's traffic cameras. Tap a camera icon to see its latest picture. Tap "Live map &amp; traffic cameras here" on any incident to zoom to it.</p>
+      <div class="live-map-frame"><iframe id="fl511" title="Florida 511 live traffic map with cameras" src={fl511Embed(center.lat, center.lng, center.zoom)} loading="lazy" allowfullscreen></iframe></div>
     </section>
     {cleared.length > 0 && (
       <section class="panel stack">
         <h2>Cleared in the last 24 hours</h2>
-        <RoadList items={cleared.slice(0, 60)} showCity={!city} />
+        <RoadList items={cleared.slice(0, 60)} showCity={!city} mapButtons stories={stories} />
+      </section>
+    )}
+    {crashNews.length > 0 && (
+      <section class="panel stack">
+        <h2>Crashes in the news</h2>
+        <ul class="city-news">{crashNews.map((s: any) => <li><a href={s.url} target="_blank" rel="noopener">{s.title}</a><small> {s.source} · {etTime(s.published_at, true)}</small></li>)}</ul>
+        <p class="small muted">Headlines from local TV newsrooms; each links to the station's story.</p>
       </section>
     )}
     {!city && roads.length > 0 && <p class="small"><b>Busiest roads today:</b> {roads.map(([r, n]) => `${r} (${n})`).join(' · ')}</p>}
@@ -58,6 +78,21 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
       </nav>
     )}
     <p class="small"><a href="/news?show=safety">Sheriff's Office news</a> · <a href="/news">All Broward news &amp; events</a>{city && <> · <a href={`/city/${city}/news`}>{CITY_NAMES[city]} news</a></>}</p>
-    <p class="small muted">Source: Florida Highway Patrol live traffic incident list (trafficincidents.flhsmv.gov). It covers roads FHP troopers work; crashes on city streets handled by local police don't appear. Times are Eastern. Broward Spotlight is independent and not affiliated with FHP.</p>
+    <p class="small muted">Live map and camera images: Florida 511 (FDOT). Incident list: Florida Highway Patrol live traffic incident list (trafficincidents.flhsmv.gov). It covers roads FHP troopers work; crashes on city streets handled by local police don't appear. Times are Eastern. Broward Spotlight is independent and not affiliated with FHP.</p>
   </div>
+  <style>
+    .live-map-frame { position: relative; width: 100%; height: min(70vh, 620px); border-radius: 16px; overflow: hidden; border: 1px solid var(--line, #e6e8eb); background: #eef1f4; }
+    .live-map-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  </style>
+  <script is:inline>
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('button.live-btn');
+      if (!b) return;
+      var f = document.getElementById('fl511');
+      var u = new URL(f.src);
+      u.searchParams.set('lat', Number(b.dataset.lat).toFixed(5)); u.searchParams.set('lng', Number(b.dataset.lng).toFixed(5)); u.searchParams.set('zoom', '14');
+      f.src = u.toString();
+      document.getElementById('live-map').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  </script>
 </Base>

@@ -21,8 +21,9 @@ const [events, news, cities] = await Promise.all([
   browardItems(e.DB, 'news', show === 'news' ? 80 : 6, city, true),
   feedCities(e.DB),
 ]);
-const [safety, roads, alerts] = await Promise.all([
+const [safety, safetyNews, roads, alerts] = await Promise.all([
   show === 'safety' ? safetyItems(e.DB, city, 60) : Promise.resolve([]),
+  show === 'safety' ? safetyItems(e.DB, city, 30, 'news') : Promise.resolve([]),
   show === 'safety' ? roadIncidents(e.DB, { city, hours: 24, openOnly: true, limit: 8 }) : Promise.resolve([]),
   weatherAlerts(e.DB),
 ]);
@@ -58,13 +59,20 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=900');
       <>
         <section class="panel stack">
           <div class="section-head"><h2>Roads right now</h2><a href={city ? `/traffic?city=${city}` : '/traffic'}>All crashes &amp; incidents today</a></div>
-          {roads.length ? <RoadList items={roads} showCity={!city} /> : <p class="muted">No open crashes or road incidents on the Highway Patrol's list{city ? ` in ${CITY_NAMES[city]}` : ''} right now.</p>}
+          {roads.length ? <RoadList items={roads} showCity={!city} stories={safetyNews} /> : <p class="muted">No open crashes or road incidents on the Highway Patrol's list{city ? ` in ${CITY_NAMES[city]}` : ''} right now.</p>}
         </section>
         <section class="panel stack">
           <div class="section-head"><h2>From the Broward Sheriff's Office</h2><a href="https://www.sheriff.org/pio/breaking-news/" target="_blank" rel="noopener">BSO newsroom</a></div>
           {safety.length ? <CityItems items={safety} kind="news" full /> : <p class="muted">No Sheriff's Office releases{city ? ` for ${CITY_NAMES[city]}` : ''} in the last 60 days.</p>}
           <p class="small muted">Official press releases from the Sheriff's Office, which patrols unincorporated Broward and 14 cities by contract. Each headline links to the full release. An arrest is not a conviction.</p>
         </section>
+        {safetyNews.length > 0 && (
+          <section class="panel stack">
+            <div class="section-head"><h2>Public safety in the news</h2></div>
+            <CityItems items={safetyNews} kind="news" full />
+            <p class="small muted">Crime, crash and emergency headlines from WSVN 7News, Local 10 and NBC 6. Each links to the station's story.</p>
+          </section>
+        )}
       </>
     ) : show === 'events' ? (
       events.length ? <section class="panel"><CityItems items={events} kind="event" showCity={!city} /></section>

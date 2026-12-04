@@ -339,20 +339,21 @@ export async function refreshStationNews(db: D1Database) {
     read += items.length;
     let kept = 0;
     for (const i of items) {
-      if (GRIM.test(i.title)) continue;
+      // Crime, crash and death stories go to the Public safety section, never to the community news feed.
+      const kind = GRIM.test(i.title) ? 'safety' : 'news';
       const named = placeOf(i.title);
       if (!named && OUTSIDE.test(i.title)) continue;                      // about Miami-Dade or Palm Beach, not Broward
       const slug = named ?? (st.browardOnly ? placeOf(i.description) ?? 'broward' : null);
       if (!slug) continue;
       const pub = i.pubDate && !Number.isNaN(Date.parse(i.pubDate)) ? new Date(i.pubDate).toISOString().slice(0, 19).replace('T', ' ') : null;
-      stmts.push(db.prepare(`INSERT INTO city_items (city_slug, kind, title, url, source, published_at) VALUES (?, 'news', ?, ?, ?, ?)
-        ON CONFLICT(kind, url) DO UPDATE SET title = excluded.title, fetched_at = datetime('now')`).bind(slug, i.title.slice(0, 300), i.link, st.source, pub));
+      stmts.push(db.prepare(`INSERT INTO city_items (city_slug, kind, title, url, source, published_at) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(kind, url) DO UPDATE SET title = excluded.title, fetched_at = datetime('now')`).bind(slug, kind, i.title.slice(0, 300), i.link, st.source, pub));
       kept++;
     }
     notes.push(`${st.source}:${kept}/${items.length}`);
   }
   // Station headlines age quickly; keep 45 days of them.
-  stmts.push(db.prepare(`DELETE FROM city_items WHERE kind = 'news' AND source IN (${STATIONS.map(() => '?').join(',')}) AND published_at < datetime('now', '-45 days')`).bind(...STATIONS.map((s) => s.source)));
+  stmts.push(db.prepare(`DELETE FROM city_items WHERE kind IN ('news', 'safety') AND source IN (${STATIONS.map(() => '?').join(',')}) AND published_at < datetime('now', '-45 days')`).bind(...STATIONS.map((s) => s.source)));
   stmts.push(db.prepare(`INSERT INTO import_state (key, value) VALUES ('station_news_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(new Date().toISOString()));
   await db.batch(stmts);
   return { read, kept: stmts.length - 2, note: notes.join(' ') };

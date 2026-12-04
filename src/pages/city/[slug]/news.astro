@@ -17,7 +17,7 @@ if (!city) return Astro.rewrite('/404');
 const KIND = 'news' as 'event' | 'news';
 const items = await cityItems(e.DB, slug, KIND, 60);
 const site = e.SITE_URL.replace(/\/$/, '');
-const [safety, roads, alerts] = KIND === 'news' ? await Promise.all([safetyItems(e.DB, slug, 12), roadIncidents(e.DB, { city: slug, hours: 24, limit: 10 }), weatherAlerts(e.DB)]) : [[], [], []];
+const [safety, roads, alerts, safetyNews] = KIND === 'news' ? await Promise.all([safetyItems(e.DB, slug, 12), roadIncidents(e.DB, { city: slug, hours: 24, limit: 10 }), weatherAlerts(e.DB), safetyItems(e.DB, slug, 10, 'news')]) : [[], [], [], []];
 const where = `${city.name}, FL`;
 const title = KIND === 'event' ? `Events in ${where}: this week and coming up` : `${city.name} news and city updates`;
 const description = KIND === 'event'
@@ -57,7 +57,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=900');
     {roads.length > 0 && (
       <section class="panel stack" id="roads">
         <div class="section-head"><h2>{city.name} crashes &amp; road incidents today</h2><a href={`/traffic?city=${slug}`}>More</a></div>
-        <RoadList items={roads} showCity={false} />
+        <RoadList items={roads} showCity={false} stories={safetyNews} />
         <p class="small muted">From the Florida Highway Patrol's live incident list (highways troopers cover), checked every 20 minutes.</p>
       </section>
     )}
