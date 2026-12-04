@@ -24,6 +24,7 @@ interface Env {
 import { refreshCityFeeds, refreshStationNews } from '../../src/lib/citynews';
 import { hgsCheckBatch } from '../../src/lib/hgs';
 import { recheckUnverified } from '../../src/lib/vet';
+import { refreshBso, refreshRoadIncidents, refreshWeatherAlerts } from '../../src/lib/safety';
 import { dedupeListings } from '../../src/lib/merge';
 import { queueSocial } from '../../src/lib/social';
 import { hgsAutopilot } from '../../src/lib/hgspreview';
@@ -260,6 +261,15 @@ async function routine(env: Env) {
     const r = await refreshStationNews(env.DB);
     if (r.read) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('station-news', ?, datetime('now'), ?, ?, ?)`).bind(started1, r.read, r.kept, r.note).run();
   } catch (e) { console.log('station news failed', String(e)); }
+  // Public safety straight from the agencies: BSO press releases (every 30 minutes), FHP's live crash list and
+  // weather service alerts (every run). Only runs that found something new are logged, so the admin list stays readable.
+  try {
+    const started = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    const r = await refreshBso(env.DB);
+    if (r.kept || (r.read === 0 && r.note !== 'not due')) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('bso-news', ?, datetime('now'), ?, ?, ?)`).bind(started, r.read, r.kept, r.note).run();
+  } catch (e) { console.log('bso failed', String(e)); }
+  try { await refreshRoadIncidents(env.DB); } catch (e) { console.log('fhp failed', String(e)); }
+  try { await refreshWeatherAlerts(env.DB); } catch (e) { console.log('nws failed', String(e)); }
   // Harper Growth Systems: check a few listing websites for problems a better site would fix.
   try {
     const started2 = new Date().toISOString().replace('T', ' ').slice(0, 19);

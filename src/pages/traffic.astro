@@ -1,0 +1,63 @@
+---
+// Broward crashes and road incidents, live from the Florida Highway Patrol's public incident list (checked every 20 minutes).
+import Base from '../layouts/Base.astro';
+import RoadList from '../components/RoadList.astro';
+import WeatherBanner from '../components/WeatherBanner.astro';
+import { roadIncidents, weatherAlerts, etTime } from '../lib/safety';
+import { CITY_NAMES } from '../lib/shared';
+import { env } from '../lib/util';
+
+const e = env(Astro.locals);
+const site = e.SITE_URL.replace(/\/$/, '');
+const cityParam = Astro.url.searchParams.get('city');
+const city = cityParam && CITY_NAMES[cityParam] ? cityParam : null;
+const [items, alerts] = await Promise.all([roadIncidents(e.DB, { hours: 24, city, limit: 200 }), weatherAlerts(e.DB)]);
+const open = items.filter((i) => !i.cleared_at);
+const cleared = items.filter((i) => i.cleared_at);
+const crashes = items.filter((i) => /crash/i.test(i.type)).length;
+const blocked = open.filter((i) => i.blocked).length;
+const byCity = Object.entries(items.reduce<Record<string, number>>((m, i) => { if (i.city_slug && CITY_NAMES[i.city_slug]) m[i.city_slug] = (m[i.city_slug] ?? 0) + 1; return m; }, {}))
+  .sort((a, b) => b[1] - a[1]);
+const roads = Object.entries(items.reduce<Record<string, number>>((m, i) => { const r = (i.road ?? '').replace(/ (north|south|east|west)bound$/i, ''); if (r) m[r] = (m[r] ?? 0) + 1; return m; }, {}))
+  .sort((a, b) => b[1] - a[1]).slice(0, 6);
+const where = city ? CITY_NAMES[city] : 'Broward County';
+const title = city ? `${where} accidents and road incidents today` : 'Broward County accidents and road incidents today (live)';
+const description = `${open.length} open and ${items.length} total crashes, disabled vehicles and road hazards on ${where} highways in the last 24 hours, from the Florida Highway Patrol's live incident list. Updated every 20 minutes.`;
+const latest = items.reduce((m, i) => (i.last_seen > m ? i.last_seen : m), '');
+Astro.response.headers.set('Cache-Control', 'public, max-age=300');
+---
+<Base title={title} description={description} canonical={`${site}/traffic`} noindex={!!city} search>
+  <div class="wrap stack-lg" style="max-width:860px">
+    <header class="stack">
+      <p class="label"><a href="/news">News</a> / Traffic</p>
+      <h1>{city ? `${where} crashes & road incidents` : 'Broward crashes & road incidents right now'}</h1>
+      <p class="muted" style="max-width:65ch">Live from the Florida Highway Patrol: crashes, disabled vehicles and hazards on I-95, I-595, I-75, Florida's Turnpike, the Sawgrass Expressway and other roads troopers cover{city ? ` in ${where}` : ' in Broward'}. Checked every 20 minutes{latest ? `, last at ${etTime(latest)}` : ''}.</p>
+    </header>
+    <WeatherBanner alerts={alerts} />
+    <div class="stats">
+      <div class="stat"><b>{open.length}</b><span>Open right now</span></div>
+      <div class="stat"><b>{blocked}</b><span>With lanes blocked</span></div>
+      <div class="stat"><b>{crashes}</b><span>Crashes, last 24 hours</span></div>
+      <div class="stat"><b>{items.length}</b><span>All incidents, last 24 hours</span></div>
+    </div>
+    <section class="panel stack">
+      <h2>Open now</h2>
+      {open.length ? <RoadList items={open} showCity={!city} /> : <p class="muted">Nothing open on FHP's list{city ? ` in ${where}` : ''} right now.</p>}
+    </section>
+    {cleared.length > 0 && (
+      <section class="panel stack">
+        <h2>Cleared in the last 24 hours</h2>
+        <RoadList items={cleared.slice(0, 60)} showCity={!city} />
+      </section>
+    )}
+    {!city && roads.length > 0 && <p class="small"><b>Busiest roads today:</b> {roads.map(([r, n]) => `${r} (${n})`).join(' · ')}</p>}
+    {byCity.length > 0 && (
+      <nav class="chips" aria-label="By city">
+        <a class="chip" href="/traffic" aria-current={!city ? 'page' : undefined}>All Broward</a>
+        {byCity.map(([c, n]) => <a class="chip" href={`/traffic?city=${c}`} aria-current={city === c ? 'page' : undefined}>{CITY_NAMES[c]} <span class="n">{n}</span></a>)}
+      </nav>
+    )}
+    <p class="small"><a href="/news?show=safety">Sheriff's Office news</a> · <a href="/news">All Broward news &amp; events</a>{city && <> · <a href={`/city/${city}/news`}>{CITY_NAMES[city]} news</a></>}</p>
+    <p class="small muted">Source: Florida Highway Patrol live traffic incident list (trafficincidents.flhsmv.gov). It covers roads FHP troopers work; crashes on city streets handled by local police don't appear. Times are Eastern. Broward Spotlight is independent and not affiliated with FHP.</p>
+  </div>
+</Base>

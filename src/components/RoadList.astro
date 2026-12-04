@@ -1,0 +1,30 @@
+---
+// Florida Highway Patrol incidents as a list: open ones first with a "lanes blocked" flag, then cleared ones.
+import { etTime, mapLink, type RoadIncident } from '../lib/safety';
+import { CITY_NAMES } from '../lib/shared';
+interface Props { items: RoadIncident[]; showCity?: boolean }
+const { items, showCity = true } = Astro.props;
+---
+<ul class="road-list">
+  {items.map((i) => (
+    <li class:list={[{ open: !i.cleared_at }]}>
+      <span class="rt"><b>{etTime(i.reported_at)}</b><small>{i.cleared_at ? 'cleared' : 'open'}</small></span>
+      <span class="rb">
+        <span><b>{i.type}</b>{i.blocked ? <span class="tag-blocked">Lanes blocked</span> : null}</span>
+        <small>{[i.road, i.near ? `near ${i.near}` : null, showCity && i.city_slug && i.city_slug !== 'broward' ? CITY_NAMES[i.city_slug] : null].filter(Boolean).join(' · ')}
+          {mapLink(i) && <> · <a href={mapLink(i)} target="_blank" rel="noopener">map</a></>}</small>
+      </span>
+    </li>
+  ))}
+</ul>
+<style>
+  .road-list { list-style: none; margin: 0; padding: 0; }
+  .road-list li { display: flex; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line, #e6e8eb); }
+  .road-list li:last-child { border-bottom: 0; }
+  .rt { flex: none; width: 74px; display: flex; flex-direction: column; }
+  .rt small { color: var(--muted, #6b7682); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .open .rt small { color: #b42318; font-weight: 700; }
+  .rb { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .rb small { color: var(--muted, #6b7682); }
+  .tag-blocked { display: inline-block; margin-left: 8px; font-size: 12px; font-weight: 700; color: #fff; background: #b42318; border-radius: 999px; padding: 1px 8px; vertical-align: 2px; }
+</style>

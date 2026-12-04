@@ -5,11 +5,15 @@ import Subscribe from '../components/Subscribe.astro';
 import { browardItems, feedCities } from '../lib/citynews';
 import { CITY_NAMES } from '../lib/shared';
 import { env } from '../lib/util';
+import RoadList from '../components/RoadList.astro';
+import WeatherBanner from '../components/WeatherBanner.astro';
+import { safetyItems, roadIncidents, weatherAlerts } from '../lib/safety';
 
 // One page for news and events across Broward: /news?show=events, filtered by ?city=
 const e = env(Astro.locals);
 const site = e.SITE_URL.replace(/\/$/, '');
-const show = Astro.url.searchParams.get('show') === 'news' ? 'news' : 'events';
+const showParam = Astro.url.searchParams.get('show');
+const show = showParam === 'news' || showParam === 'safety' ? showParam : 'events';
 const cityParam = Astro.url.searchParams.get('city');
 const city = cityParam && CITY_NAMES[cityParam] ? cityParam : null;
 const [events, news, cities] = await Promise.all([
@@ -17,13 +21,18 @@ const [events, news, cities] = await Promise.all([
   browardItems(e.DB, 'news', show === 'news' ? 80 : 6, city, true),
   feedCities(e.DB),
 ]);
+const [safety, roads, alerts] = await Promise.all([
+  show === 'safety' ? safetyItems(e.DB, city, 60) : Promise.resolve([]),
+  show === 'safety' ? roadIncidents(e.DB, { city, hours: 24, openOnly: true, limit: 8 }) : Promise.resolve([]),
+  weatherAlerts(e.DB),
+]);
 const where = city ? CITY_NAMES[city] : 'Broward County';
 const title = `${where} news and events this week`;
 const description = `Upcoming events, public meetings, city announcements and local TV news headlines for ${city ? CITY_NAMES[city] : 'every Broward city'}, in one place. Updated every day.`;
 const link = (s: string, c: string | null) => `/news?show=${s}${c ? `&city=${c}` : ''}`;
 Astro.response.headers.set('Cache-Control', 'public, max-age=900');
 ---
-<Base title={title} description={description} canonical={`${site}/news`} noindex={!!city || show === 'news'} search>
+<Base title={show === 'safety' ? `${where} public safety news: Sheriff's Office, crashes and alerts` : title} description={show === 'safety' ? `The latest Broward Sheriff's Office press releases, live crashes on Broward highways and weather alerts${city ? ` for ${CITY_NAMES[city]}` : ''}, straight from the agencies.` : description} canonical={show === 'safety' && !city ? `${site}/news?show=safety` : `${site}/news`} noindex={!!city || show === 'news'} search>
   <div class="wrap stack-lg" style="max-width:900px">
     <header class="stack">
       <p class="label">Updated daily from city websites and local newsrooms</p>
@@ -32,17 +41,32 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=900');
       <nav class="chips" aria-label="Show">
         <a class="chip" href={link('events', city)} aria-current={show === 'events' ? 'page' : undefined}>Upcoming events</a>
         <a class="chip" href={link('news', city)} aria-current={show === 'news' ? 'page' : undefined}>Local news</a>
+        <a class="chip" href={link('safety', city)} aria-current={show === 'safety' ? 'page' : undefined}>Public safety</a>
+        <a class="chip" href={city ? `/traffic?city=${city}` : '/traffic'}>Traffic &amp; crashes</a>
       </nav>
       {cities.length > 0 && (
         <nav class="chips" aria-label="City">
           <a class="chip" href={link(show, null)} aria-current={!city ? 'page' : undefined}>All cities</a>
-          {cities.filter((c) => (show === 'events' ? c.events : c.news) > 0).map((c) => (
-            <a class="chip" href={link(show, c.city_slug)} aria-current={city === c.city_slug ? 'page' : undefined}>{c.name} <span class="n">{show === 'events' ? c.events : c.news}</span></a>
+          {cities.filter((c) => show === 'safety' || (show === 'events' ? c.events : c.news) > 0).map((c) => (
+            <a class="chip" href={link(show, c.city_slug)} aria-current={city === c.city_slug ? 'page' : undefined}>{c.name}{show !== 'safety' && <span class="n">{show === 'events' ? c.events : c.news}</span>}</a>
           ))}
         </nav>
       )}
     </header>
-    {show === 'events' ? (
+    <WeatherBanner alerts={alerts} />
+    {show === 'safety' ? (
+      <>
+        <section class="panel stack">
+          <div class="section-head"><h2>Roads right now</h2><a href={city ? `/traffic?city=${city}` : '/traffic'}>All crashes &amp; incidents today</a></div>
+          {roads.length ? <RoadList items={roads} showCity={!city} /> : <p class="muted">No open crashes or road incidents on the Highway Patrol's list{city ? ` in ${CITY_NAMES[city]}` : ''} right now.</p>}
+        </section>
+        <section class="panel stack">
+          <div class="section-head"><h2>From the Broward Sheriff's Office</h2><a href="https://www.sheriff.org/pio/breaking-news/" target="_blank" rel="noopener">BSO newsroom</a></div>
+          {safety.length ? <CityItems items={safety} kind="news" full /> : <p class="muted">No Sheriff's Office releases{city ? ` for ${CITY_NAMES[city]}` : ''} in the last 60 days.</p>}
+          <p class="small muted">Official press releases from the Sheriff's Office, which patrols unincorporated Broward and 14 cities by contract. Each headline links to the full release. An arrest is not a conviction.</p>
+        </section>
+      </>
+    ) : show === 'events' ? (
       events.length ? <section class="panel"><CityItems items={events} kind="event" showCity={!city} /></section>
         : <p class="notice">No upcoming events posted{city ? ` for ${CITY_NAMES[city]}` : ''} right now. We check every day.</p>
     ) : (
@@ -51,6 +75,6 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=900');
     )}
     <Subscribe city={city} source="news" />
     {city && <p class="small"><a href={`/city/${city}`}>Businesses in {CITY_NAMES[city]}</a> · <a href={`/city/${city}/events`}>{CITY_NAMES[city]} events page</a> · <a href={`/city/${city}/news`}>{CITY_NAMES[city]} news page</a></p>}
-    <p class="small muted">Broward Spotlight is independent and not affiliated with any city. Items come from each city's public news and calendar feeds and from the headline feeds of WSVN 7News, Local 10 and NBC 6. Headlines link to the original story.</p>
+    <p class="small muted">Broward Spotlight is independent and not affiliated with any city. Items come from each city's public news and calendar feeds from the headline feeds of WSVN 7News, Local 10 and NBC 6, and, under Public safety, from the Broward Sheriff's Office, the Florida Highway Patrol and the National Weather Service. Headlines link to the original source.</p>
   </div>
 </Base>

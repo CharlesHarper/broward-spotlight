@@ -6,6 +6,9 @@ import { cityItems } from '../../../lib/citynews';
 import { env } from '../../../lib/util';
 import { cityPhotoUrl } from '../../../data/cities';
 import Subscribe from '../../../components/Subscribe.astro';
+import RoadList from '../../../components/RoadList.astro';
+import WeatherBanner from '../../../components/WeatherBanner.astro';
+import { safetyItems, roadIncidents, weatherAlerts } from '../../../lib/safety';
 
 const e = env(Astro.locals);
 const slug = Astro.params.slug!;
@@ -14,6 +17,7 @@ if (!city) return Astro.rewrite('/404');
 const KIND = 'news' as 'event' | 'news';
 const items = await cityItems(e.DB, slug, KIND, 60);
 const site = e.SITE_URL.replace(/\/$/, '');
+const [safety, roads, alerts] = KIND === 'news' ? await Promise.all([safetyItems(e.DB, slug, 12), roadIncidents(e.DB, { city: slug, hours: 24, limit: 10 }), weatherAlerts(e.DB)]) : [[], [], []];
 const where = `${city.name}, FL`;
 const title = KIND === 'event' ? `Events in ${where}: this week and coming up` : `${city.name} news and city updates`;
 const description = KIND === 'event'
@@ -39,7 +43,7 @@ const jsonld = {
 };
 Astro.response.headers.set('Cache-Control', 'public, max-age=900');
 ---
-<Base title={title} description={description} image={cityPhotoUrl(slug) ? `${site}${cityPhotoUrl(slug)}` : null} jsonld={jsonld} noindex={items.length < 3} canonical={`${site}/city/${slug}/news`}>
+<Base title={title} description={description} image={cityPhotoUrl(slug) ? `${site}${cityPhotoUrl(slug)}` : null} jsonld={jsonld} noindex={items.length + safety.length < 3} canonical={`${site}/city/${slug}/news`}>
   <div class="wrap stack-lg" style="max-width:860px">
     <header class="stack">
       <p class="label"><a href="/cities">Cities</a> / <a href={`/city/${slug}`}>{city.name}</a></p>
@@ -47,8 +51,23 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=900');
       <p class="muted">{KIND === 'event' ? `Upcoming events, public meetings and closures from the official ${city.name} website` : `Announcements from the official ${city.name} website and local TV news headlines`}, checked every day. Tap any item to read it at its source.</p>
       <p class="small"><a href={`/city/${slug}/${KIND === 'event' ? 'news' : 'events'}`}>{KIND === 'event' ? `${city.name} news` : `Events in ${city.name}`}</a> · <a href={`/city/${slug}`}>Businesses in {city.name}</a></p>
     </header>
+    <WeatherBanner alerts={alerts} />
     {items.length ? <section class="panel"><CityItems items={items} kind={KIND} full /></section>
       : <p class="notice">Nothing posted right now. We check the official {city.name} website every day.</p>}
+    {roads.length > 0 && (
+      <section class="panel stack" id="roads">
+        <div class="section-head"><h2>{city.name} crashes &amp; road incidents today</h2><a href={`/traffic?city=${slug}`}>More</a></div>
+        <RoadList items={roads} showCity={false} />
+        <p class="small muted">From the Florida Highway Patrol's live incident list (highways troopers cover), checked every 20 minutes.</p>
+      </section>
+    )}
+    {safety.length > 0 && (
+      <section class="panel stack" id="safety">
+        <div class="section-head"><h2>Sheriff's Office news in {city.name}</h2><a href={`/news?show=safety&city=${slug}`}>More</a></div>
+        <CityItems items={safety} kind="news" full />
+        <p class="small muted">Official Broward Sheriff's Office press releases. An arrest is not a conviction.</p>
+      </section>
+    )}
     <Subscribe city={slug} compact source={`city-${slug}-${KIND}`} />
     {city.website && <p class="small muted">Source: <a href={city.website} target="_blank" rel="noopener">{city.website.replace(/^https?:\/\//, '')}</a>. Broward Spotlight is independent and not affiliated with the city.</p>}
   </div>

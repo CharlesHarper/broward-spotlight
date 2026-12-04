@@ -1,0 +1,18 @@
+---
+// Active National Weather Service alerts for Broward, shown while they're in effect.
+import { etTime, type WeatherAlert } from '../lib/safety';
+interface Props { alerts: WeatherAlert[] }
+const { alerts } = Astro.props;
+---
+{alerts.length > 0 && (
+  <div class="wx" role="status">
+    {alerts.slice(0, 3).map((a) => (
+      <p><b>⚠ {a.event}</b> for {a.area || 'Broward County'}{a.ends_at ? ` until ${etTime(a.ends_at, true)}` : ''}. <a href={a.url ?? 'https://www.weather.gov/mfl/'} target="_blank" rel="noopener">National Weather Service</a></p>
+    ))}
+  </div>
+)}
+<style>
+  .wx { background: #fff7e6; border: 1px solid #f5c26b; border-radius: 12px; padding: 10px 14px; }
+  .wx p { margin: 0; font-size: 15px; }
+  .wx p + p { margin-top: 6px; }
+</style>
