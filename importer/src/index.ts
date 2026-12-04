@@ -219,71 +219,53 @@ async function countySlice(env: Env) {
 
 /** Every 20 minutes: county records until the pass is done, then enrichment and claim invitations. */
 /** Once a day, tell IndexNow (Bing and partners) which public pages changed, so they are picked up in minutes instead of weeks. */
+// IndexNow (Bing, Yandex, Seznam and others): once a day, one small list of changed listings plus the next slice of hub
+// pages (cities, trades in cities, inspections, news). It answered 429 ("slow down") to lists of 1,000+, so the list
+// starts small, shrinks after a refusal and grows after each accepted day. Bookmarks only move forward when accepted.
 async function pingIndexNow(env: Env) {
   const key = (env as unknown as { INDEXNOW_KEY?: string }).INDEXNOW_KEY;
   if (!key || !env.SITE_URL) return;
-  const last = await env.DB.prepare(`SELECT value FROM import_state WHERE key = 'indexnow_at'`).first<{ value: string }>();
-  if (last && Date.now() - Date.parse(last.value) < 24 * 36e5) return;
-  const tried = await env.DB.prepare(`SELECT value FROM import_state WHERE key = 'indexnow_tried_at'`).first<{ value: string }>();
-  if (tried && Date.now() - Date.parse(tried.value) < 24 * 36e5) return;
-  const since = last ? last.value.replace('T', ' ').slice(0, 19) : '2000-01-01 00:00:00';
-  const { results } = await env.DB.prepare(`SELECT slug FROM businesses WHERE status = 'active' AND updated_at > ?
-    AND (source != 'county' OR claimed = 1 OR description IS NOT NULL OR phone IS NOT NULL OR website IS NOT NULL
-      OR EXISTS (SELECT 1 FROM reviews r WHERE r.business_id = businesses.id AND r.status = 'approved'))
-    ORDER BY updated_at DESC LIMIT 1000`).bind(since).all<{ slug: string }>();
-  const { results: cities } = await env.DB.prepare(`SELECT slug FROM cities`).all<{ slug: string }>();
-  const site = env.SITE_URL.replace(/\/$/, '');
-  const urlList = [`${site}/`, `${site}/inspections`, `${site}/cities`, `${site}/categories`,
-    ...cities.map((c) => `${site}/city/${c.slug}`), ...results.map((b) => `${site}/business/${b.slug}`)];
-  const now = new Date().toISOString();
-  const res = await fetch('https://api.indexnow.org/indexnow', {
-    method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' },
-    body: JSON.stringify({ host: new URL(site).hostname, key, keyLocation: `${site}/${key}.txt`, urlList }),
-  });
-  // Only move the bookmark forward when IndexNow accepted the list, so a refused day is resent the next day.
-  // A brand-new site is often throttled (429) at first; smaller daily batches get through as it builds trust.
-  if (res.ok) await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('indexnow_at', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = datetime('now')`).bind(now).run();
-  else await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('indexnow_tried_at', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = datetime('now')`).bind(now).run();
-  await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('indexnow', datetime('now'), datetime('now'), ?, ?, ?)`)
-    .bind(urlList.length, res.ok ? urlList.length : 0, `IndexNow answered ${res.status}`).run();
-}
-
-// Every hub page (cities, trades in cities, inspections, news, traffic), a few hundred a day in its own request, so
-// IndexNow doesn't throttle one huge list and a refusal here never holds back the daily list of changed listings.
-// A full pass takes about a week; the next pass starts two weeks after the last one finished.
-const PAGES_PER_PING = 300;
-async function pingIndexNowPages(env: Env) {
-  const key = (env as unknown as { INDEXNOW_KEY?: string }).INDEXNOW_KEY;
-  if (!key || !env.SITE_URL) return;
-  const st = await env.DB.prepare(`SELECT key, value FROM import_state WHERE key IN ('indexnow_pages_at', 'indexnow_pages_tried_at', 'indexnow_pages_cursor', 'indexnow_pages_done_at')`).all<{ key: string; value: string }>();
+  const st = await env.DB.prepare(`SELECT key, value FROM import_state WHERE key IN ('indexnow_at', 'indexnow_tried_at', 'indexnow_batch', 'indexnow_pages_cursor', 'indexnow_pages_done_at', 'indexnow_biz_since')`).all<{ key: string; value: string }>();
   const val = (k: string) => st.results.find((r) => r.key === k)?.value ?? '';
   const at = (k: string) => (val(k) ? Date.parse(val(k)) : 0);
-  // One request a day at most, and a day's pause after a refusal.
-  if (Date.now() - at('indexnow_pages_at') < 20 * 36e5 || Date.now() - at('indexnow_pages_tried_at') < 20 * 36e5) return;
-  let cursor = Number(val('indexnow_pages_cursor') || 0);
-  if (cursor === 0 && Date.now() - at('indexnow_pages_done_at') < 14 * 864e5) return;
+  if (Date.now() - at('indexnow_at') < 20 * 36e5 || Date.now() - at('indexnow_tried_at') < 20 * 36e5) return;
+  const batch = Math.min(2000, Math.max(20, Number(val('indexnow_batch') || 100)));
   const site = env.SITE_URL.replace(/\/$/, '');
-  const all = await sitePagePaths(env.DB);
+  // Changed listings first, oldest change first, so the bookmark can move past exactly what was sent.
+  // Bookmark is "<updated_at>|<id>" so many listings changed in the same second are sent across days, not skipped.
+  const [sinceAt, sinceId] = (val('indexnow_biz_since') || `${val('indexnow_at') ? val('indexnow_at').replace('T', ' ').slice(0, 19) : '2000-01-01 00:00:00'}|0`).split('|');
+  const { results: biz } = await env.DB.prepare(`SELECT id, slug, updated_at FROM businesses WHERE status = 'active' AND (updated_at > ?1 OR (updated_at = ?1 AND id > ?2))
+    AND (source != 'county' OR claimed = 1 OR description IS NOT NULL OR phone IS NOT NULL OR website IS NOT NULL
+      OR EXISTS (SELECT 1 FROM reviews r WHERE r.business_id = businesses.id AND r.status = 'approved'))
+    ORDER BY updated_at ASC, id ASC LIMIT ?3`).bind(sinceAt, Number(sinceId || 0), Math.ceil(batch * 0.6)).all<{ id: number; slug: string; updated_at: string }>();
+  // Then the next slice of hub pages; a full pass restarts two weeks after the last one finished.
+  let cursor = Number(val('indexnow_pages_cursor') || 0);
+  const pagesDue = cursor > 0 || Date.now() - at('indexnow_pages_done_at') >= 14 * 864e5;
+  const all = pagesDue ? await sitePagePaths(env.DB) : [];
   if (cursor >= all.length) cursor = 0;
-  const urlList = all.slice(cursor, cursor + PAGES_PER_PING).map((u) => `${site}${u}`);
+  const pages = all.slice(cursor, cursor + Math.max(10, batch - biz.length));
+  const urlList = [...biz.map((b) => `${site}/business/${b.slug}`), ...pages.map((u) => `${site}${u}`)];
   if (!urlList.length) return;
   const res = await fetch('https://api.indexnow.org/indexnow', {
     method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' },
     body: JSON.stringify({ host: new URL(site).hostname, key, keyLocation: `${site}/${key}.txt`, urlList }),
   });
   const now = new Date().toISOString();
-  const next = cursor + urlList.length;
   const set = (k: string, v: string) => env.DB.prepare(`INSERT INTO import_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = datetime('now')`).bind(k, v);
-  await env.DB.batch(res.ok
-    ? [set('indexnow_pages_at', now), set('indexnow_pages_cursor', String(next >= all.length ? 0 : next)), ...(next >= all.length ? [set('indexnow_pages_done_at', now)] : [])]
-    : [set('indexnow_pages_tried_at', now)]);
+  const next = cursor + pages.length;
+  const ops = res.ok
+    ? [set('indexnow_at', now), set('indexnow_batch', String(Math.round(batch * 1.5))),
+       ...(biz.length ? [set('indexnow_biz_since', `${biz[biz.length - 1].updated_at}|${biz[biz.length - 1].id}`)] : []),
+       ...(pages.length ? [set('indexnow_pages_cursor', String(next >= all.length ? 0 : next))] : []),
+       ...(pages.length && next >= all.length ? [set('indexnow_pages_done_at', now)] : [])]
+    : [set('indexnow_tried_at', now), ...(res.status === 429 ? [set('indexnow_batch', String(Math.max(20, Math.round(batch / 2))))] : [])];
+  await env.DB.batch(ops);
   await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('indexnow', datetime('now'), datetime('now'), ?, ?, ?)`)
-    .bind(urlList.length, res.ok ? urlList.length : 0, `Hub pages ${cursor + 1}-${next} of ${all.length}: IndexNow answered ${res.status}`).run();
+    .bind(urlList.length, res.ok ? urlList.length : 0, `${biz.length} listings + hub pages ${pages.length ? `${cursor + 1}-${next} of ${all.length}` : 'none due'}: IndexNow answered ${res.status}`).run();
 }
 
 async function routine(env: Env) {
   try { await pingIndexNow(env); } catch (e) { console.log('indexnow failed', String(e)); }
-  try { await pingIndexNowPages(env); } catch (e) { console.log('indexnow pages failed', String(e)); }
   // City news and events from official city websites. Each run refreshes a few cities that are due.
   try {
     const started0 = new Date().toISOString().replace('T', ' ').slice(0, 19);

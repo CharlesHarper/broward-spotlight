@@ -160,7 +160,7 @@ const cities = tab === 'cities' ? (await db.prepare(`SELECT c.*, (SELECT COUNT(*
 
       {PINGS.length > 0 && <section class="stack">
         <h2>Search engine pings (IndexNow: Bing, Yandex and others)</h2>
-        <p class="small muted">200 or 202 means accepted. 429 means "slow down": it retries the next day automatically.</p>
+        <p class="small muted">200 or 202 means accepted. 429 means "slow down": the next day it sends a smaller list, and the list grows again after each accepted day.</p>
         <div class="table-scroll"><table>
           <thead><tr><th>Sent</th><th class="num">Pages</th><th class="num">Accepted</th><th>Answer</th></tr></thead>
           <tbody>{PINGS.map((r) => <tr><td class="record">{r.started_at}</td><td class="num">{r.rows_read}</td><td class="num">{r.rows_kept}</td><td class="small">{r.note}</td></tr>)}</tbody>
