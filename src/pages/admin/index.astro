@@ -17,14 +17,16 @@ await db.prepare(`UPDATE leads SET status = 'done' WHERE kind = 'add-business' A
 const autoAdds = (await db.prepare(`SELECT id, business_name, name, email, payload, created_at FROM leads
   WHERE kind = 'add-business' AND status = 'done' AND created_at >= datetime('now', '-30 days') ORDER BY id DESC LIMIT 15`).all<any>().catch(() => ({ results: [] as any[] }))).results
   .map((l) => { let p: any = {}; try { p = JSON.parse(l.payload ?? '{}'); } catch {} return { ...l, p }; });
-const [reviews, claims, pendingBiz, leads, runs, counts] = await db.batch([
+const [reviews, claims, pendingBiz, leads, runs, counts, pings] = await db.batch([
   db.prepare(`SELECT r.*, b.name AS business_name, b.slug AS business_slug FROM reviews r JOIN businesses b ON b.id = r.business_id WHERE r.status = 'pending' ORDER BY r.created_at LIMIT 50`),
   db.prepare(`SELECT c.*, b.name AS business_name, b.slug AS business_slug, b.record_phone, b.phone AS business_phone, b.website, b.address AS business_address, b.city AS business_city FROM claims c JOIN businesses b ON b.id = c.business_id WHERE c.status = 'pending' ORDER BY c.created_at LIMIT 50`),
   db.prepare(`SELECT * FROM businesses WHERE status = 'pending' ORDER BY created_at LIMIT 50`),
   db.prepare(`SELECT * FROM leads WHERE status = 'new' ORDER BY created_at DESC LIMIT 50`),
   db.prepare(`SELECT * FROM import_runs ORDER BY id DESC LIMIT 6`),
   db.prepare(`SELECT (SELECT COUNT(*) FROM businesses WHERE status='active') AS biz, (SELECT COUNT(*) FROM businesses WHERE claimed=1) AS claimed, (SELECT COUNT(*) FROM inspections) AS insp, (SELECT COUNT(*) FROM reviews WHERE status='approved') AS reviews, (SELECT COUNT(*) FROM placements WHERE ends_on >= date('now')) AS placements`),
+  db.prepare(`SELECT started_at, rows_read, rows_kept, note FROM import_runs WHERE kind = 'indexnow' ORDER BY id DESC LIMIT 8`),
 ]);
+const PINGS = pings.results as { started_at: string; rows_read: number; rows_kept: number; note: string }[];
 const R = reviews.results as any[], C = claims.results as any[], P = pendingBiz.results as any[], L = leads.results as any[], I = runs.results as any[], N = counts.results[0] as any;
 // For each claim: other listings that look like the same business, so approving one doesn't hide a duplicate.
 const claimTwins = new Map<number, Awaited<ReturnType<typeof possibleDuplicates>>>();
@@ -155,6 +157,15 @@ const cities = tab === 'cities' ? (await db.prepare(`SELECT c.*, (SELECT COUNT(*
           <tbody>{I.map((r) => <tr><td class="record">{r.started_at}</td><td>{r.kind}</td><td class="num">{r.rows_read}</td><td class="num">{r.rows_kept}</td><td class="small" style="max-width:420px;overflow-wrap:anywhere">{r.note}</td></tr>)}</tbody>
         </table></div>
       </section>
+
+      {PINGS.length > 0 && <section class="stack">
+        <h2>Search engine pings (IndexNow: Bing, Yandex and others)</h2>
+        <p class="small muted">200 or 202 means accepted. 429 means "slow down": it retries the next day automatically.</p>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Sent</th><th class="num">Pages</th><th class="num">Accepted</th><th>Answer</th></tr></thead>
+          <tbody>{PINGS.map((r) => <tr><td class="record">{r.started_at}</td><td class="num">{r.rows_read}</td><td class="num">{r.rows_kept}</td><td class="small">{r.note}</td></tr>)}</tbody>
+        </table></div>
+      </section>}
     </>}
 
     {tab === 'find' && (

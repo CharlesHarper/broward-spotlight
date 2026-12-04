@@ -248,25 +248,37 @@ async function pingIndexNow(env: Env) {
     .bind(urlList.length, res.ok ? urlList.length : 0, `IndexNow answered ${res.status}`).run();
 }
 
-// Every hub page (cities, trades in cities, inspections, news, traffic) every two weeks, in its own request so a
-// refusal here never holds back the daily list of changed listings.
+// Every hub page (cities, trades in cities, inspections, news, traffic), a few hundred a day in its own request, so
+// IndexNow doesn't throttle one huge list and a refusal here never holds back the daily list of changed listings.
+// A full pass takes about a week; the next pass starts two weeks after the last one finished.
+const PAGES_PER_PING = 300;
 async function pingIndexNowPages(env: Env) {
   const key = (env as unknown as { INDEXNOW_KEY?: string }).INDEXNOW_KEY;
   if (!key || !env.SITE_URL) return;
-  const st = await env.DB.prepare(`SELECT key, value FROM import_state WHERE key IN ('indexnow_pages_at', 'indexnow_pages_tried_at')`).all<{ key: string; value: string }>();
-  const at = (k: string) => { const v = st.results.find((r) => r.key === k)?.value; return v ? Date.parse(v) : 0; };
-  if (Date.now() - at('indexnow_pages_at') < 14 * 864e5 || Date.now() - at('indexnow_pages_tried_at') < 864e5) return;
+  const st = await env.DB.prepare(`SELECT key, value FROM import_state WHERE key IN ('indexnow_pages_at', 'indexnow_pages_tried_at', 'indexnow_pages_cursor', 'indexnow_pages_done_at')`).all<{ key: string; value: string }>();
+  const val = (k: string) => st.results.find((r) => r.key === k)?.value ?? '';
+  const at = (k: string) => (val(k) ? Date.parse(val(k)) : 0);
+  // One request a day at most, and a day's pause after a refusal.
+  if (Date.now() - at('indexnow_pages_at') < 20 * 36e5 || Date.now() - at('indexnow_pages_tried_at') < 20 * 36e5) return;
+  let cursor = Number(val('indexnow_pages_cursor') || 0);
+  if (cursor === 0 && Date.now() - at('indexnow_pages_done_at') < 14 * 864e5) return;
   const site = env.SITE_URL.replace(/\/$/, '');
-  const urlList = (await sitePagePaths(env.DB)).slice(0, 9500).map((u) => `${site}${u}`);
+  const all = await sitePagePaths(env.DB);
+  if (cursor >= all.length) cursor = 0;
+  const urlList = all.slice(cursor, cursor + PAGES_PER_PING).map((u) => `${site}${u}`);
+  if (!urlList.length) return;
   const res = await fetch('https://api.indexnow.org/indexnow', {
     method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' },
     body: JSON.stringify({ host: new URL(site).hostname, key, keyLocation: `${site}/${key}.txt`, urlList }),
   });
   const now = new Date().toISOString();
-  await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = datetime('now')`)
-    .bind(res.ok ? 'indexnow_pages_at' : 'indexnow_pages_tried_at', now).run();
+  const next = cursor + urlList.length;
+  const set = (k: string, v: string) => env.DB.prepare(`INSERT INTO import_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = datetime('now')`).bind(k, v);
+  await env.DB.batch(res.ok
+    ? [set('indexnow_pages_at', now), set('indexnow_pages_cursor', String(next >= all.length ? 0 : next)), ...(next >= all.length ? [set('indexnow_pages_done_at', now)] : [])]
+    : [set('indexnow_pages_tried_at', now)]);
   await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('indexnow', datetime('now'), datetime('now'), ?, ?, ?)`)
-    .bind(urlList.length, res.ok ? urlList.length : 0, `Hub pages: IndexNow answered ${res.status}`).run();
+    .bind(urlList.length, res.ok ? urlList.length : 0, `Hub pages ${cursor + 1}-${next} of ${all.length}: IndexNow answered ${res.status}`).run();
 }
 
 async function routine(env: Env) {
