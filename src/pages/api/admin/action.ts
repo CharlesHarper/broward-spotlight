@@ -87,6 +87,11 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     case 'lead_done':
       await db.prepare(`UPDATE leads SET status = 'done' WHERE id = ?`).bind(id).run();
       return back('Marked handled.');
+    case 'featured_email': {
+      const on = str(f.get('value'), 3) === '1';
+      await db.prepare(`INSERT INTO import_state (key, value) VALUES ('featured_email', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = datetime('now')`).bind(on ? '1' : '0').run();
+      return back(on ? 'Featured emails are on: up to 15 a day, 9am-7pm Eastern.' : 'Featured emails are off.');
+    }
     case 'badge_send_all': {
       // Emails each verified owner their "Featured on Broward Spotlight" badge once.
       const { results } = await db.prepare(`SELECT b.id, b.name, b.slug, b.owner_email, b.owner_token FROM businesses b WHERE b.claimed = 1 AND b.owner_email IS NOT NULL AND b.owner_token IS NOT NULL

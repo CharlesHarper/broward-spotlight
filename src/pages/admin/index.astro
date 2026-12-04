@@ -27,6 +27,9 @@ const [reviews, claims, pendingBiz, leads, runs, counts, pings] = await db.batch
   db.prepare(`SELECT started_at, rows_read, rows_kept, note FROM import_runs WHERE kind = 'indexnow' ORDER BY id DESC LIMIT 8`),
 ]);
 const PINGS = pings.results as { started_at: string; rows_read: number; rows_kept: number; note: string }[];
+// "You're featured" emails: the switch and how many have gone out.
+const featuredOn = (await db.prepare(`SELECT value FROM import_state WHERE key = 'featured_email'`).first<{ value: string }>().catch(() => null))?.value === '1';
+const featuredN = await db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(featured_sent_at >= date('now')), 0) AS today FROM businesses WHERE featured_sent_at GLOB '2[0-9][0-9][0-9]-*'`).first<{ total: number; today: number }>().catch(() => null);
 const R = reviews.results as any[], C = claims.results as any[], P = pendingBiz.results as any[], L = leads.results as any[], I = runs.results as any[], N = counts.results[0] as any;
 // For each claim: other listings that look like the same business, so approving one doesn't hide a duplicate.
 const claimTwins = new Map<number, Awaited<ReturnType<typeof possibleDuplicates>>>();
@@ -156,6 +159,16 @@ const cities = tab === 'cities' ? (await db.prepare(`SELECT c.*, (SELECT COUNT(*
           <thead><tr><th>Started</th><th>Kind</th><th class="num">Read</th><th class="num">Kept</th><th>Note</th></tr></thead>
           <tbody>{I.map((r) => <tr><td class="record">{r.started_at}</td><td>{r.kind}</td><td class="num">{r.rows_read}</td><td class="num">{r.rows_kept}</td><td class="small" style="max-width:420px;overflow-wrap:anywhere">{r.note}</td></tr>)}</tbody>
         </table></div>
+      </section>
+
+      <section class="panel stack">
+        <h2>"You're featured" emails</h2>
+        <p class="small">Good news to businesses with their own website (a spotless inspection, or a second note 14 days after an unanswered claim invitation), with a free badge for their site that links back here. Up to 15 a day, 9am-7pm Eastern, once per business. Sent: {featuredN?.total ?? 0} total, {featuredN?.today ?? 0} today.</p>
+        <form method="post" action="/api/admin/action">
+          <input type="hidden" name="action" value="featured_email" />
+          <input type="hidden" name="value" value={featuredOn ? '0' : '1'} />
+          <button class="btn btn-sm" type="submit">{featuredOn ? 'On: turn off' : 'Off: turn on'}</button>
+        </form>
       </section>
 
       {PINGS.length > 0 && <section class="stack">

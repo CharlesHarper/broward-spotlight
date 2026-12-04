@@ -27,6 +27,7 @@ import { recheckUnverified } from '../../src/lib/vet';
 import { refreshBso, refreshRoadIncidents, refreshWeatherAlerts } from '../../src/lib/safety';
 import { dedupeListings } from '../../src/lib/merge';
 import { sitePagePaths } from '../../src/lib/pagelist';
+import { sendFeaturedEmails } from '../../src/lib/featured';
 import { queueSocial } from '../../src/lib/social';
 import { hgsAutopilot } from '../../src/lib/hgspreview';
 
@@ -297,6 +298,11 @@ async function routine(env: Env) {
     const b = await sendBadgeEmails(env, env.SITE_URL.replace(/\/$/, ''));
     if (b.kept) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('badge-emails', datetime('now'), datetime('now'), ?, ?, ?)`).bind(b.read, b.kept, b.note).run();
   } catch (e) { console.log('badge emails failed', String(e)); }
+  // "You're featured" emails with a website badge (only when turned on in admin).
+  try {
+    const f = await sendFeaturedEmails(env);
+    if (f.kept || f.note.startsWith('featured emails handed')) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('featured-emails', datetime('now'), datetime('now'), ?, ?, ?)`).bind(f.read, f.kept, f.note).run();
+  } catch (e) { console.log('featured emails failed', String(e)); }
   // Harper Growth Systems autopilot: weekday mornings, build and send a few previews (only when turned on in admin).
   try {
     const a = await hgsAutopilot(env, 4);

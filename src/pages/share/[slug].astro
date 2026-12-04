@@ -1,0 +1,69 @@
+---
+// "Share your listing": where the featured email sends a business. A free badge for their own website (which links
+// back to their listing), one-tap sharing, and a nudge to verify. Public, but kept out of search results.
+import Base from '../../layouts/Base.astro';
+import FollowBox from '../../components/FollowBox.astro';
+import { getBusiness } from '../../lib/db';
+import { env } from '../../lib/util';
+import { CITY_NAMES } from '../../lib/shared';
+
+const e = env(Astro.locals);
+const b = await getBusiness(e.DB, Astro.params.slug!);
+if (!b || b.status !== 'active') return Astro.rewrite('/404');
+if (b.slug !== Astro.params.slug) return Astro.redirect(`/share/${b.slug}`, 301);
+const site = e.SITE_URL.replace(/\/$/, '');
+const listing = `${site}/business/${b.slug}`;
+const badge = `${site}/badge/${b.slug}.svg`;
+const word = b.claimed ? 'verified' : 'featured';
+const code = `<a href="${listing}" target="_blank" rel="noopener"><img src="${badge}" alt="${b.name.replace(/"/g, '&quot;')} is ${word} on Broward Spotlight" width="220" height="64"></a>`;
+const city = b.city_slug && CITY_NAMES[b.city_slug] && b.city_slug !== 'unincorporated-broward' ? CITY_NAMES[b.city_slug] : 'Broward County';
+const text = `${b.name} is ${word} on Broward Spotlight, the ${city} business directory built from public records.`;
+const u = encodeURIComponent(listing), t = encodeURIComponent(text);
+Astro.response.headers.set('Cache-Control', 'public, max-age=300');
+---
+<Base title={`Share ${b.name} on Broward Spotlight`} description={text} noindex>
+  <div class="wrap stack-lg" style="max-width:820px">
+    <header class="stack">
+      <p class="label"><a href={`/business/${b.slug}`}>{b.name}</a> / Share</p>
+      <h1>Show off your Broward Spotlight listing</h1>
+      <p>{text} Here's a free badge for your website and quick ways to share it.</p>
+    </header>
+
+    <section class="panel stack" id="badge">
+      <h2>1. Add the badge to your website</h2>
+      <p class="small">Paste this into your website. Most site builders (Wix, Squarespace, WordPress, GoDaddy, GoHighLevel) have an "Embed" or "HTML" block. The badge links customers to your listing{b.claimed ? ' and reviews' : ''}, and it updates itself.</p>
+      <a href={`/business/${b.slug}`}><img src={`/badge/${b.slug}.svg`} alt={`${b.name} is ${word} on Broward Spotlight`} width="220" height="64" /></a>
+      <textarea readonly rows="4" class="record" style="width:100%;font-size:12px" id="badge-code">{code}</textarea>
+      <div><button class="btn btn-sm" type="button" data-copy="badge-code">Copy badge code</button></div>
+      <p class="small muted">Not sure where to paste it? Forward this page to whoever manages your website.</p>
+    </section>
+
+    <section class="panel stack">
+      <h2>2. Share it with your customers</h2>
+      <div class="follow-links" style="display:flex;flex-wrap:wrap;gap:8px">
+        <a class="btn btn-sm" href={`https://www.facebook.com/sharer/sharer.php?u=${u}`} target="_blank" rel="noopener">Share on Facebook</a>
+        <a class="btn btn-sm" href={`https://www.linkedin.com/sharing/share-offsite/?url=${u}`} target="_blank" rel="noopener">Share on LinkedIn</a>
+        <a class="btn btn-sm" href={`https://twitter.com/intent/tweet?url=${u}&text=${t}`} target="_blank" rel="noopener">Share on X</a>
+      </div>
+      <label class="small" for="share-link">Or copy the link for Instagram, Google Business Profile or a text message:</label>
+      <input id="share-link" readonly value={listing} class="record" style="width:100%" />
+      <div><button class="btn btn-sm" type="button" data-copy="share-link">Copy link</button></div>
+    </section>
+
+    {!b.claimed && (
+      <section class="panel stack">
+        <h2>3. Verify your listing (free)</h2>
+        <p>Add your hours, photos and a description, answer reviews, and get the "Verified" badge.</p>
+        <div><a class="btn btn-spot" href={`/claim/${b.slug}`}>Verify {b.name}</a></div>
+      </section>
+    )}
+
+    <FollowBox lead="We post Broward businesses with spotless inspections, new openings and local news. Tag us when you share." />
+  </div>
+</Base>
+<script>
+  document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((btn) => btn.addEventListener('click', async () => {
+    const box = document.getElementById(btn.dataset.copy!) as HTMLInputElement | HTMLTextAreaElement;
+    try { await navigator.clipboard.writeText(box.value); const was = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => (btn.textContent = was), 1500); } catch { box.select(); }
+  }));
+</script>
