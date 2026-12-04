@@ -13,6 +13,7 @@ import CityItems from '../../../components/CityItems.astro';
 import Subscribe from '../../../components/Subscribe.astro';
 import { cityItems } from '../../../lib/citynews';
 import { CITY_INFO, cityPhotoUrl } from '../../../data/cities';
+import { hubFacts, hubFaq, categoryNoun, midSentence } from '../../../lib/hubfacts';
 
 const db = env(Astro.locals).DB;
 const slug = Astro.params.slug!;
@@ -79,6 +80,11 @@ const subFacts = sub && subStats ? [
   category === 'restaurants' || category === 'food-trucks' ? `Each listing shows its latest state inspection result in plain words.` : '',
 ].filter(Boolean).join(' ') : '';
 const taken = category ? await spotsTaken(db, slug, category) : 0;
+// Plain questions and answers for this list, from the listings themselves.
+const faq = category && page === 1
+  ? hubFaq(await hubFacts(db, { city: slug, category, sub }).catch(() => ({ n: 0 } as any)), {
+      place: `${city.name}, FL`, what: sub ? midSentence(trade!) : categoryNoun(category, categoryLabel(category)), food: category === 'restaurants' || category === 'food-trucks' })
+  : [];
 const info = CITY_INFO[slug] ?? null;
 const photo = cityPhotoUrl(slug);
 const site = env(Astro.locals).SITE_URL;
@@ -94,6 +100,7 @@ const jsonld = {
     ] },
     ...(list.items.length ? [{ '@type': 'ItemList', name: sub ? `${trade} in ${city.name}, FL` : category ? `${categoryLabel(category)} in ${city.name}, FL` : `Businesses in ${city.name}, FL`, numberOfItems: list.total,
       itemListElement: list.items.map((b, n) => ({ '@type': 'ListItem', position: (list.page - 1) * 24 + n + 1, name: b.name, url: `${site}/business/${b.slug}` })) }] : []),
+    ...(faq.length >= 2 ? [{ '@type': 'FAQPage', mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) }] : []),
   ],
 };
 const title = sub ? `${trade} in ${city.name}, FL` : category ? `${categoryLabel(category)} in ${city.name}, FL` : `${city.name}, FL businesses`;
@@ -217,6 +224,13 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
           {otherCities.map((c) => <a class="chip" href={`/city/${c.slug}/${category}/${sub.slug}`}>{c.name} <span class="n">{c.n.toLocaleString()}</span></a>)}
           <a class="chip" href={`/category/${category}/${sub.slug}`}>All of Broward</a>
         </nav>
+      </section>
+    )}
+
+    {faq.length >= 2 && (
+      <section class="stack" id="faq" style="max-width:780px">
+        <h2>Questions people ask</h2>
+        {faq.map((f) => <details class="panel"><summary><strong>{f.q}</strong></summary><p style="margin-top:8px">{f.a}</p></details>)}
       </section>
     )}
 

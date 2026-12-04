@@ -7,7 +7,8 @@ import Ad from '../../../components/Ad.astro';
 import CategoryIcon from '../../../components/CategoryIcon.astro';
 import { listBusinesses, featured, activeAd } from '../../../lib/db';
 import { CATEGORIES, CITY_NAMES } from '../../../lib/shared';
-import { findSubcat, subcatsFor, subcatCounts, subcatCityCounts, isLocalTrade, TRADE_PAGE_MIN } from '../../../lib/subcats';
+import { findSubcat, subcatsFor, subcatCounts, subcatCityCounts, isLocalTrade, tradeName, TRADE_PAGE_MIN } from '../../../lib/subcats';
+import { hubFacts, hubFaq, categoryNoun, midSentence } from '../../../lib/hubfacts';
 import { env } from '../../../lib/util';
 
 const db = env(Astro.locals).DB;
@@ -37,8 +38,21 @@ const tradeCities = sub && isLocalTrade(cat.slug, sub)
       .filter(([c, row]) => CITY_NAMES[c] && (row[sub.slug] ?? 0) >= TRADE_PAGE_MIN).map(([c, row]) => ({ slug: c, n: row[sub.slug] })).sort((a, b) => b.n - a.n)
   : [];
 const shownSubs = subs.filter((s) => (counts[s.slug] ?? 0) > 0);
-const name = sub ? sub.label : cat.label;
+const name = sub ? tradeName(cat.slug, sub) : cat.label;
 const title = `${name} in Broward County`;
+const what = sub ? midSentence(name) : categoryNoun(cat.slug, cat.label);
+const food = cat.slug === 'restaurants' || cat.slug === 'food-trucks';
+// Facts and questions built from the listings, so the page says something a bare list doesn't.
+const facts = page === 1 ? await hubFacts(db, { category: cat.slug, sub }).catch(() => null) : null;
+const faq = facts ? hubFaq(facts, { place: 'Broward County', what, food }) : [];
+const oldestYear = facts?.oldest[0]?.since?.slice(0, 4);
+const intro = facts && facts.n ? [
+  `Broward Spotlight lists ${facts.n.toLocaleString()} ${what} across Broward County, Florida, built from Broward County business tax records and State of Florida records.`,
+  facts.topCities.length >= 3 ? `The most are in ${facts.topCities.slice(0, 3).map((c) => CITY_NAMES[c.slug]).join(', ')}.` : '',
+  `${facts.phones.toLocaleString()} list a phone number and ${facts.sites.toLocaleString()} a website${facts.claimed ? `; ${facts.claimed.toLocaleString()} ${facts.claimed === 1 ? 'is' : 'are'} verified by the owner` : ''}.`,
+  oldestYear ? `The longest-running has held a county business tax receipt since ${oldestYear}.` : '',
+  food && facts.inspected ? `${facts.inspected.toLocaleString()} had a state inspection in the last 90 days; ${Math.round((facts.passed / facts.inspected) * 100)}% passed or fixed every problem on the follow-up.` : '',
+].filter(Boolean).join(' ') : '';
 const base = `/category/${cat.slug}`;
 const crumbs = [
   { name: 'Broward', item: `${site}/` },
@@ -46,10 +60,15 @@ const crumbs = [
   { name: cat.label, item: `${site}${base}` },
   ...(sub ? [{ name: sub.label, item: `${site}${base}/${sub.slug}` }] : []),
 ];
-const ld = { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: crumbs.map((c, i) => ({ '@type': 'ListItem', position: i + 1, ...c })) };
+const ld = { '@context': 'https://schema.org', '@graph': [
+  { '@type': 'BreadcrumbList', itemListElement: crumbs.map((c, i) => ({ '@type': 'ListItem', position: i + 1, ...c })) },
+  ...(list.items.length ? [{ '@type': 'ItemList', name: `${title}, FL`, numberOfItems: list.total,
+    itemListElement: list.items.map((b, n) => ({ '@type': 'ListItem', position: (list.page - 1) * 24 + n + 1, name: b.name, url: `${site}/business/${b.slug}` })) }] : []),
+  ...(faq.length >= 2 ? [{ '@type': 'FAQPage', mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) }] : []),
+] };
 const placeholder = `Search ${name.toLowerCase()}…`;
 const description = sub
-  ? `${list.total.toLocaleString()} ${sub.label.toLowerCase()} businesses in Broward County, with public records, owner details and reviews.`
+  ? `${list.total.toLocaleString()} ${what} in Broward County, FL, from county and state business records: phone numbers and websites where listed, years in business${food ? ', state inspection results' : ''} and reviews.`
   : `${cat.blurb} ${list.total.toLocaleString()} listings across Broward County, with public records and reviews.`;
 Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 ---
@@ -62,6 +81,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
         <h1>{title}</h1>
       </div>
       {!sub && <p class="muted" style="max-width:65ch">{cat.blurb}</p>}
+      {intro && <p style="max-width:70ch">{intro}</p>}
       <form class="in-cat" action="/search" method="get" role="search">
         <input type="hidden" name="category" value={cat.slug} />
         {sub && <input type="hidden" name="sub" value={sub.slug} />}
@@ -114,6 +134,12 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
         : <p class="notice">Nothing listed here yet. Know a great one? <a href="/add-business">Add it</a>.</p>}
       <Pager page={list.page} total={list.total} base={Astro.url} />
     </section>
+    {faq.length >= 2 && (
+      <section class="stack" id="faq" style="max-width:780px">
+        <h2>Questions people ask</h2>
+        {faq.map((f) => <details class="panel"><summary><strong>{f.q}</strong></summary><p style="margin-top:8px">{f.a}</p></details>)}
+      </section>
+    )}
     <Ad ad={ad} />
   </div>
 </Base>
