@@ -11,13 +11,19 @@ permissions:
 jobs:
   extract:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - name: Install osmium
         run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
       - name: Download Florida extract (Geofabrik)
-        run: curl -sSfL -A "BrowardSpotlight/1.0 (charles@browardspotlight.com)" -o florida.osm.pbf https://download.geofabrik.de/north-america/us/florida-latest.osm.pbf
+        # Large file: resume and retry if the connection drops partway.
+        run: |
+          for i in 1 2 3 4 5 6; do
+            curl -sSfL -C - --retry 3 --retry-delay 20 -A "BrowardSpotlight/1.0 (charles@browardspotlight.com)" -o florida.osm.pbf https://download.geofabrik.de/north-america/us/florida-latest.osm.pbf && break
+            echo "Download interrupted (attempt $i), resuming in 30s"; sleep 30
+          done
+          osmium fileinfo florida.osm.pbf | head -5
       - name: Cut out Broward businesses
         run: |
           osmium extract -b -80.89,25.95,-80.02,26.34 florida.osm.pbf -o broward.osm.pbf --overwrite
