@@ -14,6 +14,7 @@ import Subscribe from '../components/Subscribe.astro';
 import { browardItems } from '../lib/citynews';
 import { weatherAlerts, roadIncidents, safetyItems } from '../lib/safety';
 import { plainInspectionType } from '../lib/shared';
+import { cachedTradeCounts, cityTradeLinks } from '../lib/subcats';
 
 const db = env(Astro.locals).DB;
 const [feat, flagged, cities, ad, totals, cats, verified, latest, events, news] = await Promise.all([
@@ -28,6 +29,16 @@ const [feat, flagged, cities, ad, totals, cats, verified, latest, events, news] 
   browardItems(db, 'event', 5, null, true),
   browardItems(db, 'news', 5, null, true),
 ]);
+// "Plumbers in Fort Lauderdale": the kinds of searches people make most, for the biggest cities, straight into those pages.
+const POPULAR = ['home-services/plumbers', 'home-services/roofing', 'home-services/hvac', 'home-services/electricians', 'auto/repair', 'health/dentists',
+  'beauty/hair-salons', 'beauty/barbers', 'beauty/nails', 'professional/law', 'home-services/cleaning', 'home-services/lawn-landscaping', 'pets/grooming', 'restaurants/pizza'];
+const tradeCounts = await cachedTradeCounts(db);
+const bigCities = [...cities].filter((c) => c.slug !== 'unincorporated-broward').sort((a, b) => b.n - a.n).slice(0, 4);
+const popularByCity = bigCities.map((c) => ({
+  city: c,
+  links: cityTradeLinks(tradeCounts, c.slug).filter((t) => POPULAR.includes(`${t.category}/${t.slug}`))
+    .sort((a, b) => POPULAR.indexOf(`${a.category}/${a.slug}`) - POPULAR.indexOf(`${b.category}/${b.slug}`)).slice(0, 8),
+})).filter((g) => g.links.length >= 3);
 // Right now in Broward: weather alerts, open highway incidents and the Sheriff's Office's latest release.
 const [wx, roadsNow, bsoLatest] = await Promise.all([
   weatherAlerts(db),
@@ -89,6 +100,20 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
         ))}
       </div>
     </section>
+
+    {popularByCity.length > 0 && (
+      <section>
+        <div class="section-head"><h2>Popular searches</h2><a href="/categories">Everything by type</a></div>
+        <div class="popular-grid">
+          {popularByCity.map((g) => (
+            <div>
+              <h3 style="font-size:16px;margin-bottom:6px"><a href={`/city/${g.city.slug}`}>{g.city.name}</a></h3>
+              <ul class="plain-links">{g.links.map((t) => <li><a href={t.href}>{t.label} in {g.city.name}</a></li>)}</ul>
+            </div>
+          ))}
+        </div>
+      </section>
+    )}
 
     <section>
       <div class="section-head">
