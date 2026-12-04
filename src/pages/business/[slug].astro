@@ -62,7 +62,7 @@ const mapSrc = gKey && cityName && !serving
 // A plain-language summary built only from records on this page. Helps people, search engines and AI assistants alike.
 const latest = d.inspections[0];
 // Latest inspection a clean routine one in the last six months: worth saying, and linking to the city's spotless list.
-const spotless = !!latest && latest.total_violations === 0 && /^ROUTINE/i.test(latest.type ?? '') && Date.parse(latest.date) > Date.now() - 183 * 864e5;
+const spotless = !!latest && latest.total_violations === 0 && /^ROUTINE/i.test(latest.type ?? '') && /NO FURTHER ACTION/i.test(latest.disposition ?? '') && Date.parse(latest.date) > Date.now() - 183 * 864e5;
 const sentences: string[] = [
   `${b.name} is listed in ${cityName ?? 'Broward County'}, Florida under ${categoryLabel(b.category)}${b.subtype ? ` (${b.subtype.toLowerCase()})` : ''}.`,
 ];

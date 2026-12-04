@@ -11,10 +11,10 @@ export const GET: APIRoute = async ({ params, locals }) => {
   if (!b) return new Response('Not found', { status: 404 });
   const [r, i] = await Promise.all([
     e.DB.prepare(`SELECT COUNT(*) AS n, ROUND(AVG(rating), 1) AS avg FROM reviews WHERE business_id = ? AND status = 'approved'`).bind(b.id).first<{ n: number; avg: number | null }>(),
-    e.DB.prepare(`SELECT date, total_violations, type FROM inspections WHERE business_id = ? ORDER BY date DESC, id DESC LIMIT 1`).bind(b.id).first<{ date: string; total_violations: number | null; type: string | null }>(),
+    e.DB.prepare(`SELECT date, total_violations, type, disposition FROM inspections WHERE business_id = ? ORDER BY date DESC, id DESC LIMIT 1`).bind(b.id).first<{ date: string; total_violations: number | null; type: string | null; disposition: string | null }>(),
   ]);
   // A clean routine inspection in the last year is worth saying on the badge; it updates itself if that changes.
-  const spotless = i && i.total_violations === 0 && /^ROUTINE/i.test(i.type ?? '') && Date.parse(i.date) > Date.now() - 365 * 864e5;
+  const spotless = i && i.total_violations === 0 && /^ROUTINE/i.test(i.type ?? '') && /NO FURTHER ACTION/i.test(i.disposition ?? '') && Date.parse(i.date) > Date.now() - 365 * 864e5;
   const month = spotless ? new Date(`${i!.date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
   const city = b.city_slug && CITY_NAMES[b.city_slug] && b.city_slug !== 'unincorporated-broward' ? CITY_NAMES[b.city_slug] : 'Broward County';
   const line1 = b.claimed ? 'Verified on' : 'Featured on';

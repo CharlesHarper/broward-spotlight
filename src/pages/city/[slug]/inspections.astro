@@ -31,7 +31,8 @@ const [tonesQ, countyQ, flaggedQ, closedQ, passedQ, latestQ, spotlessQ] = await 
   // Spotless: the business's most recent inspection was a routine one with zero violations, in the last 6 months.
   db.prepare(`SELECT i.*, b.name, b.slug FROM inspections i JOIN businesses b ON b.id = i.business_id
     WHERE b.city_slug = ? AND b.status = 'active' AND i.date >= date('now', '-183 days') AND COALESCE(i.total_violations, -1) = 0
-      AND UPPER(COALESCE(i.type, '')) LIKE 'ROUTINE%' AND i.date = (SELECT MAX(date) FROM inspections WHERE business_id = b.id)
+      AND UPPER(COALESCE(i.type, '')) LIKE 'ROUTINE%' AND UPPER(COALESCE(i.disposition, '')) LIKE '%NO FURTHER ACTION%'
+      AND i.date = (SELECT MAX(date) FROM inspections WHERE business_id = b.id)
     ORDER BY i.date DESC, b.name LIMIT 60`).bind(slug),
 ]);
 const sum = (rows: { n: number }[]) => rows.reduce((a, r) => a + r.n, 0);

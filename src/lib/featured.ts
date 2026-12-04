@@ -39,6 +39,7 @@ export async function sendFeaturedEmails(env: { DB: D1Database; GHL_WEBHOOK_URL?
       FROM businesses b JOIN inspections i ON i.business_id = b.id
       WHERE ${notYet} AND COALESCE(CASE WHEN b.claimed = 1 THEN b.owner_email END, b.contact_email) IS NOT NULL
         AND i.date >= ?1 AND COALESCE(i.total_violations, -1) = 0 AND UPPER(COALESCE(i.type, '')) LIKE 'ROUTINE%'
+        AND UPPER(COALESCE(i.disposition, '')) LIKE '%NO FURTHER ACTION%'
         AND i.date = (SELECT MAX(date) FROM inspections WHERE business_id = b.id)
       ORDER BY i.date DESC LIMIT ?2`).bind(since, room * 4),
     db.prepare(`SELECT b.id, b.slug, b.name, b.city_slug, b.category, b.subtype, b.claimed, b.contact_email AS email, b.website, NULL AS insp_date

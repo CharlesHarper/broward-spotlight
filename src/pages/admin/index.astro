@@ -29,6 +29,9 @@ const [reviews, claims, pendingBiz, leads, runs, counts, pings] = await db.batch
 const PINGS = pings.results as { started_at: string; rows_read: number; rows_kept: number; note: string }[];
 // "You're featured" emails: the switch and how many have gone out.
 const featuredOn = (await db.prepare(`SELECT value FROM import_state WHERE key = 'featured_email'`).first<{ value: string }>().catch(() => null))?.value === '1';
+const featuredRecent = (await db.prepare(`SELECT b.name, b.slug, b.featured_sent_at AS at, i.date, i.disposition, i.total_violations FROM businesses b
+  LEFT JOIN inspections i ON i.id = (SELECT id FROM inspections WHERE business_id = b.id ORDER BY date DESC, id DESC LIMIT 1)
+  WHERE b.featured_sent_at GLOB '2[0-9][0-9][0-9]-*' ORDER BY b.featured_sent_at DESC LIMIT 15`).all<{ name: string; slug: string; at: string; date: string | null; disposition: string | null; total_violations: number | null }>().catch(() => ({ results: [] }))).results;
 const featuredN = await db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(featured_sent_at >= date('now')), 0) AS today FROM businesses WHERE featured_sent_at GLOB '2[0-9][0-9][0-9]-*'`).first<{ total: number; today: number }>().catch(() => null);
 const R = reviews.results as any[], C = claims.results as any[], P = pendingBiz.results as any[], L = leads.results as any[], I = runs.results as any[], N = counts.results[0] as any;
 // For each claim: other listings that look like the same business, so approving one doesn't hide a duplicate.
@@ -169,6 +172,7 @@ const cities = tab === 'cities' ? (await db.prepare(`SELECT c.*, (SELECT COUNT(*
           <input type="hidden" name="value" value={featuredOn ? '0' : '1'} />
           <button class="btn btn-sm" type="submit">{featuredOn ? 'On: turn off' : 'Off: turn on'}</button>
         </form>
+        {featuredRecent.length > 0 && <ul class="small">{featuredRecent.map((r) => <li>{r.at} · <a href={`/business/${r.slug}`}>{r.name}</a>{r.date ? ` · latest inspection ${r.date}: ${r.disposition} (${r.total_violations ?? '?'} violations)` : ' · no inspection (second note)'}</li>)}</ul>}
       </section>
 
       {PINGS.length > 0 && <section class="stack">

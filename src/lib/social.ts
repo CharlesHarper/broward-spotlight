@@ -230,7 +230,7 @@ export async function queueSocial(db: D1Database, site: string) {
       (SELECT p.key FROM photos p WHERE p.business_id = b.id AND p.status = 'live' ORDER BY p.id LIMIT 1) AS photo
     FROM inspections i JOIN businesses b ON b.id = i.business_id
     WHERE i.date >= date('now', '-10 days') AND b.status = 'active' AND b.city_slug IS NOT NULL AND i.tone = 'ok'
-      AND COALESCE(i.total_violations, -1) = 0 AND UPPER(COALESCE(i.type, '')) LIKE 'ROUTINE%'
+      AND COALESCE(i.total_violations, -1) = 0 AND UPPER(COALESCE(i.type, '')) LIKE 'ROUTINE%' AND UPPER(COALESCE(i.disposition, '')) LIKE '%NO FURTHER ACTION%'
     ORDER BY b.claimed DESC, (photo IS NOT NULL) DESC, i.date DESC LIMIT 60`).all<any>();
   const cleanC: Candidate[] = [];
   const cleanCity = new Set<string>();
