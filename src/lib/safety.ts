@@ -229,7 +229,10 @@ export async function safetyItems(db: D1Database, city?: string | null, limit = 
     ? db.prepare(`SELECT i.*, c.name AS city_name FROM city_items i LEFT JOIN cities c ON c.slug = i.city_slug WHERE i.kind = 'safety' AND i.city_slug = ? ORDER BY i.published_at DESC LIMIT ?`).bind(city, limit)
     : db.prepare(`SELECT i.*, c.name AS city_name FROM city_items i LEFT JOIN cities c ON c.slug = i.city_slug WHERE i.kind = 'safety' ORDER BY i.published_at DESC LIMIT ?`).bind(limit);
   const { results } = await st.all<any>().catch(() => ({ results: [] as any[] }));
-  return results;
+  // A "Search for Missing 71-year-old Man" post is out of date once BSO posts that they located him: show only the update.
+  const missingKey = (t: string) => t.toLowerCase().replace(/^.*?\bmissing\b/, '').trim();
+  const found = new Set(results.filter((r) => /\bmissing\b/i.test(r.title) && /\b(locate[ds]?|found)\b/i.test(r.title)).map((r) => missingKey(r.title)));
+  return results.filter((r) => !(/\bmissing\b/i.test(r.title) && !/\b(locate[ds]?|found)\b/i.test(r.title) && found.has(missingKey(r.title))));
 }
 
 /** "2026-12-04 00:26:08" (UTC) -> "7:26 PM" in Broward time; with day: "Wed 7:26 PM". */
