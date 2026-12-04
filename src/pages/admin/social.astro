@@ -11,7 +11,7 @@ const site = e.SITE_URL.replace(/\/$/, '');
 const msg = Astro.url.searchParams.get('msg');
 const { results: upcoming } = await db.prepare(`SELECT * FROM social_queue WHERE post_at > datetime('now') ORDER BY post_at LIMIT 80`).all<SocialPost>();
 const { results: posted } = await db.prepare(`SELECT * FROM social_queue WHERE post_at <= datetime('now') ORDER BY post_at DESC LIMIT 40`).all<SocialPost>();
-const KIND: Record<string, string> = { closure: 'Closure', case: 'State case', reopen: 'Reopened', claim: 'New verified business', news: 'City news', weekly: 'Weekly' };
+const KIND: Record<string, string> = { closure: 'Closure', case: 'State case', reopen: 'Reopened', claim: 'New verified business', news: 'City news', weekly: 'Weekly', clean: 'Spotless inspection', added: 'Just added', weekend: 'This weekend' };
 const when = (s: string) => postTime(s).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const slotText = SLOTS_ET.map((h) => `${Math.floor(h) % 12 || 12}:${h % 1 ? '30' : '00'} ${h < 12 ? 'am' : 'pm'}`).join(', ');
 ---
@@ -21,8 +21,8 @@ const slotText = SLOTS_ET.map((h) => `${Math.floor(h) % 12 || 12}:${h % 1 ? '30'
       <p class="label"><a href="/admin">Admin</a> / <a href="/admin/growth">Growth</a> / Social posts</p>
       <h1>Facebook and Instagram posts</h1>
       {msg && <p class="notice notice-ok">{msg}</p>}
-      <p class="small">Every 20 minutes the site looks for restaurant closures and reopenings (state inspection records), newly verified businesses, and city and TV-station news,
-        then gives each one the next open posting time ({slotText} Eastern, at most 2 news posts and 1 state-case post a day). Weekly roundups are added on Mondays.
+      <p class="small">Every 20 minutes the site looks for restaurant closures and reopenings (state inspection records), newly verified and newly added businesses, restaurants with spotless inspections, this weekend's events (Thursdays and Fridays), and city and TV-station news,
+        then gives each one the next open posting time ({slotText} Eastern, at most 2 news posts, 1 state-case post, 1 spotless-inspection post and 1 just-added post a day). Weekly roundups are added on Mondays.
         HighLevel's Social Planner reads <code>{site}/feeds/social.xml</code> and publishes each post when its time comes. Hide or reword anything before then.</p>
       <div class="row-actions">
         <form method="post" action="/api/admin/social"><input type="hidden" name="action" value="queue" /><button class="btn btn-sm">Check for new posts now</button></form>

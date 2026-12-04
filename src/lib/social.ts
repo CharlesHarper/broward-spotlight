@@ -8,7 +8,8 @@
 import { CITY_NAMES, categoryLabel, plainDisposition, plainInspectionType } from './shared';
 import { cityPhotoUrl } from '../data/cities';
 import { inspectionWindow } from './digest';
-import { eventDay } from './citynews';
+import { eventDay, GRIM } from './citynews';
+import { nameKey } from './vet';
 import type { Card } from './card';
 
 export interface SocialPost { id: number; guid: string; kind: string; title: string; description: string; link: string; image: string | null; post_at: string; hidden: number; created_at: string; card: string | null }
@@ -26,7 +27,7 @@ export async function ensureSocial(db: D1Database) {
 /** Posting times each day, Eastern time (hours). */
 export const SLOTS_ET = [8.5, 11, 13, 15.5, 18, 20];
 /** Most posts of a kind in one day: keeps news from crowding out local business posts, and keeps the page from reading like a list of complaints. */
-const PER_DAY: Record<string, number> = { news: 2, case: 1 };
+const PER_DAY: Record<string, number> = { news: 2, case: 1, clean: 1, added: 1 };
 
 const sql = (d: Date) => d.toISOString().replace('T', ' ').slice(0, 19);
 const fromSql = (s: string) => new Date(s.replace(' ', 'T') + 'Z');
@@ -175,7 +176,15 @@ export async function queueSocial(db: D1Database, site: string) {
       (SELECT p.key FROM photos p WHERE p.business_id = b.id AND p.status = 'live' ORDER BY p.id LIMIT 1) AS photo
     FROM businesses b WHERE b.claimed = 1 AND b.status = 'active' AND b.city_slug IS NOT NULL
       AND EXISTS (SELECT 1 FROM claims c WHERE c.business_id = b.id AND c.status = 'approved' AND c.created_at >= datetime('now', '-14 days'))`).all<any>();
-  const claimC: Candidate[] = claims.filter((b) => CITY_NAMES[b.city_slug]).map((b) => {
+  // One post per business: the county can list one company twice (a license each), and an owner may verify both.
+  const { results: recentClaimPosts } = await db.prepare(`SELECT title FROM social_queue WHERE kind IN ('claim', 'added') AND created_at >= datetime('now', '-30 days')`).all<{ title: string }>();
+  const postedNames = new Set<string>();
+  const claimC: Candidate[] = claims.filter((b) => {
+    const k = nameKey(b.name);
+    if (!CITY_NAMES[b.city_slug] || postedNames.has(k) || recentClaimPosts.some((p) => p.title.includes(b.name))) return false;
+    postedNames.add(k);
+    return true;
+  }).map((b) => {
     const city = CITY_NAMES[b.city_slug];
     const guid = `claimed-${b.id}`;
     const kind = b.category && b.category !== 'other' ? categoryLabel(b.category).toLowerCase() : '';
@@ -201,6 +210,7 @@ export async function queueSocial(db: D1Database, site: string) {
   const cityDone = new Set(recentNews.map((r) => r.link.match(/\/city\/([^/]+)\//)?.[1] ?? (r.link.endsWith('/news') ? 'broward' : null)).filter(Boolean));
   const newsC: Candidate[] = [];
   for (const n of news) {
+    if (GRIM.test(n.title)) continue;
     const county = n.city_slug === 'broward';
     const city = county ? 'Broward' : CITY_NAMES[n.city_slug]; if (!city || cityDone.has(n.city_slug)) continue;
     const station = /news|nbc|wsvn|local 10/i.test(n.source ?? '') && !/^(city|town|village) of/i.test(n.source ?? '');
@@ -214,6 +224,74 @@ export async function queueSocial(db: D1Database, site: string) {
   }
   const seenNews = await known(newsC.map((c) => c.guid));
   for (const c of newsC) if (!seenNews.has(c.guid)) add(c, 0);
+
+  // 3b. Spotless inspections: a routine state food inspection with zero violations. Good news restaurants want to share.
+  const { results: clean } = await db.prepare(`SELECT i.id, i.date, b.id AS bid, b.name, b.slug, b.city_slug, b.subtype, b.claimed,
+      (SELECT p.key FROM photos p WHERE p.business_id = b.id AND p.status = 'live' ORDER BY p.id LIMIT 1) AS photo
+    FROM inspections i JOIN businesses b ON b.id = i.business_id
+    WHERE i.date >= date('now', '-10 days') AND b.status = 'active' AND b.city_slug IS NOT NULL AND i.tone = 'ok'
+      AND COALESCE(i.total_violations, -1) = 0 AND UPPER(COALESCE(i.type, '')) LIKE 'ROUTINE%'
+    ORDER BY b.claimed DESC, (photo IS NOT NULL) DESC, i.date DESC LIMIT 60`).all<any>();
+  const cleanC: Candidate[] = [];
+  const cleanCity = new Set<string>();
+  for (const r of clean) {
+    const city = CITY_NAMES[r.city_slug]; if (!city || cleanCity.has(r.city_slug)) continue;   // spread across cities
+    cleanCity.add(r.city_slug);
+    const guid = `clean-${r.id}`, day = shortDate(r.date);
+    cleanC.push({ guid, kind: 'clean', link: `${site}/business/${r.slug}`, image: abs(r.photo ? `/photo/${r.photo}.jpg` : cityPhotoUrl(r.city_slug)),
+      card: { badge: 'SPOTLESS INSPECTION', tone: 'ok', headline: r.name, sub: `${city} · State inspection, ${day}`, city: r.city_slug, photoKey: r.photo ?? undefined,
+        detail: 'Zero violations on a routine Florida food inspection. That doesn\'t happen every day.' },
+      title: pick(guid, [
+        `Spotless: ${r.name} in ${city} passed its ${day} state food inspection with zero violations.`,
+        `Zero violations: ${r.name} (${city}) aced its routine state inspection on ${day}.`,
+        `Shout-out to ${r.name} in ${city}: a perfect state food inspection on ${day}, not one violation.`,
+      ]),
+      description: `Florida inspectors visit every restaurant at least once or twice a year, and a clean report with no violations at all is worth celebrating. See its inspection history:` });
+  }
+  const seenClean = await known(cleanC.map((c) => c.guid));
+  for (const c of cleanC.slice(0, 8)) if (!seenClean.has(c.guid)) add(c, 3);
+
+  // 3c. Just added: businesses that listed themselves through "Add your business" and were confirmed by their own website.
+  const { results: added } = await db.prepare(`SELECT b.id, b.name, b.slug, b.city_slug, b.category, b.description FROM businesses b
+    WHERE b.source = 'owner' AND b.status = 'active' AND b.city_slug IS NOT NULL AND b.created_at >= datetime('now', '-10 days') ORDER BY b.created_at DESC LIMIT 20`).all<any>();
+  const addedC: Candidate[] = added.filter((b) => {
+    const k = nameKey(b.name);
+    if (!CITY_NAMES[b.city_slug] || postedNames.has(k) || recentClaimPosts.some((p) => p.title.includes(b.name))) return false;
+    postedNames.add(k);
+    return true;
+  }).map((b) => {
+    const city = CITY_NAMES[b.city_slug], cat = b.category && b.category !== 'other' ? categoryLabel(b.category) : '';
+    const guid = `added-${b.id}`;
+    return { guid, kind: 'added', link: `${site}/business/${b.slug}`, image: abs(cityPhotoUrl(b.city_slug)),
+      card: { badge: 'JUST ADDED', tone: 'spot', headline: b.name, sub: cat ? `${city} · ${cat}` : city, city: b.city_slug,
+        detail: b.description ? firstSentence(b.description, 200) : `A ${cat ? cat.toLowerCase() + ' ' : ''}business in ${city}, now on Broward Spotlight.` },
+      title: pick(guid, [`Just added to Broward Spotlight: ${b.name} in ${city}.`, `New on the directory: ${b.name}${cat ? `, ${cat.toLowerCase()}` : ''} in ${city}.`]),
+      description: `${b.description ? firstSentence(b.description) + ' ' : ''}Contact details and more:` };
+  });
+  const seenAdded = await known([...addedC.map((c) => c.guid), ...addedC.map((c) => c.guid.replace('added-', 'claimed-'))]);
+  for (const c of addedC) if (!seenAdded.has(c.guid) && !seenAdded.has(c.guid.replace('added-', 'claimed-'))) add(c, 4);
+
+  // 3d. Thursday and Friday: what's on this weekend across Broward, one pick per city.
+  const etNow = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
+  if (etNow.getDay() === 4 || etNow.getDay() === 5) {
+    const sat = new Date(etNow.getTime() + ((6 - etNow.getDay()) * 864e5));
+    const satS = sat.toISOString().slice(0, 10), monS = new Date(sat.getTime() + 2 * 864e5).toISOString().slice(0, 10);
+    const { results: wk } = await db.prepare(`SELECT i.city_slug, i.title, i.starts_at FROM city_items i WHERE i.kind = 'event' AND i.starts_at >= ? AND i.starts_at < ?
+      AND NOT (i.title LIKE '%meeting%' OR i.title LIKE '%board%' OR i.title LIKE '%committee%' OR i.title LIKE '%hearing%' OR i.title LIKE '%agenda%' OR i.title LIKE '%workshop%' OR i.title LIKE '%registration%' OR i.title LIKE '%closed%')
+      ORDER BY i.starts_at LIMIT 300`).bind(satS, monS).all<{ city_slug: string; title: string; starts_at: string }>();
+    const perCity = new Map<string, { title: string; starts_at: string }>();
+    for (const e of wk) if (CITY_NAMES[e.city_slug] && !perCity.has(e.city_slug)) perCity.set(e.city_slug, e);
+    const picks = [...perCity.entries()].slice(0, 6);
+    if (picks.length >= 3) {
+      const guid = `weekend-${satS}`;
+      const line = picks.slice(0, 4).map(([c, e]) => `${e.title} (${CITY_NAMES[c]}, ${eventDay(e.starts_at).replace(/,.*$/, '')})`);
+      const c: Candidate = { guid, kind: 'weekend', link: `${site}/news`, image: `${site}/og.png`,
+        card: { badge: 'THIS WEEKEND', tone: 'spot', headline: 'This weekend in Broward', sub: `${wk.length} events on city calendars`, detail: picks.slice(0, 3).map(([c2, e]) => `${e.title} · ${CITY_NAMES[c2]}`).join(' · ') },
+        title: `This weekend in Broward: ${line.join(', ')}${perCity.size > 4 ? ` and more in ${perCity.size - 4} other cities` : ''}.`,
+        description: `Everything on Broward's city calendars this weekend, with times and places:` };
+      if (!(await known([guid])).has(guid)) add(c, 1);
+    }
+  }
 
   // 4. Once a week (from Monday): the countywide inspection roundup and the busiest city calendars.
   const week = etDate(new Date(now.getTime() - ((now.getUTCDay() + 6) % 7) * 864e5));
@@ -250,7 +328,7 @@ export async function queueSocial(db: D1Database, site: string) {
   for (const c of weekly) if (!seenWeekly.has(c.guid)) add(c, 4);
 
   if (stmts.length) await db.batch(stmts);
-  return { read: inspC.length + claimC.length + newsC.length + weekly.length, kept: stmts.length, note: `queued ${stmts.length} social posts` };
+  return { read: inspC.length + claimC.length + newsC.length + weekly.length + cleanC.length + addedC.length, kept: stmts.length, note: `queued ${stmts.length} social posts` };
 }
 
 /** Posts whose time has come, newest first, for the Social Planner feed. */

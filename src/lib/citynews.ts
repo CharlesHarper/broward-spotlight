@@ -310,7 +310,7 @@ const STATIONS: { source: string; url: string; browardOnly: boolean }[] = [
   { source: 'Local 10 News', url: 'https://www.local10.com/arc/outboundfeeds/rss/', browardOnly: false },
   { source: 'NBC 6 South Florida', url: 'https://www.nbcmiami.com/?rss=y&most_recent=y', browardOnly: false },
 ];
-const GRIM = /\b(shot|shoot|shooting|gunfire|gunman|killed|kill|murder|homicide|stabb|dead|death|dies|died|fatal|body|bodies|arrest|charged|sentenced|suspect|robbery|assault|sex|abuse|overdose|drown|missing|manhunt|carjack|police chase|crash)/i;
+export const GRIM = /\b(shot|shoot|shooting|gunfire|gunman|killed|kill|murder|homicide|stabb|dead|death|dies|died|fatal|body|bodies|arrest|charged|sentenced|suspect|robbery|assault|sex|abuse|overdose|drown|missing|manhunt|carjack|police chase|crash|kidnap|rape|molest|tiroteo|disparo|dispara|balead|baleo|asesin|homicidio|muert|mata\b|matan|mató|apuñal|acusan|acusado|arrestad|arresto|detenid|sospechos|robo\b|asalt|secuestr|accidente|choque|ahogad|desaparecid|violaci|abuso|herid|víctima|policía)/i;
 // Longest names first so "North Lauderdale" wins over "Lauderdale". Words that are also ordinary words need a place cue.
 const PLACES: [RegExp, string][] = Object.entries({
   'lauderdale-by-the-sea': 'Lauderdale[- ]By[- ]The[- ]Sea', 'north-lauderdale': 'North Lauderdale', 'lauderdale-lakes': 'Lauderdale Lakes',
