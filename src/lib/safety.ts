@@ -148,8 +148,19 @@ export function fhpTime(s: string, now = new Date()): string | null {
   return past.length ? past[past.length - 1] : opts[0];
 }
 
+const PHONE_GLOB = (col: string) => `${col} GLOB '*[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]*' OR ${col} GLOB '*[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*'`;
+/** Housekeeping that must happen whether or not FHP answers: one row per incident, no phone numbers, two weeks kept. */
+async function tidyRoadIncidents(db: D1Database) {
+  await db.batch([
+    db.prepare(`DELETE FROM road_incidents WHERE first_seen < datetime('now', '-14 days')`),
+    db.prepare(`DELETE FROM road_incidents WHERE id NOT IN (SELECT MAX(id) FROM road_incidents GROUP BY reported_at, type)`),
+    ...['road', 'near', 'remarks'].map((col) => db.prepare(`UPDATE road_incidents SET ${col} = NULL WHERE ${PHONE_GLOB(col)}`)),
+  ]);
+}
+
 export async function refreshRoadIncidents(db: D1Database) {
   await ensureRoadIncidents(db);
+  await tidyRoadIncidents(db);
   const html = await get('https://trafficincidents.flhsmv.gov/SmartWebClient/CadView.aspx');
   if (!html) return { read: 0, kept: 0, note: 'FHP list unavailable' };
   const rows = [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)]
@@ -171,11 +182,8 @@ export async function refreshRoadIncidents(db: D1Database) {
   // Gone from FHP's list means cleared: everything still listed was just stamped with this run's time.
   const runStart = new Date(Date.now() - 2000).toISOString().slice(0, 19).replace('T', ' ');
   stmts.push(db.prepare(`UPDATE road_incidents SET cleared_at = datetime('now') WHERE cleared_at IS NULL AND last_seen < ?`).bind(runStart));
-  stmts.push(db.prepare(`DELETE FROM road_incidents WHERE first_seen < datetime('now', '-14 days')`));
-  // One row per incident (rows saved under the older, location-based key), and no phone numbers in what's stored.
-  stmts.push(db.prepare(`DELETE FROM road_incidents WHERE id NOT IN (SELECT MAX(id) FROM road_incidents GROUP BY reported_at, type)`));
-  for (const col of ['road', 'near', 'remarks']) stmts.push(db.prepare(`UPDATE road_incidents SET ${col} = NULL WHERE ${col} GLOB '*[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]*' OR ${col} GLOB '*[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*'`));
   await db.batch(stmts);
+  await tidyRoadIncidents(db);
   return { read: rows.length, kept: rows.length, note: `${rows.length} open Broward incidents on FHP's list` };
 }
 
@@ -187,7 +195,11 @@ export async function roadIncidents(db: D1Database, opts: { city?: string | null
   if (opts.openOnly) where.push('cleared_at IS NULL');
   const { results } = await db.prepare(`SELECT * FROM road_incidents WHERE ${where.join(' AND ')} ORDER BY (cleared_at IS NULL) DESC, reported_at DESC LIMIT ?`)
     .bind(...vals, opts.limit ?? 100).all<RoadIncident>().catch(() => ({ results: [] as RoadIncident[] }));
-  return results;
+  // Shown even before the importer tidies up: one row per incident (the open one wins), and never a phone number.
+  const phone = /\(?\b\d{3}\)?[-. ]?\d{3}[-. ]\d{4}\b|\b\d{10}\b/g;
+  const seen = new Set<string>();
+  return results.filter((r) => { const k = `${r.reported_at}|${r.type}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .map((r) => ({ ...r, road: r.road?.replace(phone, '').trim() || null, near: r.near?.replace(phone, '').trim() || null, remarks: r.remarks?.replace(phone, '').trim() || null }));
 }
 
 // ---------------- National Weather Service alerts ----------------
