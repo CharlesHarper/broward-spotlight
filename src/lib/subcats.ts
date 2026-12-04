@@ -240,3 +240,25 @@ export async function subcatCityCounts(db: D1Database, category: string): Promis
   await db.prepare(`INSERT INTO import_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(key, JSON.stringify({ at: Date.now(), counts })).run();
   return counts;
 }
+
+/** Every category's per-city trade counts from the daily cache only (one read, never rebuilds), for the links on busy pages. */
+export async function cachedTradeCounts(db: D1Database): Promise<Record<string, Record<string, Record<string, number>>>> {
+  const { results } = await db.prepare(`SELECT key, value FROM import_state WHERE key LIKE 'subcat_city_counts:%'`).all<{ key: string; value: string }>().catch(() => ({ results: [] as { key: string; value: string }[] }));
+  const out: Record<string, Record<string, Record<string, number>>> = {};
+  for (const r of results) { try { out[r.key.slice('subcat_city_counts:'.length)] = (JSON.parse(r.value) as { counts: Record<string, Record<string, number>> }).counts ?? {}; } catch { /* skip */ } }
+  return out;
+}
+
+/** The trade pages a city has enough listings for, biggest first: [{ category, sub, label, n, href }]. */
+export function cityTradeLinks(all: Record<string, Record<string, Record<string, number>>>, city: string, opts: { category?: string; limit?: number } = {}) {
+  const rows: { category: string; slug: string; label: string; n: number; href: string }[] = [];
+  for (const [category, byCity] of Object.entries(all)) {
+    if (opts.category && category !== opts.category) continue;
+    for (const [s, n] of Object.entries(byCity[city] ?? {})) {
+      const sc = findSubcat(category, s);
+      if (!sc || !isLocalTrade(category, sc) || n < TRADE_PAGE_MIN) continue;
+      rows.push({ category, slug: s, label: tradeName(category, sc), n, href: `/city/${city}/${category}/${s}` });
+    }
+  }
+  return rows.sort((a, b) => b.n - a.n).slice(0, opts.limit ?? 50);
+}

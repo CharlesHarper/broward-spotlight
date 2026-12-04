@@ -10,7 +10,7 @@ import CategoryIcon from '../../components/CategoryIcon.astro';
 import { categoryLabel, CITY_NAMES, titleCase, plainDisposition, plainInspectionType } from '../../lib/shared';
 import { mapsKey } from '../../lib/google';
 import { env, fmtDate, fmtPhone, telHref, mapsUrl } from '../../lib/util';
-import { subcatOf, isLocalTrade, tradeName } from '../../lib/subcats';
+import { subcatOf, isLocalTrade, tradeName, cachedTradeCounts, cityTradeLinks, TRADE_PAGE_MIN } from '../../lib/subcats';
 
 const e = env(Astro.locals);
 const b = await getBusiness(e.DB, Astro.params.slug!);
@@ -93,7 +93,18 @@ const pageTitle = isFood && d.inspections.length
   : (`${b.name} – ${typeLabel} in ${place}`.length <= 62 ? `${b.name} – ${typeLabel} in ${place}` : `${b.name}, ${place}`);
 const sub = subcatOf(b.category, b.subtype, b.name);
 // Its trade in its own city when that page exists ("Plumbers in Davie"), otherwise the countywide trade page.
-const tradeHref = sub ? (b.city_slug && CITY_NAMES[b.city_slug] && isLocalTrade(b.category, sub) ? `/city/${b.city_slug}/${b.category}/${sub.slug}` : `/category/${b.category}/${sub.slug}`) : null;
+const allTrades = hasCity ? await cachedTradeCounts(e.DB) : {};
+const tradeKnown = !!allTrades[b.category];
+// A city trade page with too few listings isn't worth sending people (or search engines) to: use the countywide one.
+const cityTradeOk = !!(sub && b.city_slug && CITY_NAMES[b.city_slug] && isLocalTrade(b.category, sub)
+  && (!tradeKnown || (allTrades[b.category]?.[b.city_slug]?.[sub.slug] ?? 0) >= TRADE_PAGE_MIN));
+const tradeHref = sub ? (cityTradeOk ? `/city/${b.city_slug}/${b.category}/${sub.slug}` : `/category/${b.category}/${sub.slug}`) : null;
+// "Popular in Davie": this city's biggest trade pages, its own category first, so every listing links into them.
+const popular = hasCity ? (() => {
+  const same = cityTradeLinks(allTrades, b.city_slug!, { category: b.category, limit: 8 }).filter((t) => t.slug !== sub?.slug || t.category !== b.category);
+  const others = cityTradeLinks(allTrades, b.city_slug!, { limit: 30 }).filter((t) => t.category !== b.category).slice(0, Math.max(4, 12 - same.length));
+  return [...same, ...others];
+})() : [];
 // Plain questions and answers, built only from facts already on this page.
 const faq: { q: string; a: string }[] = [];
 if (cityName) faq.push(serving
@@ -356,6 +367,15 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
         <div class="section-head"><h2>More {categoryLabel(b.category).toLowerCase()} in {cityName}</h2><a href={`/city/${b.city_slug}/${b.category}`}>See all</a></div>
         {sub && <p class="small" style="margin:-6px 0 12px"><a href={`/category/${b.category}/${sub.slug}`}>All {sub.label.toLowerCase()} in Broward County</a></p>}
         <div class="grid">{more.map((m) => <ListingCard b={m} />)}</div>
+      </section>
+    )}
+    {popular.length > 0 && (
+      <section class="stack" style="margin-top:32px">
+        <h2 style="font-size:20px">Popular in {cityName}</h2>
+        <nav class="chips" aria-label={`Popular kinds of businesses in ${cityName}`}>
+          {popular.map((t) => <a class="chip" href={t.href}>{t.label} <span class="n">{t.n.toLocaleString()}</span></a>)}
+          <a class="chip" href={`/city/${b.city_slug}`}>Everything in {cityName}</a>
+        </nav>
       </section>
     )}
   </div>

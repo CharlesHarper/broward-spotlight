@@ -26,6 +26,7 @@ import { hgsCheckBatch } from '../../src/lib/hgs';
 import { recheckUnverified } from '../../src/lib/vet';
 import { refreshBso, refreshRoadIncidents, refreshWeatherAlerts } from '../../src/lib/safety';
 import { dedupeListings } from '../../src/lib/merge';
+import { sitePagePaths } from '../../src/lib/pagelist';
 import { queueSocial } from '../../src/lib/social';
 import { hgsAutopilot } from '../../src/lib/hgspreview';
 
@@ -247,8 +248,30 @@ async function pingIndexNow(env: Env) {
     .bind(urlList.length, res.ok ? urlList.length : 0, `IndexNow answered ${res.status}`).run();
 }
 
+// Every hub page (cities, trades in cities, inspections, news, traffic) every two weeks, in its own request so a
+// refusal here never holds back the daily list of changed listings.
+async function pingIndexNowPages(env: Env) {
+  const key = (env as unknown as { INDEXNOW_KEY?: string }).INDEXNOW_KEY;
+  if (!key || !env.SITE_URL) return;
+  const st = await env.DB.prepare(`SELECT key, value FROM import_state WHERE key IN ('indexnow_pages_at', 'indexnow_pages_tried_at')`).all<{ key: string; value: string }>();
+  const at = (k: string) => { const v = st.results.find((r) => r.key === k)?.value; return v ? Date.parse(v) : 0; };
+  if (Date.now() - at('indexnow_pages_at') < 14 * 864e5 || Date.now() - at('indexnow_pages_tried_at') < 864e5) return;
+  const site = env.SITE_URL.replace(/\/$/, '');
+  const urlList = (await sitePagePaths(env.DB)).slice(0, 9500).map((u) => `${site}${u}`);
+  const res = await fetch('https://api.indexnow.org/indexnow', {
+    method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' },
+    body: JSON.stringify({ host: new URL(site).hostname, key, keyLocation: `${site}/${key}.txt`, urlList }),
+  });
+  const now = new Date().toISOString();
+  await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = datetime('now')`)
+    .bind(res.ok ? 'indexnow_pages_at' : 'indexnow_pages_tried_at', now).run();
+  await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('indexnow', datetime('now'), datetime('now'), ?, ?, ?)`)
+    .bind(urlList.length, res.ok ? urlList.length : 0, `Hub pages: IndexNow answered ${res.status}`).run();
+}
+
 async function routine(env: Env) {
   try { await pingIndexNow(env); } catch (e) { console.log('indexnow failed', String(e)); }
+  try { await pingIndexNowPages(env); } catch (e) { console.log('indexnow pages failed', String(e)); }
   // City news and events from official city websites. Each run refreshes a few cities that are due.
   try {
     const started0 = new Date().toISOString().replace('T', ' ').slice(0, 19);

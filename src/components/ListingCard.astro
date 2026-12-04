@@ -10,7 +10,7 @@ const type = b.subtype ?? '';
 ---
 <a class:list={['card', 'lcard', { 'is-featured': featured }]} href={`/business/${b.slug}`}>
   <span class:list={['thumb', `tint-${b.category}`]}>
-    {b.photo_key ? <img src={`/photo/${b.photo_key}.jpg`} alt="" loading="lazy" decoding="async" /> : <CategoryIcon slug={b.category} size={26} />}
+    {b.photo_key ? <img src={`/photo/${b.photo_key}.jpg`} alt="" width="56" height="56" loading="lazy" decoding="async" /> : <CategoryIcon slug={b.category} size={26} />}
   </span>
   <span class="lcard-body">
     {featured && <span class="badge badge-featured" style="justify-self:start">Featured</span>}

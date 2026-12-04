@@ -26,9 +26,31 @@ const cities = (await env(Astro.locals).DB.prepare(`SELECT c.slug, c.name, COUNT
 const total = Object.values(r.tones).reduce((a, b) => a + b, 0);
 const byDate = new Map<string, typeof r.items>();
 for (const i of r.items) { const k = i.date; byDate.set(k, [...(byDate.get(k) ?? []), i]); }
+const site = env(Astro.locals).SITE_URL.replace(/\/$/, '');
+const desc = 'Every Broward County restaurant warning and emergency order from the last two weeks of Florida DBPR inspection records, updated weekly.';
+const latestDate = r.items[0]?.date ?? null;
+const faq = [
+  { q: 'Who inspects restaurants in Broward County?', a: 'The Florida Department of Business and Professional Regulation (DBPR), Division of Hotels and Restaurants, inspects restaurants, food trucks and caterers across Broward County. This page shows the results that ended in a warning, a follow-up problem or a closure, in plain words.' },
+  ...(total ? [{ q: 'How many Broward restaurants passed inspection recently?', a: `Since ${fmtDate(r.since)}, Florida inspectors made ${total.toLocaleString()} food service inspections in Broward County. ${(r.tones.ok ?? 0).toLocaleString()} passed or had every problem fixed on the follow-up visit, ${(r.tones.warn ?? 0).toLocaleString()} ended with a warning or follow-up, and ${r.closed.toLocaleString()} ${r.closed === 1 ? 'business was' : 'businesses were'} ordered closed.` }] : []),
+  { q: 'What does "Emergency Order recommended" mean?', a: plainDisposition('Emergency Order recommended')?.long ?? 'The inspector found conditions serious enough to order the business closed until it passes a follow-up inspection.' },
+  { q: 'What does "Warning Issued" mean?', a: plainDisposition('Warning Issued')?.long ?? 'The inspector found violations and set a deadline to fix them before a follow-up visit.' },
+];
+const jsonld = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    { '@type': 'Dataset', name: 'Broward County restaurant inspection results', description: desc, url: `${site}/inspections`,
+      creator: { '@type': 'Organization', name: 'Broward Spotlight', url: site }, isBasedOn: 'https://www2.myfloridalicense.com/hotels-restaurants/public-records/',
+      spatialCoverage: 'Broward County, Florida', ...(latestDate ? { dateModified: latestDate } : {}) },
+    { '@type': 'FAQPage', mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) },
+    { '@type': 'BreadcrumbList', itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Broward County', item: `${site}/` },
+      { '@type': 'ListItem', position: 2, name: 'Restaurant inspections', item: `${site}/inspections` },
+    ] },
+  ],
+};
 Astro.response.headers.set('Cache-Control', 'public, max-age=600');
 ---
-<Base title="Broward restaurant inspection report" description="Every Broward County restaurant warning and emergency order from the last two weeks of Florida DBPR inspection records, updated weekly." search>
+<Base title="Broward restaurant inspection report" description={desc} canonical={`${site}/inspections`} jsonld={jsonld} search>
   <div class="wrap stack-lg">
     <header class="stack" style="max-width:760px">
       <p class="label">Updated weekly from state records</p>
@@ -76,6 +98,10 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
       </section>
     ))}
     {r.items.length === 0 && <p class="notice">No warnings or emergency orders in this period's records.</p>}
+    <section class="stack" id="faq" style="max-width:780px">
+      <h2>Questions people ask</h2>
+      {faq.map((f) => <details class="panel"><summary><strong>{f.q}</strong></summary><p style="margin-top:8px">{f.a}</p></details>)}
+    </section>
     <p class="small muted">Source: Florida Department of Business and Professional Regulation, Division of Hotels and Restaurants, food service inspection data. Records can lag behind corrections; see each listing for its full history.</p>
     <Subscribe source="inspections" title="Broward restaurant inspections, by email"
       lead="One email every Thursday: how many Broward restaurants passed, got warnings or were ordered closed that week, with a link to the full list, plus this weekend's events and city news. Free. Unsubscribe any time." />
