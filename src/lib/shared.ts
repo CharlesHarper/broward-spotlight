@@ -110,6 +110,17 @@ export function dispositionTone(disposition: string | null | undefined): Tone {
  */
 export const closedSql = (col = 'disposition') => `((UPPER(${col}) LIKE '%EMERGENCY ORDER%' OR UPPER(${col}) LIKE '%EMERGENCY CLOSURE%') AND UPPER(${col}) NOT LIKE '%COMPLIED%' AND UPPER(${col}) NOT LIKE '%EXTENSION%')`;
 
+/**
+ * "Spotless": a clean FIRST visit. A routine inspection that ended "Inspection Completed - No Further Action" with zero
+ * violations. A recheck that found earlier violations fixed ("Call Back - Complied") is also filed as type "Routine" with
+ * zero violations, and is NOT spotless. Every page, badge, email and social post uses these two, so they can't drift apart.
+ */
+export const SPOTLESS_SQL = (a: string) =>
+  `(COALESCE(${a}.total_violations, -1) = 0 AND UPPER(COALESCE(${a}.type, '')) LIKE 'ROUTINE%' AND UPPER(COALESCE(${a}.disposition, '')) LIKE '%NO FURTHER ACTION%')`;
+export const isSpotless = (i: { total_violations?: number | string | null; type?: string | null; disposition?: string | null } | null | undefined) =>
+  !!i && i.total_violations !== null && i.total_violations !== undefined && Number(i.total_violations) === 0
+  && /^ROUTINE/i.test(i.type ?? '') && /NO FURTHER ACTION/i.test(i.disposition ?? '');
+
 export function plainDisposition(disposition: string | null | undefined): { short: string; long: string } | null {
   const d = (disposition ?? '').toUpperCase().replace(/\s+/g, ' ');
   if (!d) return null;

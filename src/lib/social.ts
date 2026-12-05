@@ -5,14 +5,14 @@
  * never floods. HighLevel's Social Planner reads /feeds/social.xml and publishes each post once its time comes.
  * Each queued post can be hidden in /admin/social before it goes out.
  */
-import { CITY_NAMES, categoryLabel, plainDisposition, plainInspectionType } from './shared';
+import { CITY_NAMES, categoryLabel, plainDisposition, plainInspectionType, SPOTLESS_SQL, isSpotless } from './shared';
 import { cityPhotoUrl } from '../data/cities';
 import { inspectionWindow } from './digest';
 import { eventDay, GRIM } from './citynews';
 import { nameKey } from './vet';
 import type { Card } from './card';
 
-export interface SocialPost { id: number; guid: string; kind: string; title: string; description: string; link: string; image: string | null; post_at: string; hidden: number; created_at: string; card: string | null }
+export interface SocialPost { id: number; guid: string; kind: string; title: string; description: string; link: string; image: string | null; post_at: string; hidden: number; created_at: string; card: string | null; held?: string | null }
 
 export async function ensureSocial(db: D1Database) {
   await db.batch([
@@ -22,6 +22,8 @@ export async function ensureSocial(db: D1Database) {
   ]);
   // Added later: what the post's picture says (JSON). Fails harmlessly once the column exists.
   await db.prepare(`ALTER TABLE social_queue ADD COLUMN card TEXT`).run().catch(() => {});
+  // Why a post was held back automatically (the fact check below), shown in admin.
+  await db.prepare(`ALTER TABLE social_queue ADD COLUMN held TEXT`).run().catch(() => {});
 }
 
 /** Posting times each day, Eastern time (hours). */
@@ -229,8 +231,8 @@ export async function queueSocial(db: D1Database, site: string) {
   const { results: clean } = await db.prepare(`SELECT i.id, i.date, b.id AS bid, b.name, b.slug, b.city_slug, b.subtype, b.claimed,
       (SELECT p.key FROM photos p WHERE p.business_id = b.id AND p.status = 'live' ORDER BY p.id LIMIT 1) AS photo
     FROM inspections i JOIN businesses b ON b.id = i.business_id
-    WHERE i.date >= date('now', '-10 days') AND b.status = 'active' AND b.city_slug IS NOT NULL AND i.tone = 'ok'
-      AND COALESCE(i.total_violations, -1) = 0 AND UPPER(COALESCE(i.type, '')) LIKE 'ROUTINE%' AND UPPER(COALESCE(i.disposition, '')) LIKE '%NO FURTHER ACTION%'
+    WHERE i.date >= date('now', '-10 days') AND b.status = 'active' AND b.city_slug IS NOT NULL AND ${SPOTLESS_SQL('i')}
+      AND i.id = (SELECT i2.id FROM inspections i2 WHERE i2.business_id = b.id ORDER BY i2.date DESC, i2.id DESC LIMIT 1)
     ORDER BY b.claimed DESC, (photo IS NOT NULL) DESC, i.date DESC LIMIT 60`).all<any>();
   const cleanC: Candidate[] = [];
   const cleanCity = new Set<string>();
@@ -328,7 +330,11 @@ export async function queueSocial(db: D1Database, site: string) {
   for (const c of weekly) if (!seenWeekly.has(c.guid)) add(c, 4);
 
   if (stmts.length) await db.batch(stmts);
-  return { read: inspC.length + claimC.length + newsC.length + weekly.length + cleanC.length + addedC.length, kept: stmts.length, note: `queued ${stmts.length} social posts` };
+  // Fact-check everything still waiting to go out (it's checked again the moment it's due), so admin shows held posts early.
+  const { results: waiting } = await db.prepare(`SELECT * FROM social_queue WHERE hidden = 0 AND post_at > datetime('now', '-10 days') ORDER BY post_at LIMIT 40`).all<SocialPost>();
+  const ok = await factCheck(db, waiting);
+  const held = waiting.length - ok.length;
+  return { read: inspC.length + claimC.length + newsC.length + weekly.length + cleanC.length + addedC.length, kept: stmts.length, note: `queued ${stmts.length} social posts${held ? `; held back ${held} that failed the fact check` : ''}` };
 }
 
 /** Posts whose time has come, newest first, for the Social Planner feed. */
@@ -336,7 +342,57 @@ export async function duePosts(db: D1Database, limit = 40) {
   await ensureSocial(db);
   const { results } = await db.prepare(`SELECT * FROM social_queue WHERE hidden = 0 AND post_at <= datetime('now') AND post_at >= datetime('now', '-10 days')
     ORDER BY post_at DESC LIMIT ?`).bind(limit).all<SocialPost>();
-  return results;
+  return factCheck(db, results);
+}
+
+/**
+ * The last look before a post reaches Facebook and Instagram: is every fact in it still true in the records right now?
+ * Inspection posts are checked against the exact inspection they describe (a "spotless" post must be a clean first visit
+ * and still the business's latest inspection; a closure must really be a closure order, and so on); business posts against
+ * the listing. Anything that doesn't hold is held back automatically, with the reason, and never appears in the feed.
+ */
+export async function factCheck(db: D1Database, posts: SocialPost[]) {
+  const inspIds = new Map<number, SocialPost[]>(), bizIds = new Map<number, SocialPost[]>();
+  for (const p of posts) {
+    const m = p.guid.match(/^(clean|closed|case|reopen)-(\d+)$/), b = p.guid.match(/^(claimed|added)-(\d+)$/);
+    if (m) inspIds.set(Number(m[2]), [...(inspIds.get(Number(m[2])) ?? []), p]);
+    if (b) bizIds.set(Number(b[2]), [...(bizIds.get(Number(b[2])) ?? []), p]);
+  }
+  const fail = new Map<number, string>();
+  if (inspIds.size) {
+    const ids = [...inspIds.keys()];
+    const { results } = await db.prepare(`SELECT i.id, i.type, i.disposition, i.total_violations, b.status,
+        (SELECT i2.id FROM inspections i2 WHERE i2.business_id = i.business_id ORDER BY i2.date DESC, i2.id DESC LIMIT 1) AS latest_id
+      FROM inspections i JOIN businesses b ON b.id = i.business_id WHERE i.id IN (${ids.map(() => '?').join(',')})`).bind(...ids)
+      .all<{ id: number; type: string | null; disposition: string | null; total_violations: number | null; status: string; latest_id: number }>();
+    const byId = new Map(results.map((r) => [r.id, r]));
+    for (const [id, ps] of inspIds) for (const p of ps) {
+      const i = byId.get(id);
+      const plain = plainDisposition(i?.disposition)?.short;
+      const why = !i ? 'inspection record not found'
+        : i.status !== 'active' ? 'business no longer listed'
+        : p.kind === 'clean' ? (!isSpotless(i) ? `not a clean first visit (state's result: ${i.disposition}, ${i.total_violations ?? '?'} violations)` : i.latest_id !== id ? 'a newer inspection exists' : '')
+        : p.kind === 'closure' ? (plain !== 'Ordered closed' ? `not a closure order (state's result: ${i.disposition})` : '')
+        : p.kind === 'case' ? (plain !== 'State case recommended' && plain !== 'Recheck: state case recommended' ? `not a state case (state's result: ${i.disposition})` : '')
+        : p.kind === 'reopen' ? (plain !== 'Fixed and allowed to reopen' ? `not a reopening (state's result: ${i.disposition})` : '')
+        : '';
+      if (why) fail.set(p.id, why);
+    }
+  }
+  if (bizIds.size) {
+    const ids = [...bizIds.keys()];
+    const { results } = await db.prepare(`SELECT id, status, claimed FROM businesses WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<{ id: number; status: string; claimed: number }>();
+    const byId = new Map(results.map((r) => [r.id, r]));
+    for (const [id, ps] of bizIds) for (const p of ps) {
+      const b = byId.get(id);
+      const why = !b || b.status !== 'active' ? 'business no longer listed' : p.kind === 'claim' && !b.claimed ? 'listing is no longer verified' : '';
+      if (why) fail.set(p.id, why);
+    }
+  }
+  if (fail.size) {
+    await db.batch([...fail].map(([id, why]) => db.prepare(`UPDATE social_queue SET hidden = 1, held = ? WHERE id = ?`).bind(`Held back automatically: ${why}`, id)));
+  }
+  return posts.filter((p) => !fail.has(p.id));
 }
 
 export const postTime = (s: string) => fromSql(s);

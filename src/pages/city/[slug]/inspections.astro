@@ -7,7 +7,7 @@ import Status from '../../../components/Status.astro';
 import Subscribe from '../../../components/Subscribe.astro';
 import { cityRow } from '../../../lib/db';
 import { env, fmtDate } from '../../../lib/util';
-import { closedSql, plainInspectionType, type Tone } from '../../../lib/shared';
+import { closedSql, plainInspectionType, SPOTLESS_SQL, type Tone } from '../../../lib/shared';
 
 const e = env(Astro.locals);
 const db = e.DB;
@@ -30,8 +30,7 @@ const [tonesQ, countyQ, flaggedQ, closedQ, passedQ, latestQ, spotlessQ] = await 
   db.prepare(`SELECT MAX(i.date) AS latest FROM inspections i JOIN businesses b ON b.id = i.business_id WHERE b.city_slug = ?`).bind(slug),
   // Spotless: the business's most recent inspection was a routine one with zero violations, in the last 6 months.
   db.prepare(`SELECT i.*, b.name, b.slug FROM inspections i JOIN businesses b ON b.id = i.business_id
-    WHERE b.city_slug = ? AND b.status = 'active' AND i.date >= date('now', '-183 days') AND COALESCE(i.total_violations, -1) = 0
-      AND UPPER(COALESCE(i.type, '')) LIKE 'ROUTINE%' AND UPPER(COALESCE(i.disposition, '')) LIKE '%NO FURTHER ACTION%'
+    WHERE b.city_slug = ? AND b.status = 'active' AND i.date >= date('now', '-183 days') AND ${SPOTLESS_SQL('i')}
       AND i.date = (SELECT MAX(date) FROM inspections WHERE business_id = b.id)
     ORDER BY i.date DESC, b.name LIMIT 60`).bind(slug),
 ]);

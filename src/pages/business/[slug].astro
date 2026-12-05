@@ -7,7 +7,7 @@ import { getBusiness, businessDetail, related, isThin, whereOf } from '../../lib
 import ListingCard from '../../components/ListingCard.astro';
 import Subscribe from '../../components/Subscribe.astro';
 import CategoryIcon from '../../components/CategoryIcon.astro';
-import { categoryLabel, CITY_NAMES, titleCase, plainDisposition, plainInspectionType } from '../../lib/shared';
+import { categoryLabel, CITY_NAMES, titleCase, plainDisposition, plainInspectionType, isSpotless } from '../../lib/shared';
 import { mapsKey } from '../../lib/google';
 import { env, fmtDate, fmtPhone, telHref, mapsUrl } from '../../lib/util';
 import { subcatOf, isLocalTrade, tradeName, cachedTradeCounts, cityTradeLinks, TRADE_PAGE_MIN } from '../../lib/subcats';
@@ -62,7 +62,7 @@ const mapSrc = gKey && cityName && !serving
 // A plain-language summary built only from records on this page. Helps people, search engines and AI assistants alike.
 const latest = d.inspections[0];
 // Latest inspection a clean routine one in the last six months: worth saying, and linking to the city's spotless list.
-const spotless = !!latest && latest.total_violations === 0 && /^ROUTINE/i.test(latest.type ?? '') && /NO FURTHER ACTION/i.test(latest.disposition ?? '') && Date.parse(latest.date) > Date.now() - 183 * 864e5;
+const spotless = isSpotless(latest) && Date.parse(latest.date) > Date.now() - 183 * 864e5;
 const sentences: string[] = [
   `${b.name} is listed in ${cityName ?? 'Broward County'}, Florida under ${categoryLabel(b.category)}${b.subtype ? ` (${b.subtype.toLowerCase()})` : ''}.`,
 ];

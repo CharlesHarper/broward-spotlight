@@ -6,7 +6,7 @@
 // Only businesses with their own website (somewhere to put the badge), never big chains, never addresses set aside.
 import { BIG_NAMES, cleanEmail, mailServer } from './hgs';
 import { inSendingHours } from './sendhours';
-import { CITY_NAMES } from './shared';
+import { CITY_NAMES, SPOTLESS_SQL } from './shared';
 import { subcatOf, tradeName } from './subcats';
 
 export const FEATURED_PER_DAY = 15;
@@ -38,8 +38,7 @@ export async function sendFeaturedEmails(env: { DB: D1Database; GHL_WEBHOOK_URL?
         b.website, i.date AS insp_date
       FROM businesses b JOIN inspections i ON i.business_id = b.id
       WHERE ${notYet} AND COALESCE(CASE WHEN b.claimed = 1 THEN b.owner_email END, b.contact_email) IS NOT NULL
-        AND i.date >= ?1 AND COALESCE(i.total_violations, -1) = 0 AND UPPER(COALESCE(i.type, '')) LIKE 'ROUTINE%'
-        AND UPPER(COALESCE(i.disposition, '')) LIKE '%NO FURTHER ACTION%'
+        AND i.date >= ?1 AND ${SPOTLESS_SQL('i')}
         AND i.date = (SELECT MAX(date) FROM inspections WHERE business_id = b.id)
       ORDER BY i.date DESC LIMIT ?2`).bind(since, room * 4),
     db.prepare(`SELECT b.id, b.slug, b.name, b.city_slug, b.category, b.subtype, b.claimed, b.contact_email AS email, b.website, NULL AS insp_date

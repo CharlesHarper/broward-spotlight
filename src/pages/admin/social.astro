@@ -35,6 +35,7 @@ const slotText = SLOTS_ET.map((h) => `${Math.floor(h) % 12 || 12}:${h % 1 ? '30'
       {upcoming.map((p) => (
         <div class="panel stack" style={p.hidden ? 'opacity:.55' : ''}>
           <p class="small"><b>{when(p.post_at)}</b> · {KIND[p.kind] ?? p.kind}{p.hidden ? ' · HIDDEN' : ''} · <a href={p.link} target="_blank" rel="noopener">link</a>{p.image && <> · <a href={p.image} target="_blank" rel="noopener">image</a></>}</p>
+          {p.held && <p class="small" style="color:var(--alert, #b42318)">{p.held}</p>}
           <form method="post" action="/api/admin/social" class="stack">
             <input type="hidden" name="action" value="edit" /><input type="hidden" name="id" value={p.id} />
             <textarea name="title" rows="2" maxlength="280">{p.title}</textarea>
@@ -51,7 +52,7 @@ const slotText = SLOTS_ET.map((h) => `${Math.floor(h) % 12 || 12}:${h % 1 ? '30'
       <h2>Already out</h2>
       {posted.length === 0 && <p class="small">None yet.</p>}
       <ul class="small stack">
-        {posted.map((p) => <li><b>{when(p.post_at)}</b> · {KIND[p.kind] ?? p.kind}{p.hidden ? ' · hidden' : ''}: {p.title} <a href={p.link} target="_blank" rel="noopener">link</a></li>)}
+        {posted.map((p) => <li><b>{when(p.post_at)}</b> · {KIND[p.kind] ?? p.kind}{p.hidden ? ' · hidden' : ''}{p.held ? ` (${p.held})` : ''}: {p.title} <a href={p.link} target="_blank" rel="noopener">link</a></li>)}
       </ul>
     </section>
   </div>
