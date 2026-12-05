@@ -92,9 +92,9 @@ async function get(url: string, ms = 9000) {
     const r = await fetch(url, { headers: { 'user-agent': HGS_UA, accept: 'text/html,*/*' }, redirect: 'follow', signal: ctl.signal });
     const type = r.headers.get('content-type') ?? '';
     const body = type.includes('html') || type.includes('text') ? (await r.text()).slice(0, 1_500_000) : '';
-    return { ok: r.ok, status: r.status, url: r.url || url, html: body };
+    return { ok: r.ok, status: r.status, url: r.url || url, html: body, timeout: false };
   } catch {
-    return { ok: false, status: 0, url, html: '' };
+    return { ok: false, status: 0, url, html: '', timeout: ctl.signal.aborted };
   } finally { clearTimeout(t); }
 }
 
@@ -127,7 +127,16 @@ export async function checkSite(website: string) {
   if (!page.ok && start.startsWith('https://')) page = await get(start.replace('https://', 'http://'));
   const html = page.html;
   const parked = /(domain (is|may be) for sale|buy this domain|parked free|this domain has expired|account suspended|coming soon|under construction)/i.test(html) && html.length < 60_000;
-  if (!page.ok || html.length < 400 || parked) return { status: 'dead', issues: ['dead'], email: null, finalUrl: page.url, builder: null };
+  // Only call a site dead when it plainly is: no such domain or no server answering, a missing page or server error, or a
+  // parking page. A refusal (bot protection, 401/403/429), a slow answer, or a page built entirely in JavaScript means
+  // "we couldn't see it", which is not the same thing, so those are never pitched as down.
+  if (!parked) {
+    if (page.timeout || [401, 403, 406, 429].includes(page.status) || (page.status === 503 && /cloudflare|captcha|challenge/i.test(html))) {
+      return { status: 'blocked', issues: [] as string[], email: null, finalUrl: page.url, builder: null };
+    }
+    if (page.ok && html.length < 400) return { status: 'blocked', issues: [] as string[], email: null, finalUrl: page.url, builder: null };
+  }
+  if (!page.ok || parked) return { status: 'dead', issues: ['dead'], email: null, finalUrl: page.url, builder: null };
   if (/leadconnectorhq|msgsndr|gohighlevel/i.test(html)) return { status: 'on_ghl', issues: [] as string[], email: pickEmail(html, host), finalUrl: page.url, builder: 'HighLevel' };
   const issues: string[] = [];
   if (!/<meta[^>]+name=["']?viewport/i.test(html)) issues.push('no_mobile');
@@ -170,15 +179,17 @@ export async function hgsCheckBatch(db: D1Database, perRun = 10) {
     ]);
   }
   // Websites not checked in 30 days. Skip chains: a website shared by 3+ listings.
-  const { results } = await db.prepare(`SELECT b.id, b.website FROM businesses b LEFT JOIN hgs_prospects h ON h.business_id = b.id
+  const { results } = await db.prepare(`SELECT b.id, b.website, h.site_status AS prev FROM businesses b LEFT JOIN hgs_prospects h ON h.business_id = b.id
     WHERE b.status = 'active' AND b.website IS NOT NULL AND TRIM(b.website) != '' AND b.category NOT IN ${SKIP_CATS}
-      AND (h.business_id IS NULL OR (h.sent_at IS NULL AND h.checked_at < datetime('now', '-30 days')))
+      AND (h.business_id IS NULL OR (h.sent_at IS NULL AND (h.checked_at < datetime('now', '-30 days') OR (h.site_status = 'dead?' AND h.checked_at < datetime('now', '-12 hours')))))
       AND b.website NOT IN (SELECT website FROM businesses WHERE website IS NOT NULL AND TRIM(website) != '' GROUP BY website HAVING COUNT(*) >= 3)
-    ORDER BY h.business_id IS NOT NULL, b.claimed DESC, b.id LIMIT ?`).bind(perRun).all<{ id: number; website: string }>();
+    ORDER BY h.business_id IS NOT NULL, b.claimed DESC, b.id LIMIT ?`).bind(perRun).all<{ id: number; website: string; prev: string | null }>();
   const stmts: D1PreparedStatement[] = [];
   let weak = 0;
   for (const b of results) {
     const r = await checkSite(b.website);
+    // A site has to fail twice, at least 12 hours apart, before it's called dead ("dead?" waits for the second look).
+    if (r.status === 'dead' && b.prev !== 'dead?' && b.prev !== 'dead') { r.status = 'dead?'; r.issues = []; }
     if (r.status === 'weak' || r.status === 'dead') weak++;
     stmts.push(db.prepare(`INSERT INTO hgs_prospects (business_id, checked_at, site_status, final_url, score, issues, email, builder) VALUES (?, datetime('now'), ?, ?, ?, ?, ?, ?)
       ON CONFLICT(business_id) DO UPDATE SET checked_at = excluded.checked_at, site_status = excluded.site_status, final_url = excluded.final_url, score = excluded.score,

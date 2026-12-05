@@ -5,7 +5,7 @@ import { CITY_NAMES, categoryLabel } from '../../lib/shared';
 import { ensureHgs, hgsPost, ISSUES } from '../../lib/hgs';
 import { subcatOf } from '../../lib/subcats';
 import type { SiteData } from '../../lib/sitegrab';
-import { previewServices, tradeDefaults } from '../../lib/hgspreview';
+import { previewServices, tradeDefaults, previewProblemsFor, displayName } from '../../lib/hgspreview';
 import { liveFor, maskEmail, leadEmailOn } from '../../lib/previewlive';
 
 // A concept website for one prospect, made by Harper Growth Systems. Clearly labeled as a preview. The form and the chat work:
@@ -27,6 +27,10 @@ if (!bot && r.sent_at && Astro.url.searchParams.get('me') !== '1') {
   await db.prepare(`UPDATE hgs_prospects SET views = views + 1, viewed_at = datetime('now') WHERE business_id = ?`).bind(r.business_id).run();
   if (due) await hgsPost(db, 'hgs_preview_viewed', { email: r.email ?? '', business_name: r.name, preview_url: Astro.url.toString().split('?')[0], views: r.views + 1 });
 }
+
+// Not enough of their own content to build something that looks like theirs: show a plain note instead of a template.
+if (previewProblemsFor(r).length) return Astro.rewrite(`/p/note/${t}${Astro.url.searchParams.get('me') === '1' ? '?me=1' : ''}`);
+r.name = displayName(r.name);
 
 const city = r.city_slug && r.city_slug !== 'unincorporated-broward' ? CITY_NAMES[r.city_slug] : 'Broward County';
 const issues: string[] = JSON.parse(r.issues ?? '[]');

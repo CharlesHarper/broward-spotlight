@@ -48,16 +48,16 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     await db.batch(ids.map((id) => db.prepare(`UPDATE hgs_prospects SET skip = 1 WHERE business_id = ?`).bind(id)));
     return back(`Skipped ${ids.length}.`);
   }
-  let sent = 0, built = 0, noEmail = 0, dupes = 0, failed = 0;
+  let sent = 0, built = 0, noEmail = 0, dupes = 0, failed = 0, thin = 0;
   for (const id of ids) {
     const t = await buildPreview(e, id, { first: str(f.get(`first_${id}`), 40) || null, refresh: go === 'refresh' });
     if (!t) continue;
     built++;
     if (go !== 'send') continue;
     const res = await sendPreview(e, id);
-    if (res === 'sent') sent++; else if (res === 'no_email') noEmail++; else if (res === 'duplicate') dupes++; else failed++;
+    if (res === 'sent') sent++; else if (res === 'no_email') noEmail++; else if (res === 'duplicate') dupes++; else if (res === 'thin') thin++; else failed++;
   }
   if (go !== 'send') return back(go === 'refresh' ? `Re-read ${built} website${built === 1 ? '' : 's'} and rebuilt the preview.` : `Built ${built} preview${built === 1 ? '' : 's'} from their websites. Links are under "Previews built".`, 'ready');
-  const extra = [noEmail ? `${noEmail} had no email (preview built; send it yourself)` : '', dupes ? `${dupes} skipped because that inbox already got one` : '', failed ? 'some didn\'t go out: check the HighLevel connection' : ''].filter(Boolean).join('; ');
+  const extra = [thin ? `${thin} held back: their website didn't give enough of their own photos, services and description to build a preview worth sending` : '', noEmail ? `${noEmail} had no email (preview built; send it yourself)` : '', dupes ? `${dupes} skipped because that inbox already got one` : '', failed ? 'some didn\'t go out: check the HighLevel connection' : ''].filter(Boolean).join('; ');
   return back(`Sent ${sent} preview${sent === 1 ? '' : 's'}.${extra ? ` ${extra}.` : ''}`, 'sent');
 };

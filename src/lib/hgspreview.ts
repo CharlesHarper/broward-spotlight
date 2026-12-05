@@ -67,20 +67,41 @@ export function previewServices(sd: SiteData | null, defaults: string[], city: s
   return out.filter((x) => x.text).length >= 2 ? out : [];
 }
 
-/** Can this preview go out with no one looking at it? Returns the reasons it can't (empty means it's fine). */
+/**
+ * Is there enough of the business's own content (photos, real services, a description) to build a preview that looks like
+ * theirs? Returns the reasons it can't (empty means it can). A preview built from guesses (a dead site, no site, a thin
+ * site) reads as a template with the name swapped in, and that does more harm than sending nothing, so those never go out.
+ */
 export function previewProblems(row: { site_status: string; website: string | null }, sd: SiteData | null, services: Service[]) {
   const out: string[] = [];
-  const hasSite = row.website && row.site_status === 'weak';
-  if (hasSite) {
-    if (!sd) out.push('could not read their website');
-    else {
-      const photos = sd.images.filter((x) => x.i !== sd.logo);
-      if (!photos.length) out.push('no usable photos on their site');
-      if (services.length < 2 && (sd.projects?.length ?? 0) < 2) out.push('not enough real services or projects on their site');
-      if (!sd.about.length && !sd.tagline) out.push('no description of the business on their site');
-    }
+  if (!sd) {
+    out.push(row.site_status === 'none' || !row.website ? 'no website to build from' : row.site_status === 'dead' ? "their website isn't loading, so there's nothing of theirs to build from" : 'could not read their website');
+    return out;
   }
+  const photos = sd.images.filter((x) => x.i !== sd.logo);
+  if (!photos.length) out.push('no usable photos on their site');
+  if (services.length < 2 && (sd.projects?.length ?? 0) < 2) out.push('not enough real services or projects on their site');
+  if (!sd.about.length && !sd.tagline) out.push('no description of the business on their site');
   return out;
+}
+
+/** The same check for a prospect row as stored (used before sending and when showing the preview). */
+export function previewProblemsFor(r: { site_status: string; website: string | null; site_data: string | null; category: string; subtype: string | null; name: string; city_slug: string | null }) {
+  const sd: SiteData | null = r.site_data ? JSON.parse(r.site_data) : null;
+  const city = r.city_slug && r.city_slug !== 'unincorporated-broward' ? CITY_NAMES[r.city_slug] : 'Broward County';
+  return previewProblems(r, sd, previewServices(sd, tradeDefaults(r.category, r.subtype, r.name), city, r.name));
+}
+
+/** Business names from county records arrive in title case ("Cms Telecom", "Abc Hvac Llc"): put the acronyms back. */
+const ACRONYMS: Record<string, string> = { hvac: 'HVAC', usa: 'USA', llc: 'LLC', pllc: 'PLLC', cpa: 'CPA', dds: 'DDS', dmd: 'DMD', ppf: 'PPF', diy: 'DIY', atm: 'ATM', bbq: 'BBQ' };
+const NOT_ACRONYM = new Set(['mr', 'mrs', 'ms', 'dr', 'st', 'ft', 'mt', 'jr', 'sr', 'ltd', 'bros', 'pl', 'blvd', 'hwy']);
+export function displayName(name: string) {
+  return name.replace(/\b[A-Za-z]{2,4}\b/g, (w) => {
+    const k = w.toLowerCase();
+    if (ACRONYMS[k]) return ACRONYMS[k];
+    if (w !== w[0].toUpperCase() + w.slice(1).toLowerCase() || NOT_ACRONYM.has(k) || /[aeiouy]/.test(k)) return w;
+    return w.toUpperCase();
+  });
 }
 
 /** Builds (or rebuilds) the preview for one prospect. Returns its token. */
@@ -102,10 +123,12 @@ export async function buildPreview(env: Env, businessId: number, opts: { first?:
 }
 
 /** Sends a built preview through HighLevel. Never sends twice to the same inbox. */
-export async function sendPreview(env: Env, businessId: number): Promise<'sent' | 'no_email' | 'duplicate' | 'failed'> {
+export async function sendPreview(env: Env, businessId: number): Promise<'sent' | 'no_email' | 'duplicate' | 'failed' | 'thin'> {
   const db = env.DB;
-  const r = await db.prepare(`SELECT h.*, b.name, b.city_slug, b.category, b.phone, b.website, b.contact_email FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE h.business_id = ?`).bind(businessId).first<any>();
+  const r = await db.prepare(`SELECT h.*, b.name, b.city_slug, b.category, b.subtype, b.phone, b.website, b.contact_email FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE h.business_id = ?`).bind(businessId).first<any>();
   if (!r?.token) return 'failed';
+  // Never send a preview that isn't built from their own content.
+  if (previewProblemsFor(r).length) return 'thin';
   const email = cleanEmail(r.email ?? r.contact_email);
   if (!email) return 'no_email';
   const ms = await mailServer(email);
@@ -116,7 +139,7 @@ export async function sendPreview(env: Env, businessId: number): Promise<'sent' 
   const issues: string[] = JSON.parse(r.issues ?? '[]');
   const site = env.SITE_URL.replace(/\/$/, '');
   const ok = await hgsPost(db, 'hgs_preview', {
-    email, first_name: r.first_name ?? '', business_name: r.name, city: r.city_slug ? CITY_NAMES[r.city_slug] : 'Broward', category: categoryLabel(r.category),
+    email, first_name: r.first_name ?? '', business_name: displayName(r.name), city: r.city_slug ? CITY_NAMES[r.city_slug] : 'Broward', category: categoryLabel(r.category),
     phone: r.phone ?? '', website: r.website ?? '', preview_url: `${site}/p/${r.token}`, problem: topPitch(issues),
     problems: issues.map((i) => ISSUES[i]?.label ?? i).join(', '), has_website: r.site_status === 'none' ? 'no' : 'yes',
     tags: ['hgs-preview', 'broward-prospect'],
@@ -157,6 +180,7 @@ export async function hgsAutopilot(env: Env, perRun = 4) {
     FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
     WHERE b.status = 'active' AND h.skip = 0 AND h.sent_at IS NULL AND h.site_status IN ('weak', 'dead', 'none') AND h.score >= 40
       AND b.category NOT IN (${SKIP_CATS.map(() => '?').join(',')})
+      AND (h.site_status = 'weak' OR h.site_data IS NOT NULL)
     ORDER BY h.score DESC, b.claimed DESC, h.business_id LIMIT 40`).bind(...SKIP_CATS).all<any>();
   let read = 0, sent = 0;
   const notes: string[] = [];
@@ -182,6 +206,7 @@ export async function hgsAutopilot(env: Env, perRun = 4) {
     if (res === 'sent') { sent++; room--; }
     else if (res === 'duplicate') await setAside('that inbox already got a preview');
     else if (res === 'no_email') await setAside('no usable email');
+    else if (res === 'thin') await setAside('not enough of their own content for a preview');
     else { notes.push(`${r.name}: HighLevel didn't accept it`); break; }
   }
   return { read, kept: sent, note: `autopilot sent ${sent}${notes.length ? `; ${notes.slice(0, 5).join(' | ')}` : ''}` };
