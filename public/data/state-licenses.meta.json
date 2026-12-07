@@ -1,44 +1,614 @@
 {
  "generated": "2026-12-07",
- "kept": 9607,
+ "kept": 13170,
  "stats": {
-  "broward rows": 23483,
-  "kept CGC": 3557,
-  "no business name": 1412,
-  "kept CAC": 950,
-  "kept EC": 923,
-  "kept CCC": 857,
-  "kept CFC": 721,
-  "kept CBC": 705,
-  "kept CPC": 313,
-  "kept SCC": 271,
-  "kept CMC": 206,
-  "kept CRC": 190,
-  "kept ES": 155,
-  "kept CUC": 141,
-  "kept EF": 134,
-  "kept RP": 83,
-  "kept ER": 80,
-  "not current": 54,
-  "kept RC": 45,
-  "kept EG": 45,
-  "kept CVC": 44,
-  "kept PCC": 29,
-  "kept RA": 28,
-  "kept RF": 28,
-  "kept RB": 26,
-  "kept RR": 19,
-  "kept RG": 14,
-  "kept CSC": 12,
-  "kept RX": 9,
-  "kept RU": 7,
-  "kept ET": 4,
-  "kept EY": 4,
-  "kept RS": 2,
-  "kept EZ": 2,
-  "kept QB": 1,
-  "kept RM": 1,
-  "kept EH": 1
+  "cosmetology.csv broward rows": 37755,
+  "cosmetology.csv no business name / person": 37740,
+  "construction.csv broward rows": 21897,
+  "realestate.csv broward rows": 3867,
+  "barbers.csv broward rows": 3826,
+  "barbers.csv no business name / person": 3802,
+  "kept construction.csv CGC": 3557,
+  "kept realestate.csv 2502 Real Estate Corporation": 3240,
+  "electrical.csv broward rows": 1586,
+  "construction.csv no business name / person": 1201,
+  "veterinary.csv broward rows": 960,
+  "veterinary.csv no business name / person": 956,
+  "kept construction.csv CAC": 950,
+  "kept electrical.csv EC": 923,
+  "kept construction.csv CCC": 857,
+  "kept construction.csv CFC": 721,
+  "kept construction.csv CBC": 705,
+  "kept realestate.csv 2504 Real Estate Branch Office": 321,
+  "kept construction.csv CPC": 313,
+  "realestate.csv not current": 297,
+  "kept construction.csv SCC": 271,
+  "electrical.csv no business name / person": 211,
+  "kept construction.csv CMC": 206,
+  "kept construction.csv CRC": 190,
+  "kept electrical.csv ES": 155,
+  "kept construction.csv CUC": 141,
+  "kept electrical.csv EF": 134,
+  "kept construction.csv RP": 83,
+  "kept electrical.csv ER": 80,
+  "kept construction.csv RC": 45,
+  "kept electrical.csv EG": 45,
+  "kept construction.csv CVC": 44,
+  "construction.csv not current": 39,
+  "kept construction.csv PCC": 29,
+  "kept construction.csv RA": 28,
+  "kept construction.csv RF": 28,
+  "kept construction.csv RB": 26,
+  "kept construction.csv RR": 19,
+  "barbers.csv not current": 18,
+  "cosmetology.csv not current": 15,
+  "kept construction.csv RG": 14,
+  "electrical.csv not current": 13,
+  "kept construction.csv CSC": 12,
+  "kept construction.csv RX": 9,
+  "kept construction.csv RU": 7,
+  "realestate.csv no business name / person": 6,
+  "kept electrical.csv ET": 4,
+  "kept electrical.csv EY": 4,
+  "kept realestate.csv 2503 Real Estate Partnership": 3,
+  "kept construction.csv RS": 2,
+  "kept electrical.csv EZ": 2,
+  "kept construction.csv RM": 1,
+  "kept electrical.csv EH": 1
+ },
+ "codes": {
+  "construction.csv QB": {
+   "n": 10610,
+   "business word in name": 10211,
+   "status C/": 9765,
+   "has dba": 1157,
+   "status C/A": 843,
+   "person-shaped name": 43,
+   "status S/": 2
+  },
+  "cosmetology.csv OR": {
+   "n": 10522,
+   "status C/": 10522,
+   "business word in name": 7141,
+   "person-shaped name": 30,
+   "has dba": 3
+  },
+  "cosmetology.csv CL": {
+   "n": 8676,
+   "person-shaped name": 8673,
+   "status C/A": 8660,
+   "has dba": 15,
+   "status C/I": 9,
+   "status S/A": 5,
+   "status P/A": 2,
+   "business word in name": 0
+  },
+  "cosmetology.csv FB": {
+   "n": 5779,
+   "person-shaped name": 5776,
+   "status C/A": 5768,
+   "has dba": 12,
+   "status C/I": 9,
+   "business word in name": 1,
+   "status S/A": 1,
+   "status P/A": 1
+  },
+  "cosmetology.csv FV": {
+   "n": 5524,
+   "person-shaped name": 5521,
+   "status C/A": 5516,
+   "has dba": 4,
+   "status C/I": 4,
+   "status S/A": 4,
+   "business word in name": 3
+  },
+  "cosmetology.csv FS": {
+   "n": 4940,
+   "person-shaped name": 4938,
+   "status C/A": 4936,
+   "has dba": 8,
+   "status C/I": 2,
+   "status S/A": 1,
+   "status P/A": 1,
+   "business word in name": 0
+  },
+  "construction.csv CGC": {
+   "n": 4045,
+   "person-shaped name": 4042,
+   "has dba": 3571,
+   "status C/A": 3540,
+   "status C/I": 490,
+   "status P/A": 10,
+   "business word in name": 3,
+   "status S/A": 3
+  },
+  "realestate.csv 2502 Real Estate Corporation": {
+   "n": 3499,
+   "business word in name": 3434,
+   "status Current/Active": 3243,
+   "has dba": 877,
+   "status Invol Inactive/Active": 251,
+   "person-shaped name": 5,
+   "status Current/Inactive": 2,
+   "status Invol Inactive/Inactive": 1
+  },
+  "cosmetology.csv CE": {
+   "n": 2161,
+   "status C/A": 2160,
+   "business word in name": 1848,
+   "has dba": 2,
+   "status C/": 1,
+   "person-shaped name": 0
+  },
+  "construction.csv FRO": {
+   "n": 1757,
+   "person-shaped name": 1757,
+   "status C/": 1748,
+   "has dba": 1589,
+   "status S/": 8,
+   "status C/A": 1,
+   "business word in name": 0
+  },
+  "barbers.csv OR": {
+   "n": 1570,
+   "status C/": 1570,
+   "business word in name": 787,
+   "person-shaped name": 8,
+   "has dba": 0
+  },
+  "barbers.csv BB": {
+   "n": 1278,
+   "person-shaped name": 1278,
+   "status C/A": 1268,
+   "status S/A": 7,
+   "status C/I": 2,
+   "has dba": 1,
+   "status P/A": 1,
+   "business word in name": 0
+  },
+  "construction.csv CAC": {
+   "n": 1032,
+   "person-shaped name": 1032,
+   "has dba": 954,
+   "status C/A": 950,
+   "status C/I": 78,
+   "status P/A": 4,
+   "business word in name": 0
+  },
+  "electrical.csv EC": {
+   "n": 982,
+   "person-shaped name": 982,
+   "has dba": 933,
+   "status C/A": 915,
+   "status C/I": 57,
+   "status P/A": 10,
+   "business word in name": 0
+  },
+  "construction.csv CCC": {
+   "n": 946,
+   "person-shaped name": 945,
+   "has dba": 863,
+   "status C/A": 854,
+   "status C/I": 86,
+   "status P/A": 5,
+   "business word in name": 1,
+   "status S/A": 1
+  },
+  "construction.csv CBC": {
+   "n": 789,
+   "person-shaped name": 787,
+   "has dba": 707,
+   "status C/A": 703,
+   "status C/I": 83,
+   "status S/A": 2,
+   "business word in name": 1,
+   "status P/I": 1
+  },
+  "construction.csv CFC": {
+   "n": 785,
+   "person-shaped name": 785,
+   "has dba": 727,
+   "status C/A": 723,
+   "status C/I": 55,
+   "status P/A": 3,
+   "status S/A": 3,
+   "status P/I": 1
+  },
+  "veterinary.csv VM": {
+   "n": 660,
+   "person-shaped name": 660,
+   "status C/A": 655,
+   "has dba": 6,
+   "status C/I": 5,
+   "business word in name": 0
+  },
+  "barbers.csv BR": {
+   "n": 609,
+   "person-shaped name": 609,
+   "status C/A": 599,
+   "status S/A": 7,
+   "status P/A": 3,
+   "business word in name": 0,
+   "has dba": 0
+  },
+  "realestate.csv 2504 Real Estate Branch Office": {
+   "n": 364,
+   "business word in name": 360,
+   "status Current/Active": 322,
+   "has dba": 212,
+   "status Invol Inactive/Active": 42,
+   "person-shaped name": 1
+  },
+  "barbers.csv BS": {
+   "n": 335,
+   "status C/A": 330,
+   "business word in name": 226,
+   "status C/": 5,
+   "has dba": 1,
+   "person-shaped name": 0
+  },
+  "construction.csv CPC": {
+   "n": 331,
+   "person-shaped name": 331,
+   "has dba": 315,
+   "status C/A": 314,
+   "status C/I": 14,
+   "status S/A": 1,
+   "status S/I": 1,
+   "status P/A": 1
+  },
+  "construction.csv CRS1": {
+   "n": 296,
+   "status C/": 296,
+   "business word in name": 93,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "construction.csv SCC": {
+   "n": 281,
+   "person-shaped name": 281,
+   "has dba": 271,
+   "status C/A": 271,
+   "status C/I": 10,
+   "business word in name": 0
+  },
+  "construction.csv CMC": {
+   "n": 231,
+   "person-shaped name": 231,
+   "has dba": 206,
+   "status C/A": 206,
+   "status C/I": 25,
+   "business word in name": 0
+  },
+  "construction.csv CRC": {
+   "n": 224,
+   "person-shaped name": 224,
+   "has dba": 190,
+   "status C/A": 189,
+   "status C/I": 35,
+   "business word in name": 0
+  },
+  "veterinary.csv VE": {
+   "n": 201,
+   "business word in name": 187,
+   "status C/": 165,
+   "has dba": 58,
+   "status C/A": 36,
+   "person-shaped name": 0
+  },
+  "electrical.csv ES": {
+   "n": 163,
+   "person-shaped name": 163,
+   "has dba": 157,
+   "status C/A": 153,
+   "status C/I": 8,
+   "status P/A": 2,
+   "business word in name": 0
+  },
+  "construction.csv CUC": {
+   "n": 160,
+   "person-shaped name": 160,
+   "has dba": 141,
+   "status C/A": 141,
+   "status C/I": 19,
+   "business word in name": 0
+  },
+  "electrical.csv EF": {
+   "n": 145,
+   "person-shaped name": 145,
+   "has dba": 135,
+   "status C/A": 133,
+   "status C/I": 11,
+   "status P/A": 1,
+   "business word in name": 0
+  },
+  "electrical.csv CRS3": {
+   "n": 109,
+   "status C/": 109,
+   "business word in name": 8,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "construction.csv RP": {
+   "n": 89,
+   "person-shaped name": 89,
+   "has dba": 83,
+   "status C/A": 83,
+   "status C/I": 6,
+   "business word in name": 0
+  },
+  "electrical.csv ER": {
+   "n": 87,
+   "person-shaped name": 87,
+   "status C/A": 81,
+   "has dba": 80,
+   "status C/I": 6,
+   "business word in name": 0
+  },
+  "cosmetology.csv SCRG": {
+   "n": 57,
+   "status C/": 57,
+   "business word in name": 32,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "veterinary.csv CRSE": {
+   "n": 55,
+   "business word in name": 55,
+   "status C/": 55,
+   "has dba": 1,
+   "person-shaped name": 0
+  },
+  "cosmetology.csv SPRV": {
+   "n": 54,
+   "status C/": 54,
+   "business word in name": 30,
+   "person-shaped name": 1,
+   "has dba": 0
+  },
+  "construction.csv CVC": {
+   "n": 49,
+   "person-shaped name": 49,
+   "status C/A": 45,
+   "has dba": 44,
+   "status C/I": 4,
+   "business word in name": 0
+  },
+  "construction.csv RC": {
+   "n": 48,
+   "person-shaped name": 48,
+   "has dba": 45,
+   "status C/A": 45,
+   "status C/I": 3,
+   "business word in name": 0
+  },
+  "electrical.csv EG": {
+   "n": 46,
+   "person-shaped name": 46,
+   "has dba": 45,
+   "status C/A": 45,
+   "status C/I": 1,
+   "business word in name": 0
+  },
+  "veterinary.csv OR": {
+   "n": 36,
+   "person-shaped name": 36,
+   "status C/": 36,
+   "business word in name": 0,
+   "has dba": 0
+  },
+  "construction.csv RF": {
+   "n": 34,
+   "person-shaped name": 34,
+   "has dba": 28,
+   "status C/A": 28,
+   "status C/I": 6,
+   "business word in name": 0
+  },
+  "construction.csv PCC": {
+   "n": 33,
+   "person-shaped name": 33,
+   "has dba": 29,
+   "status C/A": 28,
+   "status C/I": 5,
+   "business word in name": 0
+  },
+  "construction.csv PVDR": {
+   "n": 32,
+   "status C/": 32,
+   "business word in name": 25,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "construction.csv RA": {
+   "n": 29,
+   "person-shaped name": 29,
+   "has dba": 28,
+   "status C/A": 28,
+   "status C/I": 1,
+   "business word in name": 0
+  },
+  "construction.csv RB": {
+   "n": 27,
+   "person-shaped name": 27,
+   "has dba": 27,
+   "status C/A": 26,
+   "status S/A": 1,
+   "business word in name": 0
+  },
+  "cosmetology.csv HIVC": {
+   "n": 21,
+   "status C/": 21,
+   "business word in name": 11,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "construction.csv RR": {
+   "n": 20,
+   "person-shaped name": 20,
+   "has dba": 19,
+   "status C/A": 19,
+   "status C/I": 1,
+   "business word in name": 0
+  },
+  "barbers.csv SRC": {
+   "n": 20,
+   "status C/": 20,
+   "business word in name": 11,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "construction.csv RG": {
+   "n": 17,
+   "person-shaped name": 17,
+   "has dba": 14,
+   "status C/A": 14,
+   "status C/I": 3,
+   "business word in name": 0
+  },
+  "electrical.csv CRS1": {
+   "n": 15,
+   "status C/": 15,
+   "business word in name": 4,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "electrical.csv PVDR": {
+   "n": 14,
+   "status C/": 14,
+   "business word in name": 6,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "cosmetology.csv PROV": {
+   "n": 14,
+   "status C/": 14,
+   "business word in name": 9,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "electrical.csv CRS2": {
+   "n": 13,
+   "status C/": 13,
+   "business word in name": 2,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "construction.csv CSC": {
+   "n": 12,
+   "person-shaped name": 12,
+   "has dba": 12,
+   "status C/A": 12,
+   "business word in name": 0
+  },
+  "construction.csv RX": {
+   "n": 9,
+   "person-shaped name": 9,
+   "has dba": 9,
+   "status C/A": 9,
+   "business word in name": 0
+  },
+  "barbers.csv CRSE": {
+   "n": 8,
+   "status C/": 8,
+   "business word in name": 7,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "construction.csv RU": {
+   "n": 7,
+   "person-shaped name": 7,
+   "has dba": 7,
+   "status C/A": 7,
+   "business word in name": 0
+  },
+  "barbers.csv PVDR": {
+   "n": 6,
+   "status C/": 6,
+   "business word in name": 5,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "electrical.csv ET": {
+   "n": 4,
+   "person-shaped name": 4,
+   "has dba": 4,
+   "status C/A": 4,
+   "business word in name": 0
+  },
+  "electrical.csv EY": {
+   "n": 4,
+   "person-shaped name": 4,
+   "has dba": 4,
+   "status C/A": 4,
+   "business word in name": 0
+  },
+  "cosmetology.csv CRSE": {
+   "n": 4,
+   "business word in name": 4,
+   "status C/": 4,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "veterinary.csv PVDR": {
+   "n": 4,
+   "business word in name": 4,
+   "status C/": 4,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "veterinary.csv VL": {
+   "n": 4,
+   "business word in name": 4,
+   "has dba": 4,
+   "status C/": 4,
+   "person-shaped name": 0
+  },
+  "realestate.csv 2503 Real Estate Partnership": {
+   "n": 4,
+   "business word in name": 3,
+   "status Current/Active": 3,
+   "has dba": 1,
+   "status Invol Inactive/Active": 1,
+   "person-shaped name": 0
+  },
+  "electrical.csv EZ": {
+   "n": 3,
+   "person-shaped name": 3,
+   "has dba": 2,
+   "status C/A": 2,
+   "status C/I": 1,
+   "business word in name": 0
+  },
+  "cosmetology.csv MCS": {
+   "n": 3,
+   "business word in name": 3,
+   "status C/A": 3,
+   "person-shaped name": 0,
+   "has dba": 0
+  },
+  "construction.csv RS": {
+   "n": 2,
+   "person-shaped name": 2,
+   "has dba": 2,
+   "status C/A": 2,
+   "business word in name": 0
+  },
+  "construction.csv RM": {
+   "n": 2,
+   "person-shaped name": 2,
+   "has dba": 1,
+   "status C/A": 1,
+   "status C/I": 1,
+   "business word in name": 0
+  },
+  "electrical.csv EH": {
+   "n": 1,
+   "person-shaped name": 1,
+   "has dba": 1,
+   "status C/A": 1,
+   "business word in name": 0
+  }
  },
  "samples": [
   {
@@ -94,34 +664,6 @@
     "",
     "",
     "CBC015061",
-    ""
-   ]
-  },
-  {
-   "file": "construction.csv",
-   "cols": 22,
-   "row": [
-    "06",
-    "CBC",
-    "xxxxxxxx, xxxxx xxxxx",
-    "",
-    "",
-    "13380 xx 52xx xxxxx",
-    "",
-    "",
-    "ANTHONY",
-    "FL",
-    "32617",
-    "52",
-    "0022130",
-    "C",
-    "I",
-    "03/14/1982",
-    "10/13/2026",
-    "08/31/2028",
-    "",
-    "",
-    "CBC022130",
     ""
    ]
   },
@@ -182,30 +724,224 @@
    ]
   },
   {
-   "file": "electrical.csv",
+   "file": "cosmetology.csv",
    "cols": 22,
    "row": [
-    "08",
-    "ER",
-    "xxxxxx, xxxxxxx x",
-    "M T KELLEY ELECTRICAL SERVICE",
+    "05",
+    "CL",
+    "xxxxx, xxxxx x",
     "",
-    "325 xxxx xxxxx    xxxxxxxx xxxxxxx",
-    "x.x.xxx 521  xxxxxxxx xxxxxxx xxxxxxx",
-    "613 xxxxxxx xx.  xxxx xxxxxxx 32034",
-    "FERNANDINA BEACH",
+    "",
+    "1050 93xx xxxxxx #5x",
+    "",
+    "",
+    "BAY HARBOR",
     "FL",
-    "32035",
-    "55",
-    "0002873",
+    "33154",
+    "23",
+    "0206707",
     "C",
     "A",
+    "01/13/1994",
+    "10/05/2001",
+    "10/31/2027",
     "",
-    "07/06/2000",
-    "08/31/2028",
+    "",
+    "CL0206707",
+    "CE Exempt"
+   ]
+  },
+  {
+   "file": "cosmetology.csv",
+   "cols": 22,
+   "row": [
+    "05",
+    "CL",
+    "xxxxxxx, xxxxxxxx x",
     "",
     "",
-    "ER0002873",
+    "2895 xxxxx xxxxxxxx xxxxx",
+    "",
+    "",
+    "TAMPA",
+    "FL",
+    "33618",
+    "39",
+    "0208371",
+    "C",
+    "A",
+    "05/19/1994",
+    "03/23/2011",
+    "10/31/2028",
+    "",
+    "",
+    "CL0208371",
+    "CE Exempt"
+   ]
+  },
+  {
+   "file": "barbers.csv",
+   "cols": 22,
+   "row": [
+    "03",
+    "BB",
+    "xxxx, xxxxx x",
+    "",
+    "",
+    "2601 xxxxxxx xx",
+    "",
+    "",
+    "PANAMA CITY",
+    "FL",
+    "32405",
+    "13",
+    "8907037",
+    "C",
+    "A",
+    "01/23/2023",
+    "08/15/2026",
+    "07/31/2028",
+    "",
+    "",
+    "BB8907037",
+    ""
+   ]
+  },
+  {
+   "file": "barbers.csv",
+   "cols": 22,
+   "row": [
+    "03",
+    "BR",
+    "xxxxx, xxxx",
+    "",
+    "",
+    "870 xxxxxxx xxxx xxxxxxx xxxx 203",
+    "",
+    "",
+    "ST. PETERSBURG",
+    "FL",
+    "33716",
+    "62",
+    "0000065",
+    "C",
+    "A",
+    "06/04/1990",
+    "04/05/2002",
+    "07/31/2028",
+    "",
+    "",
+    "BR65",
+    "CE Exempt"
+   ]
+  },
+  {
+   "file": "veterinary.csv",
+   "cols": 22,
+   "row": [
+    "26",
+    "VM",
+    "xxxxxxxx, xxxxxx",
+    "",
+    "",
+    "34 xxxxxxxxx xxx",
+    "",
+    "",
+    "STATEN ISLAND",
+    "NY",
+    "10301",
+    "732",
+    "0003500",
+    "C",
+    "I",
+    "07/18/1984",
+    "06/01/2002",
+    "05/31/2028",
+    "",
+    "",
+    "VM3500",
+    ""
+   ]
+  },
+  {
+   "file": "veterinary.csv",
+   "cols": 22,
+   "row": [
+    "26",
+    "VM",
+    "xxxxxx, xxxxx",
+    "POLK COUNTY ANIMAL HOSPITAL",
+    "",
+    "4710 xxxxxxx xxxx",
+    "",
+    "",
+    "AUBURN",
+    "AL",
+    "36832",
+    "701",
+    "0003618",
+    "C",
+    "I",
+    "07/19/1984",
+    "04/14/2026",
+    "05/31/2028",
+    "",
+    "",
+    "VM3618",
+    ""
+   ]
+  },
+  {
+   "file": "realestate.csv",
+   "cols": 21,
+   "row": [
+    "2502 Real Estate Corporation",
+    "xxxxx & xxxxxx xxx",
+    "",
+    "CQ RE Corp.",
+    "223 x. xxxxx xxx.",
+    "",
+    "",
+    "xxxxxxx",
+    "FL",
+    "32805",
+    "Orange",
+    "9202",
+    "Current",
+    "Active",
+    "",
+    "17-MAR-00",
+    "31-MAR-28",
+    "CQ9202",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "file": "realestate.csv",
+   "cols": 21,
+   "row": [
+    "2502 Real Estate Corporation",
+    "xxxxxxx xxxxxx & xxxxxxxxxx xxxx",
+    "",
+    "CQ RE Corp.",
+    "4213  xxxxxxxxx xx",
+    "",
+    "",
+    "xxxxxxx",
+    "FL",
+    "32817",
+    "Orange",
+    "27530",
+    "Current",
+    "Active",
+    "",
+    "29-JAN-00",
+    "31-MAR-28",
+    "CQ27530",
+    "",
+    "",
     ""
    ]
   }
