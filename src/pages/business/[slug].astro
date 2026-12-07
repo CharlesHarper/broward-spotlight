@@ -96,7 +96,7 @@ const elsewhere = [
   { label: 'Reddit', href: `https://www.reddit.com/search/?q=${encodeURIComponent(`"${b.name}" ${cityName ?? 'Broward'}`)}` },
 ];
 const openReview = Astro.url.searchParams.has('review');
-const pageTitle = isFood && d.inspections.length
+const pageTitle = hasInspections && d.inspections.length
   ? (`${b.name}, ${place}: ${foodTail}`.length <= 62 ? `${b.name}, ${place}: ${foodTail}` : `${b.name}, ${place} Inspections`)
   : (`${b.name} – ${typeLabel} in ${place}`.length <= 62 ? `${b.name} – ${typeLabel} in ${place}` : `${b.name}, ${place}`);
 const sub = subcatOf(b.category, b.subtype, b.name);
