@@ -12,7 +12,7 @@ export interface HubFacts {
 }
 
 export async function hubFacts(db: D1Database, opts: { city?: string | null; category: string; sub?: Subcat | null }): Promise<HubFacts> {
-  const key = `hubfacts2:${opts.city ?? 'all'}:${opts.category}:${opts.sub?.slug ?? ''}`;
+  const key = `hubfacts3:${opts.city ?? 'all'}:${opts.category}:${opts.sub?.slug ?? ''}`;
   const cached = await db.prepare(`SELECT value FROM import_state WHERE key = ?`).bind(key).first<{ value: string }>().catch(() => null);
   if (cached?.value) { try { const v = JSON.parse(cached.value) as { at: number; f: HubFacts }; if (Date.now() - v.at < 12 * 3600e3) return v.f; } catch { /* rebuild */ } }
   const where = [`b.status = 'active'`, `b.category = ?1`];
