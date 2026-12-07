@@ -13,7 +13,7 @@ export interface Business {
   /** 'show' or 'hide' once someone has decided; empty means the category rule (hide_street) applies. */
   street_choice?: string | null; service_area?: string | null; owner_address?: string | null; owner_zip?: string | null;
   lat: number | null; lng: number | null; description_len?: number;
-  osm_id: string | null; website_source: string | null; state_licenses?: string | null; record_file?: string | null;
+  osm_id: string | null; website_source: string | null; state_licenses?: string | null; record_file?: string | null; alcohol_license?: string | null;
 }
 export interface Inspection {
   id: number; visit_id: string; date: string; type: string | null; disposition: string | null; tone: Tone;

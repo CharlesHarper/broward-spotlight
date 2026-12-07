@@ -36,6 +36,7 @@ jobs:
       - name: Keep Broward businesses
         run: python3 scripts/state-licenses.py public/data/state-licenses.json construction.csv electrical.csv cosmetology.csv barbers.csv veterinary.csv realestate.csv
       - name: Keep Broward alcohol licenses (restaurants, bars, stores)
+        continue-on-error: true   # a problem with this one file must not hold back the contractor licenses
         run: python3 scripts/alcohol-licenses.py public/data/alcohol-licenses.json alcohol.csv
       - name: Commit if changed
         run: |

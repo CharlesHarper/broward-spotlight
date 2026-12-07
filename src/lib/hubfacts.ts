@@ -5,14 +5,14 @@ import { subcatWhere, type Subcat } from './subcats';
 import { CITY_NAMES } from './shared';
 
 export interface HubFacts {
-  n: number; phones: number; sites: number; claimed: number; inspected: number; passed: number; licensed: number;
+  n: number; phones: number; sites: number; claimed: number; inspected: number; passed: number; licensed: number; liquor: number; beerwine: number;
   oldest: { name: string; slug: string; since: string }[];
   verified: { name: string; slug: string }[];
   topCities: { slug: string; n: number }[];
 }
 
 export async function hubFacts(db: D1Database, opts: { city?: string | null; category: string; sub?: Subcat | null }): Promise<HubFacts> {
-  const key = `hubfacts4:${opts.city ?? 'all'}:${opts.category}:${opts.sub?.slug ?? ''}`;
+  const key = `hubfacts5:${opts.city ?? 'all'}:${opts.category}:${opts.sub?.slug ?? ''}`;
   const cached = await db.prepare(`SELECT value FROM import_state WHERE key = ?`).bind(key).first<{ value: string }>().catch(() => null);
   if (cached?.value) { try { const v = JSON.parse(cached.value) as { at: number; f: HubFacts }; if (Date.now() - v.at < 12 * 3600e3) return v.f; } catch { /* rebuild */ } }
   const where = [`b.status = 'active'`, `b.category = ?1`];
@@ -26,7 +26,9 @@ export async function hubFacts(db: D1Database, opts: { city?: string | null; cat
   const w = where.join(' AND ');
   const [agg, oldest, verified, cities] = await db.batch([
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(b.phone IS NOT NULL AND b.phone != ''), 0) AS phones, COALESCE(SUM(b.website IS NOT NULL AND b.website != ''), 0) AS sites,
-      COALESCE(SUM(b.claimed), 0) AS claimed, COALESCE(SUM(b.state_licenses LIKE '%"active":true%'), 0) AS licensed, COALESCE(SUM(b.last_inspection_date >= ${d}), 0) AS inspected,
+      COALESCE(SUM(b.claimed), 0) AS claimed, COALESCE(SUM(b.state_licenses LIKE '%"active":true%'), 0) AS licensed,
+      COALESCE(SUM(b.alcohol_license LIKE '%"k":"L"%' AND b.alcohol_license LIKE '%"active":true%'), 0) AS liquor,
+      COALESCE(SUM((b.alcohol_license LIKE '%"k":"W"%' OR b.alcohol_license LIKE '%"k":"B"%') AND b.alcohol_license LIKE '%"active":true%'), 0) AS beerwine, COALESCE(SUM(b.last_inspection_date >= ${d}), 0) AS inspected,
       COALESCE(SUM(b.last_inspection_date >= ${d} AND b.last_inspection_tone = 'ok'), 0) AS passed FROM businesses b WHERE ${w}`).bind(...binds),
     db.prepare(`SELECT b.name, b.slug, b.started_on AS since FROM businesses b WHERE ${w} AND ${d} IS NOT NULL AND b.started_on >= '1900' AND b.started_on < date('now')
       ORDER BY b.started_on ASC LIMIT 3`).bind(...binds),
@@ -39,7 +41,7 @@ export async function hubFacts(db: D1Database, opts: { city?: string | null; cat
   const a = (agg.results[0] ?? {}) as Record<string, number>;
   const f: HubFacts = {
     n: Number(a.n ?? 0), phones: Number(a.phones ?? 0), sites: Number(a.sites ?? 0), claimed: Number(a.claimed ?? 0),
-    inspected: Number(a.inspected ?? 0), passed: Number(a.passed ?? 0), licensed: Number(a.licensed ?? 0),
+    inspected: Number(a.inspected ?? 0), passed: Number(a.passed ?? 0), licensed: Number(a.licensed ?? 0), liquor: Number(a.liquor ?? 0), beerwine: Number(a.beerwine ?? 0),
     oldest: oldest.results as HubFacts['oldest'], verified: verified.results as HubFacts['verified'],
     topCities: opts.city ? [] : (cities.results as HubFacts['topCities']).filter((c) => CITY_NAMES[c.slug]),
   };
@@ -67,6 +69,7 @@ export function hubFaq(f: HubFacts, o: { place: string; what: string; food: bool
   out.push({ q: `How many ${o.what} are in ${P}?`, a: `Broward Spotlight lists ${f.n.toLocaleString()} ${o.what} in ${P}, built from Broward County business tax records and State of Florida records. ${f.phones.toLocaleString()} list a phone number and ${f.sites.toLocaleString()} a website${f.claimed ? `, and ${f.claimed.toLocaleString()} ${f.claimed === 1 ? 'is' : 'are'} verified by the owner` : ''}.` });
   if (f.licensed) out.push({ q: `Which ${o.what} in ${P} are licensed by the state?`, a: `${f.licensed.toLocaleString()} of the ${o.what} listed in ${P} ${f.licensed === 1 ? 'matches' : 'match'} a current, active Florida license in the state's public records (Department of Business and Professional Regulation). Each of those listings shows the license number, kind and expiration date, marked "State licensed". A listing without the mark may still be licensed under a different name, so confirm on the state's license search.` });
   if (o.food && f.inspected) out.push({ q: `Did ${o.what} in ${P} pass their health inspections?`, a: `In the last 90 days, Florida inspectors visited ${f.inspected.toLocaleString()} of the ${o.what} listed in ${P}. ${f.passed.toLocaleString()} of those (${Math.round((f.passed / f.inspected) * 100)}%) passed or had every problem fixed on the follow-up visit. Each listing shows its latest result in plain words.` });
+  if (o.food && (f.liquor || f.beerwine)) out.push({ q: `Which ${o.what} in ${P} serve alcohol?`, a: `Florida's public alcohol license records show a current license to serve beer, wine and liquor by the drink at ${(f.liquor ?? 0).toLocaleString()} of the ${o.what} listed in ${P}${f.beerwine ? `, and a beer or beer-and-wine license at ${f.beerwine.toLocaleString()} more` : ''}. Each of those listings shows the license under "Licensed to serve". A listing without one may hold a license under a different name, so check with the business.` });
   if (o.lodging && f.inspected) out.push({ q: `Are ${o.what} in ${P} inspected by the state?`, a: `Yes. Florida's Division of Hotels and Restaurants inspects licensed hotels, motels and bed and breakfasts for safety and sanitation, at least twice a year under Florida law. Broward Spotlight has a state inspection from the last 12 months on file for ${f.inspected.toLocaleString()} of the ${o.what} listed in ${P}; for ${f.passed.toLocaleString()} of those (${Math.round((f.passed / f.inspected) * 100)}%), the latest visit ended with no further action needed or with every problem fixed. Each listing shows its results in plain words. A listing without one may have been inspected before our records begin.` });
   if (f.topCities.length >= 3) out.push({ q: `Which Broward cities have the most ${o.what}?`, a: `${list(f.topCities.map((c) => `${CITY_NAMES[c.slug]} (${c.n.toLocaleString()})`))}, counting active listings on Broward Spotlight.` });
   if (f.oldest.length >= 2) out.push({ q: `Which ${o.what} in ${P} have been in business the longest?`, a: `By Broward County business tax records, the longest-running are ${list(f.oldest.map((b) => `${b.name} (since ${year(b.since)})`))}.` });

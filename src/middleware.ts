@@ -21,6 +21,7 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   if (!columnsReady) {
     columnsReady = true;
     await ctx.locals.runtime?.env?.DB?.prepare(`ALTER TABLE businesses ADD COLUMN state_licenses TEXT`).run().catch(() => {});
+    await ctx.locals.runtime?.env?.DB?.prepare(`ALTER TABLE businesses ADD COLUMN alcohol_license TEXT`).run().catch(() => {});
   }
   const host = ctx.url.hostname;
   // The public address is whatever SITE_URL says. Our other hostnames forward to it.
