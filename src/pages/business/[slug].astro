@@ -131,7 +131,9 @@ const clip = (t: string, n = 160) => (t.length <= n ? t : `${t.slice(0, n).repla
 // Search snippet: lead with what searchers can't get elsewhere, the latest state inspection in plain words.
 const snippet = latest
   ? `${b.name}, ${cityName ?? 'Broward'}: last state inspection ${fmtDate(latest.date)}, ${(plainDisposition(latest.disposition)?.short ?? latest.disposition).toLowerCase()}${latest.high_priority ? ` (${latest.high_priority} high-priority ${latest.high_priority === 1 ? 'violation' : 'violations'})` : ''}. ${d.reviewStats.n ? `${d.reviewStats.n} customer ${d.reviewStats.n === 1 ? 'review' : 'reviews'}, full` : 'Full'} inspection history, hours and map.`
-  : summary;
+  : topLic && topLic.occ !== 'QB'
+    ? `${b.name}, ${cityName ?? 'Broward'}, FL: ${licenseKind(topLic.occ)}, Florida license ${topLic.lic} (${licStatus(topLic).toLowerCase()}${topLic.exp ? `, through ${fmtDate(topLic.exp)}` : ''}).${sinceDate ? ` In business since ${sinceDate.slice(0, 4)}.` : ''} ${b.phone && b.website ? 'Phone, website, map' : b.phone ? 'Phone, map' : b.website ? 'Website, map' : 'Map'} and reviews.`
+    : summary;
 const desc = clip(b.claimed && b.description ? `${b.name}, ${cityName}, FL. ${b.description.replace(/\s+/g, ' ').trim()}` : snippet);
 const thin = isThin(b, d.reviewStats.n, d.mentions.length);
 const jsonld = {
