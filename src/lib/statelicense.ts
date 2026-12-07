@@ -40,7 +40,9 @@ export async function matchStateLicenses(env: { DB: D1Database; SITE_URL: string
   const file = (await res.json()) as { generated: string; licenses: FileRow[] };
   if (!file.licenses?.length || typeof file.licenses[0].name !== 'string' || typeof file.licenses[0].active !== 'boolean') throw new Error('license file is in an older layout; waiting for the next extract');
   const byKey = new Map<string, FileRow[]>();
-  for (const l of file.licenses) { const k = nameKey(l.name); if (k.length >= 5) byKey.set(k, [...(byKey.get(k) ?? []), l]); }
+  // Placeholders the state file uses when a license isn't tied to a business name.
+  const NOT_A_NAME = new Set(['individual', 'none', 'n a', 'na', 'self', 'self employed', 'sole proprietor', 'owner', 'unknown', 'not applicable']);
+  for (const l of file.licenses) { const k = nameKey(l.name); if (k.length >= 5 && !NOT_A_NAME.has(k) && l.occ !== 'QB') byKey.set(k, [...(byKey.get(k) ?? []), l]); }
 
   const { results: biz } = await db.prepare(`SELECT id, name, city_slug, zip, state_licenses FROM businesses WHERE status = 'active'`).all<{ id: number; name: string; city_slug: string | null; zip: string | null; state_licenses: string | null }>();
   const listingsPerKey = new Map<string, number>();

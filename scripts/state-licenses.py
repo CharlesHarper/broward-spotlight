@@ -21,7 +21,7 @@ def date(s):
     m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", s)
     return m.group(0) if m else None
 
-SKIP = {"FRO", "PVDR"}   # financial officers and course providers, not contractors
+SKIP = {"FRO", "PVDR", "QB"}   # financial officers, course providers and business registrations without their own number
 out, seen = [], set()
 stats = collections.Counter()
 samples = []

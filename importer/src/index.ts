@@ -237,7 +237,7 @@ async function pingIndexNow(env: Env) {
   // Bookmark is "<updated_at>|<id>" so many listings changed in the same second are sent across days, not skipped.
   const [sinceAt, sinceId] = (val('indexnow_biz_since') || `${val('indexnow_at') ? val('indexnow_at').replace('T', ' ').slice(0, 19) : '2000-01-01 00:00:00'}|0`).split('|');
   const { results: biz } = await env.DB.prepare(`SELECT id, slug, updated_at FROM businesses WHERE status = 'active' AND (updated_at > ?1 OR (updated_at = ?1 AND id > ?2))
-    AND (source != 'county' OR claimed = 1 OR description IS NOT NULL OR phone IS NOT NULL OR website IS NOT NULL
+    AND (source != 'county' OR claimed = 1 OR description IS NOT NULL OR phone IS NOT NULL OR website IS NOT NULL OR state_licenses IS NOT NULL
       OR EXISTS (SELECT 1 FROM reviews r WHERE r.business_id = businesses.id AND r.status = 'approved'))
     ORDER BY updated_at ASC, id ASC LIMIT ?3`).bind(sinceAt, Number(sinceId || 0), Math.ceil(batch * 0.6)).all<{ id: number; slug: string; updated_at: string }>();
   // Then the next slice of hub pages; a full pass restarts two weeks after the last one finished.

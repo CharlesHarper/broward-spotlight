@@ -71,10 +71,12 @@ const catFacts = catInfo && catStats ? [
   catStats.claimed ? `${catStats.claimed} ${catStats.claimed === 1 ? 'is' : 'are'} verified by the owner.` : '',
   `Covers: ${catInfo.blurb.charAt(0).toLowerCase()}${catInfo.blurb.slice(1)}`,
 ].filter(Boolean).join(' ') : '';
+const hf = category && page === 1 ? await hubFacts(db, { city: slug, category, sub }).catch(() => null) : null;
 const oldestYear = subStats?.oldest && /^\d{4}/.test(subStats.oldest) ? subStats.oldest.slice(0, 4) : null;
 const subFacts = sub && subStats ? [
   `${city.name} has ${subStats.n.toLocaleString()} ${subStats.n === 1 ? 'listing' : 'listings'} for ${trade!.toLowerCase()} on Broward Spotlight, drawn from Broward County business tax records and State of Florida records.`,
   subStats.sites || subStats.phones ? `${subStats.sites.toLocaleString()} list a website and ${subStats.phones.toLocaleString()} a phone number.` : '',
+  hf?.licensed ? `${hf.licensed.toLocaleString()} ${hf.licensed === 1 ? 'matches' : 'match'} a current, active Florida contractor license in state records, shown on the listing.` : '',
   subStats.claimed ? `${subStats.claimed} ${subStats.claimed === 1 ? 'is' : 'are'} verified by the owner.` : '',
   oldestYear ? `The longest-running has held a county business tax receipt since ${oldestYear}.` : '',
   category === 'restaurants' || category === 'food-trucks' ? `Each listing shows its latest state inspection result in plain words.` : '',
@@ -82,7 +84,7 @@ const subFacts = sub && subStats ? [
 const taken = category ? await spotsTaken(db, slug, category) : 0;
 // Plain questions and answers for this list, from the listings themselves.
 const faq = category && page === 1
-  ? hubFaq(await hubFacts(db, { city: slug, category, sub }).catch(() => ({ n: 0 } as any)), {
+  ? hubFaq(hf ?? ({ n: 0 } as any), {
       place: `${city.name}, FL`, what: sub ? midSentence(trade!) : categoryNoun(category, categoryLabel(category)), food: category === 'restaurants' || category === 'food-trucks' })
   : [];
 const info = CITY_INFO[slug] ?? null;

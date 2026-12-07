@@ -13,8 +13,15 @@ const LEGACY: Record<string, string> = {
   '/spotlights/category/food-drink': '/category/restaurants', '/spotlights/category/professional-services': '/category/professional',
 };
 
+// Columns added after launch that page queries rely on: make sure they exist once per worker start (a no-op after the first time).
+let columnsReady = false;
+
 export const onRequest = defineMiddleware(async (ctx, next) => {
   const p = ctx.url.pathname;
+  if (!columnsReady) {
+    columnsReady = true;
+    await ctx.locals.runtime?.env?.DB?.prepare(`ALTER TABLE businesses ADD COLUMN state_licenses TEXT`).run().catch(() => {});
+  }
   const host = ctx.url.hostname;
   // The public address is whatever SITE_URL says. Our other hostnames forward to it.
   const canonicalHost = (() => { try { return new URL(ctx.locals.runtime?.env?.SITE_URL ?? '').hostname; } catch { return ''; } })();
@@ -28,6 +35,8 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   if (legacy && p !== '/') return Response.redirect(new URL(legacy, ctx.url).toString(), 301);
   // Any other old GoHighLevel blog address (author pages, old posts) goes to Stories instead of a 404.
   if (p.startsWith('/spotlights/') || p === '/post/new-blog-post') return Response.redirect(new URL('/stories', ctx.url).toString(), 301);
+  // "broward" was once used as a city in news links; countywide news lives at /news.
+  if (p === '/city/broward' || p.startsWith('/city/broward/')) return Response.redirect(new URL('/news', ctx.url).toString(), 301);
   if (p.startsWith('/admin') || p.startsWith('/api/admin')) {
     const pw = ctx.locals.runtime?.env?.ADMIN_PASSWORD;
     if (!pw) return new Response('Set the ADMIN_PASSWORD secret to use the admin.', { status: 503 });

@@ -13,7 +13,7 @@ export interface Business {
   /** 'show' or 'hide' once someone has decided; empty means the category rule (hide_street) applies. */
   street_choice?: string | null; service_area?: string | null; owner_address?: string | null; owner_zip?: string | null;
   lat: number | null; lng: number | null; description_len?: number;
-  osm_id: string | null; website_source: string | null;
+  osm_id: string | null; website_source: string | null; state_licenses?: string | null;
 }
 export interface Inspection {
   id: number; visit_id: string; date: string; type: string | null; disposition: string | null; tone: Tone;
@@ -49,12 +49,12 @@ export async function ensureWhere(db: D1Database) {
   whereReady = true;
 }
 
-export const INDEXABLE_SQL = `(source != 'unverified' AND (source != 'county' OR claimed = 1 OR TRIM(COALESCE(description, '')) != '' OR TRIM(COALESCE(phone, '')) != '' OR TRIM(COALESCE(website, '')) != ''
+export const INDEXABLE_SQL = `(source != 'unverified' AND (source != 'county' OR claimed = 1 OR TRIM(COALESCE(description, '')) != '' OR TRIM(COALESCE(phone, '')) != '' OR TRIM(COALESCE(website, '')) != '' OR state_licenses IS NOT NULL
   OR EXISTS (SELECT 1 FROM reviews r WHERE r.business_id = businesses.id AND r.status = 'approved')
   OR EXISTS (SELECT 1 FROM mentions m WHERE m.business_id = businesses.id)))`;
 const filled = (v: unknown) => typeof v === 'string' ? v.trim() !== '' : v != null;
-export function isThin(b: { source: string; claimed: number | boolean; description?: string | null; phone?: string | null; website?: string | null }, reviews: number, mentions: number) {
-  return b.source === 'county' && !b.claimed && !filled(b.description) && !filled(b.phone) && !filled(b.website) && reviews === 0 && mentions === 0;
+export function isThin(b: { source: string; claimed: number | boolean; description?: string | null; phone?: string | null; website?: string | null; state_licenses?: string | null }, reviews: number, mentions: number) {
+  return b.source === 'county' && !b.claimed && !filled(b.description) && !filled(b.phone) && !filled(b.website) && !filled(b.state_licenses) && reviews === 0 && mentions === 0;
 }
 /** Extra columns every listing card uses: the first owner photo and the review summary. */
 export const CARD_EXTRAS = `(SELECT p.key FROM photos p WHERE p.business_id = b.id AND p.status = 'live' ORDER BY p.id LIMIT 1) AS photo_key,
@@ -97,7 +97,7 @@ export async function listBusinesses(
   const page = Math.max(1, opts.page ?? 1);
   const w = where.join(' AND ');
   const [rows, count] = await db.batch([
-    db.prepare(`SELECT b.*, ${CARD_EXTRAS} FROM businesses b WHERE ${w} ORDER BY b.claimed DESC, (b.website IS NOT NULL OR b.phone IS NOT NULL) DESC, (b.last_inspection_date IS NOT NULL) DESC, b.name COLLATE NOCASE LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`).bind(...binds),
+    db.prepare(`SELECT b.*, ${CARD_EXTRAS} FROM businesses b WHERE ${w} ORDER BY b.claimed DESC, (b.website IS NOT NULL OR b.phone IS NOT NULL) DESC, (b.state_licenses IS NOT NULL) DESC, (b.last_inspection_date IS NOT NULL) DESC, b.name COLLATE NOCASE LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`).bind(...binds),
     db.prepare(`SELECT COUNT(*) AS n FROM businesses b WHERE ${w}`).bind(...binds),
   ]);
   return { items: rows.results as unknown as Business[], total: (count.results[0] as { n: number }).n, page };
