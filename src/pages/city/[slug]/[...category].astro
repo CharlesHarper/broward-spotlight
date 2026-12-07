@@ -107,7 +107,9 @@ const jsonld = {
 };
 const title = sub ? `${trade} in ${city.name}, FL` : category ? `${categoryLabel(category)} in ${city.name}, FL` : `${city.name}, FL businesses`;
 const desc = sub
-  ? `${list.total.toLocaleString()} ${trade!.toLowerCase()} in ${city.name}, Florida, from county and state business records: phone numbers and websites where listed, years in business${category === 'restaurants' || category === 'food-trucks' ? ', state inspection results' : ''} and reviews.`
+  ? hf?.licensed
+    ? `${list.total.toLocaleString()} ${trade!.toLowerCase()} in ${city.name}, Florida. ${hf.licensed.toLocaleString()} ${hf.licensed === 1 ? 'matches' : 'match'} an active Florida contractor license, shown with its number and expiration date, plus phone numbers, websites, years in business and reviews.`
+    : `${list.total.toLocaleString()} ${trade!.toLowerCase()} in ${city.name}, Florida, from county and state business records: phone numbers and websites where listed, years in business${category === 'restaurants' || category === 'food-trucks' ? ', state inspection results' : ''} and reviews.`
   : category
   ? `${list.total.toLocaleString()} ${categoryLabel(category).toLowerCase()} listings in ${city.name}, Florida, built from public records, with owner-verified details and customer reviews where available.`
   : `${stats.listings.toLocaleString()} ${city.name} businesses with state inspection results, license records and reviews. ${stats.inspected90} inspections in the last 90 days.`;
