@@ -221,7 +221,7 @@ async function countySlice(env: Env) {
 
 /** Every 20 minutes: county records until the pass is done, then enrichment and claim invitations. */
 /** Once a day, tell IndexNow (Bing and partners) which public pages changed, so they are picked up in minutes instead of weeks. */
-// IndexNow (Bing, Yandex, Seznam and others): once a day, one small list of changed listings plus the next slice of hub
+// IndexNow (Bing, Yandex, Seznam and others): every six hours while there is a backlog, one list of changed listings plus the next slice of hub
 // pages (cities, trades in cities, inspections, news). It answered 429 ("slow down") to lists of 1,000+, so the list
 // starts small, shrinks after a refusal and grows after each accepted day. Bookmarks only move forward when accepted.
 async function pingIndexNow(env: Env) {
@@ -230,7 +230,7 @@ async function pingIndexNow(env: Env) {
   const st = await env.DB.prepare(`SELECT key, value FROM import_state WHERE key IN ('indexnow_at', 'indexnow_tried2_at', 'indexnow_batch2', 'indexnow_pages_cursor', 'indexnow_pages_done_at', 'indexnow_biz_since')`).all<{ key: string; value: string }>();
   const val = (k: string) => st.results.find((r) => r.key === k)?.value ?? '';
   const at = (k: string) => (val(k) ? Date.parse(val(k)) : 0);
-  if (Date.now() - at('indexnow_at') < 20 * 36e5 || Date.now() - at('indexnow_tried2_at') < 6 * 36e5) return;
+  if (Date.now() - at('indexnow_at') < 6 * 36e5 || Date.now() - at('indexnow_tried2_at') < 6 * 36e5) return;
   const batch = Math.min(2000, Math.max(20, Number(val('indexnow_batch2') || 100)));
   const site = env.SITE_URL.replace(/\/$/, '');
   // Changed listings first, oldest change first, so the bookmark can move past exactly what was sent.
@@ -265,7 +265,7 @@ async function pingIndexNow(env: Env) {
   const set = (k: string, v: string) => env.DB.prepare(`INSERT INTO import_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = datetime('now')`).bind(k, v);
   const next = cursor + pages.length;
   const ops = res.ok
-    ? [set('indexnow_at', now), set('indexnow_batch2', String(Math.round(batch * 1.5))),
+    ? [set('indexnow_at', now), set('indexnow_batch2', String(Math.round(batch * 2))),
        ...(biz.length ? [set('indexnow_biz_since', `${biz[biz.length - 1].updated_at}|${biz[biz.length - 1].id}`)] : []),
        ...(pages.length ? [set('indexnow_pages_cursor', String(next >= all.length ? 0 : next))] : []),
        ...(pages.length && next >= all.length ? [set('indexnow_pages_done_at', now)] : [])]
