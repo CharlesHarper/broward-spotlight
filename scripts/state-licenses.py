@@ -21,6 +21,7 @@ def date(s):
     m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", s)
     return m.group(0) if m else None
 
+SKIP = {"FRO", "PVDR"}   # financial officers and course providers, not contractors
 out, seen = [], set()
 stats = collections.Counter()
 samples = []
@@ -30,15 +31,21 @@ for path in files:
             row = [c.strip() for c in row]
             if len(row) < 18: stats["short rows"] += 1; continue
             if i < 3: samples.append({"file": os.path.basename(path), "cols": len(row), "row": [re.sub(r"[A-Za-z]", "x", c) if j in (2, 5, 6, 7) else c for j, c in enumerate(row)]})
-            board, occ, _person, dba, cls, _a1, _a2, _a3, city, state, zip_, county, lic, st1, st2, orig, eff, exp = row[:18]
+            board, occ, person, dba, cls, _a1, _a2, _a3, city, state, zip_, county, num, st1, st2, orig, eff, exp = row[:18]
             if county != BROWARD and not (state.upper() == "FL" and city.upper() in CITIES): continue
             stats["broward rows"] += 1
-            stats[f"occ {occ}"] += 1; stats[f"class {cls}"] += 1; stats[f"status {st1} / {st2}"] += 1
-            if not dba: stats["no business name"] += 1; continue
+            if occ in SKIP: continue
+            if st1 != "C": stats["not current"] += 1; continue
+            # A "QB" row is the business itself (its name is in the licensee column); every other row is a person, whose
+            # name is never kept: only the business name they qualify.
+            name = person if occ == "QB" else dba
+            if not name: stats["no business name"] += 1; continue
+            lic = (row[20] if len(row) > 20 and row[20] else occ + num).strip()
             if not lic or lic in seen: continue
             seen.add(lic)
-            out.append({"lic": lic, "occ": occ, "cls": cls, "dba": dba, "city": city.title(), "zip": zip_[:5],
-                        "st": st1, "st2": st2, "since": date(orig), "exp": date(exp)})
+            stats[f"kept {occ}"] += 1
+            out.append({"lic": lic, "occ": occ, "name": name, "city": city.title(), "zip": zip_[:5],
+                        "active": st2 != "I", "since": date(orig), "exp": date(exp)})
 
 os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
 with open(dst, "w", encoding="utf-8") as f:
