@@ -1,0 +1,67 @@
+// Florida contractor licenses on listings. The state (DBPR) publishes every construction and electrical contractor
+// license; a GitHub job cuts that down to Broward (public/data/state-licenses.json) and the importer matches it to
+// listings by business name. A listing then shows its license number, kind, status and dates: the thing people most
+// want to know before hiring a contractor, and something the big review sites don't show. Only positive matches are
+// shown; a listing without a match says nothing (a missing match is not proof of no license).
+import { nameKey } from './vet';
+
+export interface StateLicense { lic: string; occ: string; active: boolean; since: string | null; exp: string | null }
+
+const KIND: Record<string, string> = {
+  CGC: 'Certified General Contractor', CBC: 'Certified Building Contractor', CRC: 'Certified Residential Contractor', CCC: 'Certified Roofing Contractor',
+  CAC: 'Certified Air Conditioning Contractor', CMC: 'Certified Mechanical Contractor', CFC: 'Certified Plumbing Contractor', CPC: 'Certified Pool/Spa Contractor',
+  CUC: 'Certified Underground Utility Contractor', CVC: 'Certified Solar Contractor', SCC: 'Certified Specialty Contractor', PCC: 'Certified Pollutant Storage Contractor',
+  CSC: 'Certified Sheet Metal Contractor',
+  RG: 'Registered General Contractor', RB: 'Registered Building Contractor', RR: 'Registered Residential Contractor', RC: 'Registered Roofing Contractor',
+  RA: 'Registered Air Conditioning Contractor', RM: 'Registered Mechanical Contractor', RF: 'Registered Plumbing Contractor', RP: 'Registered Pool/Spa Contractor',
+  RU: 'Registered Underground Utility Contractor', RS: 'Registered Sheet Metal Contractor', RX: 'Registered Specialty Contractor',
+  EC: 'Certified Electrical Contractor', ER: 'Registered Electrical Contractor', EF: 'Certified Alarm System Contractor', EG: 'Certified Alarm System Contractor',
+  ES: 'Certified Specialty Electrical Contractor',
+  QB: 'Qualified Contractor Business',
+};
+export const licenseKind = (occ: string) => KIND[occ] ?? (occ.startsWith('E') ? 'Electrical Specialty Contractor' : 'State Contractor License');
+/** "Certified" licenses are good statewide; "registered" ones only in the counties that issued a local competency card. */
+export const licenseScope = (occ: string) => (occ === 'QB' ? '' : /^(C|S|P|E[CFGS])/.test(occ) ? 'valid statewide' : 'registered for specific counties');
+export const parseLicenses = (v: string | null | undefined): StateLicense[] => { try { return v ? (JSON.parse(v) as StateLicense[]) : []; } catch { return []; } };
+/** The one to lead with: an active trade license, then any trade license, then the business registration. */
+const rank = (l: StateLicense) => (l.occ === 'QB' ? 2 : 0) + (l.active ? 0 : 1);
+export const sortLicenses = (ls: StateLicense[]) => [...ls].sort((a, b) => rank(a) - rank(b) || (b.exp ?? '').localeCompare(a.exp ?? ''));
+export const hasActiveLicense = (v: string | null | undefined) => parseLicenses(v).some((l) => l.active && (!l.exp || l.exp >= new Date().toISOString().slice(0, 10)));
+
+interface FileRow { lic: string; occ: string; name: string; city: string; zip: string; active: boolean; since: string | null; exp: string | null }
+const citySlug = (c: string) => c.toLowerCase().replace(/\bft\.?\b/, 'fort').replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '').replace(/^dania$/, 'dania-beach').replace(/^hallandale$/, 'hallandale-beach');
+
+/** Match the state file to listings and store the result on each. Runs when the file changes (and at most weekly). */
+export async function matchStateLicenses(env: { DB: D1Database; SITE_URL: string }) {
+  const db = env.DB;
+  await db.prepare(`ALTER TABLE businesses ADD COLUMN state_licenses TEXT`).run().catch(() => {});
+  const res = await fetch(`${env.SITE_URL.replace(/\/$/, '')}/data/state-licenses.json`, { headers: { 'user-agent': 'BrowardSpotlight/1.0 (importer)' } });
+  if (!res.ok) return { read: 0, kept: 0, note: `license file not available (${res.status})` };
+  const file = (await res.json()) as { generated: string; licenses: FileRow[] };
+  const byKey = new Map<string, FileRow[]>();
+  for (const l of file.licenses) { const k = nameKey(l.name); if (k.length >= 5) byKey.set(k, [...(byKey.get(k) ?? []), l]); }
+
+  const { results: biz } = await db.prepare(`SELECT id, name, city_slug, zip, state_licenses FROM businesses WHERE status = 'active'`).all<{ id: number; name: string; city_slug: string | null; zip: string | null; state_licenses: string | null }>();
+  const listingsPerKey = new Map<string, number>();
+  const keys = biz.map((b) => nameKey(b.name));
+  for (const k of keys) listingsPerKey.set(k, (listingsPerKey.get(k) ?? 0) + 1);
+
+  const stmts: D1PreparedStatement[] = [];
+  let matched = 0;
+  biz.forEach((b, i) => {
+    const k = keys[i];
+    const cands = k.length >= 5 ? byKey.get(k) ?? [] : [];
+    const zip = (b.zip ?? '').slice(0, 5);
+    // Same name and same city or ZIP; or a distinctive name (two or more words) that only one Broward listing carries.
+    const distinctive = k.length >= 10 && k.includes(' ') && listingsPerKey.get(k) === 1;
+    const hits = cands.filter((l) => (zip && l.zip === zip) || (b.city_slug && citySlug(l.city) === b.city_slug) || distinctive);
+    const seen = new Set<string>();
+    const mine = sortLicenses(hits.filter((l) => !seen.has(l.lic) && !!seen.add(l.lic)).map((l) => ({ lic: l.lic, occ: l.occ, active: l.active, since: l.since, exp: l.exp }))).slice(0, 4);
+    const next = mine.length ? JSON.stringify(mine) : null;
+    if (mine.length) matched++;
+    if (next !== (b.state_licenses ?? null)) stmts.push(db.prepare(`UPDATE businesses SET state_licenses = ?, updated_at = datetime('now') WHERE id = ?`).bind(next, b.id));
+  });
+  for (let i = 0; i < stmts.length; i += 80) await db.batch(stmts.slice(i, i + 80));
+  await db.prepare(`INSERT INTO import_state (key, value) VALUES ('state_licenses_generated', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = datetime('now')`).bind(file.generated).run();
+  return { read: file.licenses.length, kept: matched, note: `state licenses matched to ${matched} listings (${stmts.length} changed), file of ${file.generated}` };
+}
