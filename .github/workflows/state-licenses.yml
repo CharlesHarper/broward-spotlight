@@ -1,0 +1,33 @@
+# Twice a month: Florida DBPR's public contractor licensee files, cut down to Broward businesses.
+# The result is committed to public/data/state-licenses.json; the importer matches it to listings by business name,
+# so a listing can show its state license number, kind, status and expiration. Individual licensees' names are not kept.
+name: Florida contractor licenses
+on:
+  schedule:
+    - cron: '41 8 2,16 * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the state's licensee files
+        run: |
+          UA="BrowardSpotlight/1.0 (charles@browardspotlight.com)"
+          curl -sSfL --retry 4 --retry-delay 20 -A "$UA" -o construction.csv "https://www2.myfloridalicense.com/sto/file_download/extracts/CONSTRUCTIONLICENSE_1.csv"
+          curl -sSfL --retry 4 --retry-delay 20 -A "$UA" -o electrical.csv "https://www2.myfloridalicense.com/sto/file_download/extracts/lic08el.csv"
+          wc -l construction.csv electrical.csv
+      - name: Keep Broward businesses
+        run: python3 scripts/state-licenses.py public/data/state-licenses.json construction.csv electrical.csv
+      - name: Commit if changed
+        run: |
+          if [ -z "$(git status --porcelain -- public/data/state-licenses.json public/data/state-licenses.meta.json)" ]; then echo "No change"; exit 0; fi
+          git config user.name "broward-spotlight-bot"
+          git config user.email "charles@browardspotlight.com"
+          git add public/data/state-licenses.json public/data/state-licenses.meta.json
+          git commit -m "State licenses: refresh Broward contractor licenses"
+          git pull --rebase -q
+          git push
