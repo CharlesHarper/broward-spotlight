@@ -308,13 +308,13 @@ async function routine(env: Env) {
     const b = await sendBadgeEmails(env, env.SITE_URL.replace(/\/$/, ''));
     if (b.kept) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('badge-emails', datetime('now'), datetime('now'), ?, ?, ?)`).bind(b.read, b.kept, b.note).run();
   } catch (e) { console.log('badge emails failed', String(e)); }
-  // Florida contractor licenses: when the state file on the site is newer than the last match (checked every 6 hours).
+  // Florida contractor licenses: when the state file on the site is newer than the last match (checked hourly).
   try {
     const st = await env.DB.prepare(`SELECT key, value FROM import_state WHERE key IN ('state_licenses_generated', 'state_licenses_checked_at')`).all<{ key: string; value: string }>();
     const val = (k: string) => st.results.find((r) => r.key === k)?.value ?? '';
-    if (!val('state_licenses_checked_at') || Date.now() - Date.parse(val('state_licenses_checked_at')) > 6 * 36e5) {
+    if (!val('state_licenses_checked_at') || Date.now() - Date.parse(val('state_licenses_checked_at')) > 36e5) {
       const r = await fetch(`${env.SITE_URL.replace(/\/$/, '')}/data/state-licenses.json`, { headers: { range: 'bytes=0-300' } });
-      const gen = r.ok ? (await r.text()).slice(0, 600).match(/"generated":\s*"([\d-]+)"/)?.[1] : null;
+      const gen = r.ok ? (await r.text()).slice(0, 600).match(/"generated":\s*"([\d\- :]+)"/)?.[1] : null;
       if (gen) {
         if (gen !== val('state_licenses_generated')) await logRun(env.DB, 'state-licenses', new Date().toISOString().replace('T', ' ').slice(0, 19), () => matchStateLicenses(env));
         // Only after a good match (or nothing new), so a failed match is tried again on the next run.

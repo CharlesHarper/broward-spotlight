@@ -10,7 +10,7 @@ import CategoryIcon from '../../components/CategoryIcon.astro';
 import { categoryLabel, CITY_NAMES, titleCase, plainDisposition, plainInspectionType, isSpotless } from '../../lib/shared';
 import { mapsKey } from '../../lib/google';
 import { env, fmtDate, fmtPhone, telHref, mapsUrl } from '../../lib/util';
-import { parseLicenses, sortLicenses, licenseKind, licenseScope } from '../../lib/statelicense';
+import { parseLicenses, sortLicenses, licenseKind, licenseScope, isContractorLicense } from '../../lib/statelicense';
 import { subcatOf, isLocalTrade, tradeName, cachedTradeCounts, cityTradeLinks, TRADE_PAGE_MIN } from '../../lib/subcats';
 
 const e = env(Astro.locals);
@@ -118,12 +118,12 @@ if (b.website) faq.push({ q: `Does ${b.name} have a website?`, a: `Yes. ${b.name
 if (b.hours) faq.push({ q: `What are ${b.name}'s hours?`, a: `${b.name} lists these hours: ${b.hours.replace(/\n+/g, '; ')}. Hours can change, so call ahead to confirm.` });
 if (latest) faq.push({ q: `When was ${b.name} last inspected?`, a: `Florida's Division of Hotels and Restaurants last inspected ${b.name} on ${fmtDate(latest.date)}. The result was "${latest.disposition}".${plainDisposition(latest.disposition) ? ` In plain words: ${plainDisposition(latest.disposition)!.long}` : ''}` });
 if (sinceDate) { const yrs = new Date().getUTCFullYear() - new Date(sinceDate + 'T12:00:00Z').getUTCFullYear(); const ago = yrs >= 1 ? `, about ${yrs} ${yrs === 1 ? 'year' : 'years'} ago` : ''; faq.push({ q: `How long has ${b.name} been in business?`, a: ownerSince ? `The owner says ${b.name} has been in business since ${fmtDate(ownerSince)}${ago}.${b.started_on && b.started_on !== ownerSince ? ` Broward County business tax records list a start date of ${fmtDate(b.started_on)}.` : ''}` : `Broward County business tax records list a start date of ${fmtDate(b.started_on!)}${ago}.` }); }
-// Florida contractor licenses matched to this business by name (never shown when there's no match).
+// Florida state licenses (contractor, salon, barbershop, veterinary, real estate) matched to this business by name (never shown when there's no match).
 const today10 = new Date().toISOString().slice(0, 10);
 const licenses = sortLicenses(parseLicenses(b.state_licenses));
 const licStatus = (l: { active: boolean; exp: string | null }) => (l.exp && l.exp < today10 ? 'Expired' : l.active ? 'Current, active' : 'Current, inactive');
 const topLic = licenses.find((l) => l.occ !== 'QB') ?? licenses[0];
-if (topLic) faq.push({ q: `Is ${b.name} a licensed contractor?`, a: `Florida's Department of Business and Professional Regulation lists a ${licenseKind(topLic.occ)} license, number ${topLic.lic}, under this business name. Its status is ${licStatus(topLic).toLowerCase()}${topLic.exp ? ` and it runs through ${fmtDate(topLic.exp)}` : ''}${topLic.since ? `; it was first issued on ${fmtDate(topLic.since)}` : ''}. You can confirm it on the state's license search.` });
+if (topLic) faq.push({ q: isContractorLicense(topLic) ? `Is ${b.name} a licensed contractor?` : `Is ${b.name} licensed by the state?`, a: `Florida's Department of Business and Professional Regulation lists a ${licenseKind(topLic).replace(/ (License|Permit)$/, '')} ${/Permit$/.test(licenseKind(topLic)) ? 'permit' : 'license'}, number ${topLic.lic}, under this business name. Its status is ${licStatus(topLic).toLowerCase()}${topLic.exp ? ` and it runs through ${fmtDate(topLic.exp)}` : ''}${topLic.since ? `; it was first issued on ${fmtDate(topLic.since)}` : ''}. You can confirm it on the state's license search.` });
 if (b.dbpr_license) faq.push({ q: `Is ${b.name} licensed by the state?`, a: `Yes. ${b.name} holds Florida food service license ${b.dbpr_license}${b.license_expires ? `, which runs through ${fmtDate(b.license_expires)}` : ''}.` });
 if (d.reviewStats.n > 0) faq.push({ q: `What do customers say about ${b.name}?`, a: `${d.reviewStats.n} ${d.reviewStats.n === 1 ? 'customer has' : 'customers have'} reviewed ${b.name} on Broward Spotlight, with an average of ${d.reviewStats.avg} out of 5.` });
 // Search-result description: the owner's own words when there are any, otherwise the record summary. Cut at a word, about 160 characters.
@@ -132,7 +132,7 @@ const clip = (t: string, n = 160) => (t.length <= n ? t : `${t.slice(0, n).repla
 const snippet = latest
   ? `${b.name}, ${cityName ?? 'Broward'}: last state inspection ${fmtDate(latest.date)}, ${(plainDisposition(latest.disposition)?.short ?? latest.disposition).toLowerCase()}${latest.high_priority ? ` (${latest.high_priority} high-priority ${latest.high_priority === 1 ? 'violation' : 'violations'})` : ''}. ${d.reviewStats.n ? `${d.reviewStats.n} customer ${d.reviewStats.n === 1 ? 'review' : 'reviews'}, full` : 'Full'} inspection history, hours and map.`
   : topLic && topLic.occ !== 'QB'
-    ? `${b.name}, ${cityName ?? 'Broward'}, FL: ${licenseKind(topLic.occ)}, Florida license ${topLic.lic} (${licStatus(topLic).toLowerCase()}${topLic.exp ? `, through ${fmtDate(topLic.exp)}` : ''}).${sinceDate ? ` In business since ${sinceDate.slice(0, 4)}.` : ''} ${b.phone && b.website ? 'Phone, website, map' : b.phone ? 'Phone, map' : b.website ? 'Website, map' : 'Map'} and reviews.`
+    ? `${b.name}, ${cityName ?? 'Broward'}, FL: ${licenseKind(topLic)}, Florida ${/Permit$/.test(licenseKind(topLic)) ? 'permit' : 'license'} ${topLic.lic} (${licStatus(topLic).toLowerCase()}${topLic.exp ? `, through ${fmtDate(topLic.exp)}` : ''}).${sinceDate ? ` In business since ${sinceDate.slice(0, 4)}.` : ''} ${b.phone && b.website ? 'Phone, website, map' : b.phone ? 'Phone, map' : b.website ? 'Website, map' : 'Map'} and reviews.`
     : summary;
 const desc = clip(b.claimed && b.description ? `${b.name}, ${cityName}, FL. ${b.description.replace(/\s+/g, ' ').trim()}` : snippet);
 const thin = isThin(b, d.reviewStats.n, d.mentions.length);
@@ -350,9 +350,9 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
           </dl>
           {licenses.length > 0 && (
             <div class="stack" style="margin-top:12px;gap:6px">
-              <h3 style="font-size:15px;margin:0">Florida contractor license{licenses.length > 1 ? 's' : ''}</h3>
+              <h3 style="font-size:15px;margin:0">Florida state license{licenses.length > 1 ? 's' : ''}</h3>
               <ul class="small" style="margin:0;padding-left:18px">
-                {licenses.map((l) => <li><strong>{licenseKind(l.occ)}</strong> <span class="record">{l.lic}</span> · {licStatus(l)}{l.exp ? ` · through ${fmtDate(l.exp)}` : ''}{l.since ? ` · first issued ${fmtDate(l.since)}` : ''}{licenseScope(l.occ) ? ` · ${licenseScope(l.occ)}` : ''}</li>)}
+                {licenses.map((l) => <li><strong>{licenseKind(l)}</strong> <span class="record">{l.lic}</span> · {licStatus(l)}{l.exp ? ` · through ${fmtDate(l.exp)}` : ''}{l.since ? ` · first issued ${fmtDate(l.since)}` : ''}{licenseScope(l) ? ` · ${licenseScope(l)}` : ''}</li>)}
               </ul>
               <p class="small muted" style="margin:0">From Florida DBPR's public license records, matched by business name. <a href="https://www.myfloridalicense.com/wl11.asp?mode=0" target="_blank" rel="noopener">Confirm on the state's license search</a>.</p>
             </div>

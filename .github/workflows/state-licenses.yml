@@ -32,11 +32,6 @@ jobs:
           get realestate.csv "https://www2.myfloridalicense.com/sto/file_download/extracts/RealEstateCorpLicense.csv"
           wc -l *.csv
       - name: Keep Broward businesses
-        # Occupation codes that are establishments (the licensee is the business), not people.
-        env:
-          COSMO_CODES: ""
-          BARBER_CODES: ""
-          VET_CODES: ""
         run: python3 scripts/state-licenses.py public/data/state-licenses.json construction.csv electrical.csv cosmetology.csv barbers.csv veterinary.csv realestate.csv
       - name: Commit if changed
         run: |

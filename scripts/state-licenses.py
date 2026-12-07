@@ -26,17 +26,23 @@ BY_DBA = {"construction.csv", "electrical.csv"}
 SKIP = {"FRO", "PVDR", "QB"}   # financial officers, course providers, business registrations without their own number
 # Establishment licenses (the licensee IS the business), by file. Anything else in these files is a person and is dropped.
 ESTABLISHMENTS = {
-    "cosmetology.csv": set(os.environ.get("COSMO_CODES", "").split(",")) - {""},
-    "barbers.csv": set(os.environ.get("BARBER_CODES", "").split(",")) - {""},
-    "veterinary.csv": set(os.environ.get("VET_CODES", "").split(",")) - {""},
+    "cosmetology.csv": {"CE", "MCS"},     # cosmetology salon, mobile salon
+    "barbers.csv": {"BS"},                # barbershop
+    "veterinary.csv": {"VE", "VL"},       # veterinary establishment, limited-service permit
 }
+MONTHS = {m: i + 1 for i, m in enumerate("JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split())}
 
 def date(s):
     s = (s or "").strip()
     m = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{4})", s)
     if m: return f"{m.group(3)}-{int(m.group(1)):02d}-{int(m.group(2)):02d}"
     m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", s)
-    return m.group(0) if m else None
+    if m: return m.group(0)
+    m = re.match(r"^(\d{1,2})-([A-Za-z]{3})-(\d{2})$", s)          # 31-MAR-28 (real estate file)
+    if m and m.group(2).upper() in MONTHS:
+        yy = int(m.group(3)); year = 2000 + yy if yy <= (datetime.date.today().year % 100) + 10 else 1900 + yy
+        return f"{year}-{MONTHS[m.group(2).upper()]:02d}-{int(m.group(1)):02d}"
+    return None
 
 PERSON = re.compile(r"^[A-Z'\-\. ]+, [A-Z'\-\. ]+$")          # "LAST, FIRST M"
 BUSINESS_WORD = re.compile(r"\b(LLC|INC|CORP|CO|LTD|PA|PLLC|SALON|SPA|BARBER|NAILS?|STUDIO|BEAUTY|HAIR|CLINIC|HOSPITAL|REALTY|GROUP|COMPANY|SHOP|CENTER|ANIMAL|VETERINARY)\b")
@@ -52,8 +58,9 @@ for path in files:
             row = [c.strip() for c in row]
             if len(row) < 17: stats[f"{base} short rows"] += 1; continue
             if realestate:
-                occ, person, dba, _rank, _a1, _a2, _a3, city, state, zip_, county, num, st1, st2, orig, eff, exp = row[:17]
+                _code, person, dba, _rank, _a1, _a2, _a3, city, state, zip_, county, num, st1, st2, orig, eff, exp = row[:17]
                 alt = row[17] if len(row) > 17 else ""
+                occ = re.sub(r"[^A-Z]", "", alt.upper())[:3] or "RE"        # CQ company, BO branch office, PR partnership
                 in_broward = county.upper() == "BROWARD" or (state.upper() == "FL" and city.upper() in CITIES)
             else:
                 if len(row) < 18: continue
@@ -86,7 +93,7 @@ for path in files:
 
 os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
 with open(dst, "w", encoding="utf-8") as f:
-    json.dump({"generated": datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M"), "source": "Florida DBPR public licensee files", "count": len(out), "licenses": out},
+    json.dump({"generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M"), "source": "Florida DBPR public licensee files", "count": len(out), "licenses": out},
               f, ensure_ascii=False, separators=(",", ":"))
 with open(dst.replace(".json", ".meta.json"), "w", encoding="utf-8") as f:
     json.dump({"generated": datetime.date.today().isoformat(), "kept": len(out), "stats": dict(stats.most_common(200)),
