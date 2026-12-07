@@ -40,6 +40,8 @@ interface FileRow { lic: string; series: string; mod: string; name: string; stre
 const citySlug = (c: string) => c.toLowerCase().replace(/\bft\.?\b/, 'fort').replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '').replace(/^dania$/, 'dania-beach').replace(/^hallandale$/, 'hallandale-beach');
 const streetNo = (a: string | null | undefined) => (a ?? '').trim().match(/^(\d{1,6})\b/)?.[1] ?? '';
 const ORDER = ['L', 'M', 'W', 'B', 'C', 'PL', 'PW', 'PB'];
+/** Bump when the matching rules change, so the importer matches again without waiting for a new state file. */
+export const ALCOHOL_MATCH_VERSION = 'v2';
 
 /** Match the state file to listings and store the best license on each. Runs when the file changes. */
 export async function matchAlcoholLicenses(env: { DB: D1Database; SITE_URL: string }) {
@@ -62,6 +64,8 @@ export async function matchAlcoholLicenses(env: { DB: D1Database; SITE_URL: stri
   const { results: biz } = await db.prepare(`SELECT id, name, address, city_slug, zip, alcohol_license FROM businesses WHERE status = 'active'`)
     .all<{ id: number; name: string; address: string | null; city_slug: string | null; zip: string | null; alcohol_license: string | null }>();
   const keys = biz.map((b) => nameKey(b.name));
+  const perKey = new Map<string, number>();
+  for (const k of keys) perKey.set(k, (perKey.get(k) ?? 0) + 1);
   const perCity = new Map<string, number>();
   biz.forEach((b, i) => perCity.set(`${keys[i]}|${b.city_slug}`, (perCity.get(`${keys[i]}|${b.city_slug}`) ?? 0) + 1));
   const best = (xs: Row[]) => [...xs].sort((a, b) => Number(b.active) - Number(a.active) || ORDER.indexOf(a.k) - ORDER.indexOf(b.k) || (b.exp ?? '').localeCompare(a.exp ?? ''))[0];
@@ -78,7 +82,13 @@ export async function matchAlcoholLicenses(env: { DB: D1Database; SITE_URL: stri
     const cands = k.length >= 4 ? byKey.get(k) ?? [] : [];
     // 1. Same name at the same ZIP (a chain has one license per location, so the same street number wins).
     const atZip = zip ? cands.filter((l) => l.zip === zip) : [];
-    if (atZip.length) { const same = no ? atZip.filter((l) => l.no === no) : []; hit = best(same.length ? same : atZip.length === 1 || !no ? atZip : []); if (hit) how.zip++; }
+    if (atZip.length) {
+      const same = no ? atZip.filter((l) => l.no === no) : [];
+      // A different street number in the same ZIP only counts for a one-of-a-kind name; a chain's other store is not this store.
+      const loose = atZip.filter((l) => !no || !l.no || perKey.get(k) === 1);
+      hit = best(same.length ? same : loose.length === 1 || !no ? loose : []);
+      if (hit) how.zip++;
+    }
     // 2. Same name, same city, and only one listing and one license with that name there.
     if (!hit && b.city_slug && perCity.get(`${k}|${b.city_slug}`) === 1) {
       const inCity = cands.filter((l) => citySlug(l.city) === b.city_slug);
@@ -95,6 +105,6 @@ export async function matchAlcoholLicenses(env: { DB: D1Database; SITE_URL: stri
     if (next !== (b.alcohol_license ?? null)) stmts.push(db.prepare(`UPDATE businesses SET alcohol_license = ?, updated_at = datetime('now') WHERE id = ?`).bind(next, b.id));
   });
   for (let i = 0; i < stmts.length; i += 80) await db.batch(stmts.slice(i, i + 80));
-  await db.prepare(`INSERT INTO import_state (key, value) VALUES ('alcohol_licenses_generated', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = datetime('now')`).bind(file.generated).run();
+  await db.prepare(`INSERT INTO import_state (key, value) VALUES ('alcohol_licenses_generated', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = datetime('now')`).bind(`${file.generated}|${ALCOHOL_MATCH_VERSION}`).run();
   return { read: rows.length, kept: matched, note: `alcohol licenses matched to ${matched} listings (${how.zip} by name and ZIP, ${how.city} by name and city, ${how.address} by address; ${stmts.length} changed), file of ${file.generated}` };
 }

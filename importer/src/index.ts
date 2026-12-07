@@ -30,7 +30,7 @@ import { nameKey } from '../../src/lib/vet';
 import { sitePagePaths } from '../../src/lib/pagelist';
 import { sendFeaturedEmails } from '../../src/lib/featured';
 import { matchStateLicenses } from '../../src/lib/statelicense';
-import { matchAlcoholLicenses } from '../../src/lib/alcohol';
+import { matchAlcoholLicenses, ALCOHOL_MATCH_VERSION } from '../../src/lib/alcohol';
 import { queueSocial } from '../../src/lib/social';
 import { hgsAutopilot } from '../../src/lib/hgspreview';
 
@@ -469,7 +469,7 @@ async function routine(env: Env) {
       const r = await fetch(`${env.SITE_URL.replace(/\/$/, '')}/data/alcohol-licenses.json`, { headers: { range: 'bytes=0-300' } });
       const gen = r.ok ? (await r.text()).slice(0, 600).match(/"generated":\s*"([\d\- :]+)"/)?.[1] : null;
       if (gen) {
-        if (gen !== val('alcohol_licenses_generated')) await logRun(env.DB, 'alcohol-licenses', new Date().toISOString().replace('T', ' ').slice(0, 19), () => matchAlcoholLicenses(env));
+        if (`${gen}|${ALCOHOL_MATCH_VERSION}` !== val('alcohol_licenses_generated')) await logRun(env.DB, 'alcohol-licenses', new Date().toISOString().replace('T', ' ').slice(0, 19), () => matchAlcoholLicenses(env));
         await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('alcohol_licenses_checked_at', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(new Date().toISOString()).run();
       }
     }
