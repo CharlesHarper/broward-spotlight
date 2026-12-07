@@ -227,11 +227,11 @@ async function countySlice(env: Env) {
 async function pingIndexNow(env: Env) {
   const key = (env as unknown as { INDEXNOW_KEY?: string }).INDEXNOW_KEY;
   if (!key || !env.SITE_URL) return;
-  const st = await env.DB.prepare(`SELECT key, value FROM import_state WHERE key IN ('indexnow_at', 'indexnow_tried_at', 'indexnow_batch', 'indexnow_pages_cursor', 'indexnow_pages_done_at', 'indexnow_biz_since')`).all<{ key: string; value: string }>();
+  const st = await env.DB.prepare(`SELECT key, value FROM import_state WHERE key IN ('indexnow_at', 'indexnow_tried2_at', 'indexnow_batch2', 'indexnow_pages_cursor', 'indexnow_pages_done_at', 'indexnow_biz_since')`).all<{ key: string; value: string }>();
   const val = (k: string) => st.results.find((r) => r.key === k)?.value ?? '';
   const at = (k: string) => (val(k) ? Date.parse(val(k)) : 0);
-  if (Date.now() - at('indexnow_at') < 20 * 36e5 || Date.now() - at('indexnow_tried_at') < 20 * 36e5) return;
-  const batch = Math.min(2000, Math.max(20, Number(val('indexnow_batch') || 100)));
+  if (Date.now() - at('indexnow_at') < 20 * 36e5 || Date.now() - at('indexnow_tried2_at') < 6 * 36e5) return;
+  const batch = Math.min(2000, Math.max(20, Number(val('indexnow_batch2') || 100)));
   const site = env.SITE_URL.replace(/\/$/, '');
   // Changed listings first, oldest change first, so the bookmark can move past exactly what was sent.
   // Bookmark is "<updated_at>|<id>" so many listings changed in the same second are sent across days, not skipped.
@@ -248,22 +248,31 @@ async function pingIndexNow(env: Env) {
   const pages = all.slice(cursor, cursor + Math.max(10, batch - biz.length));
   const urlList = [...biz.map((b) => `${site}/business/${b.slug}`), ...pages.map((u) => `${site}${u}`)];
   if (!urlList.length) return;
-  const res = await fetch('https://api.indexnow.org/indexnow', {
-    method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' },
-    body: JSON.stringify({ host: new URL(site).hostname, key, keyLocation: `${site}/${key}.txt`, urlList }),
-  });
+  // The shared endpoint has refused every request from Cloudflare's network ("429") no matter how small the list, so try
+  // the search engines' own endpoints in turn: whichever accepts passes the list on to all the others.
+  const body = JSON.stringify({ host: new URL(site).hostname, key, keyLocation: `${site}/${key}.txt`, urlList });
+  let res: Response | null = null, via = '';
+  const tried: string[] = [];
+  for (const ep of ['https://www.bing.com/indexnow', 'https://yandex.com/indexnow', 'https://search.seznam.cz/indexnow', 'https://api.indexnow.org/indexnow']) {
+    try {
+      const r = await fetch(ep, { method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' }, body });
+      via = new URL(ep).hostname; res = r; tried.push(`${via} ${r.status}`);
+      if (r.ok) break;
+    } catch (e) { tried.push(`${new URL(ep).hostname} failed`); }
+  }
+  if (!res) return;
   const now = new Date().toISOString();
   const set = (k: string, v: string) => env.DB.prepare(`INSERT INTO import_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = datetime('now')`).bind(k, v);
   const next = cursor + pages.length;
   const ops = res.ok
-    ? [set('indexnow_at', now), set('indexnow_batch', String(Math.round(batch * 1.5))),
+    ? [set('indexnow_at', now), set('indexnow_batch2', String(Math.round(batch * 1.5))),
        ...(biz.length ? [set('indexnow_biz_since', `${biz[biz.length - 1].updated_at}|${biz[biz.length - 1].id}`)] : []),
        ...(pages.length ? [set('indexnow_pages_cursor', String(next >= all.length ? 0 : next))] : []),
        ...(pages.length && next >= all.length ? [set('indexnow_pages_done_at', now)] : [])]
-    : [set('indexnow_tried_at', now), ...(res.status === 429 ? [set('indexnow_batch', String(Math.max(20, Math.round(batch / 2))))] : [])];
+    : [set('indexnow_tried2_at', now), ...(res.status === 429 ? [set('indexnow_batch2', String(Math.max(20, Math.round(batch / 2))))] : [])];
   await env.DB.batch(ops);
   await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('indexnow', datetime('now'), datetime('now'), ?, ?, ?)`)
-    .bind(urlList.length, res.ok ? urlList.length : 0, `${biz.length} listings + hub pages ${pages.length ? `${cursor + 1}-${next} of ${all.length}` : 'none due'}: IndexNow answered ${res.status}`).run();
+    .bind(urlList.length, res.ok ? urlList.length : 0, `${biz.length} listings + hub pages ${pages.length ? `${cursor + 1}-${next} of ${all.length}` : 'none due'}: ${res.ok ? `accepted by ${via} (${res.status})` : `refused (${tried.join(', ')})`}`).run();
 }
 
 async function routine(env: Env) {
