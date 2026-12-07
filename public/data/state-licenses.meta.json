@@ -1,30 +1,33 @@
 {
  "generated": "2026-12-07",
- "kept": 13170,
+ "kept": 15874,
  "stats": {
   "cosmetology.csv broward rows": 37755,
-  "cosmetology.csv no business name / person": 37740,
+  "cosmetology.csv no business name / person": 35576,
   "construction.csv broward rows": 21897,
   "realestate.csv broward rows": 3867,
   "barbers.csv broward rows": 3826,
-  "barbers.csv no business name / person": 3802,
   "kept construction.csv CGC": 3557,
-  "kept realestate.csv 2502 Real Estate Corporation": 3240,
+  "barbers.csv no business name / person": 3467,
+  "kept realestate.csv CQ": 3240,
+  "kept cosmetology.csv CE": 2161,
   "electrical.csv broward rows": 1586,
   "construction.csv no business name / person": 1201,
   "veterinary.csv broward rows": 960,
-  "veterinary.csv no business name / person": 956,
   "kept construction.csv CAC": 950,
   "kept electrical.csv EC": 923,
   "kept construction.csv CCC": 857,
+  "veterinary.csv no business name / person": 751,
   "kept construction.csv CFC": 721,
   "kept construction.csv CBC": 705,
-  "kept realestate.csv 2504 Real Estate Branch Office": 321,
+  "kept barbers.csv BS": 335,
+  "kept realestate.csv BO": 321,
   "kept construction.csv CPC": 313,
   "realestate.csv not current": 297,
   "kept construction.csv SCC": 271,
   "electrical.csv no business name / person": 211,
   "kept construction.csv CMC": 206,
+  "kept veterinary.csv VE": 201,
   "kept construction.csv CRC": 190,
   "kept electrical.csv ES": 155,
   "kept construction.csv CUC": 141,
@@ -50,7 +53,9 @@
   "realestate.csv no business name / person": 6,
   "kept electrical.csv ET": 4,
   "kept electrical.csv EY": 4,
-  "kept realestate.csv 2503 Real Estate Partnership": 3,
+  "kept veterinary.csv VL": 4,
+  "kept cosmetology.csv MCS": 3,
+  "kept realestate.csv PR": 3,
   "kept construction.csv RS": 2,
   "kept electrical.csv EZ": 2,
   "kept construction.csv RM": 1,
@@ -122,7 +127,7 @@
    "business word in name": 3,
    "status S/A": 3
   },
-  "realestate.csv 2502 Real Estate Corporation": {
+  "realestate.csv CQ": {
    "n": 3499,
    "business word in name": 3434,
    "status Current/Active": 3243,
@@ -231,7 +236,7 @@
    "business word in name": 0,
    "has dba": 0
   },
-  "realestate.csv 2504 Real Estate Branch Office": {
+  "realestate.csv BO": {
    "n": 364,
    "business word in name": 360,
    "status Current/Active": 322,
@@ -564,7 +569,7 @@
    "status C/": 4,
    "person-shaped name": 0
   },
-  "realestate.csv 2503 Real Estate Partnership": {
+  "realestate.csv PR": {
    "n": 4,
    "business word in name": 3,
    "status Current/Active": 3,
