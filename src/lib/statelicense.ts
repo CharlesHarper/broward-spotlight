@@ -38,6 +38,7 @@ export async function matchStateLicenses(env: { DB: D1Database; SITE_URL: string
   const res = await fetch(`${env.SITE_URL.replace(/\/$/, '')}/data/state-licenses.json`, { headers: { 'user-agent': 'BrowardSpotlight/1.0 (importer)' } });
   if (!res.ok) return { read: 0, kept: 0, note: `license file not available (${res.status})` };
   const file = (await res.json()) as { generated: string; licenses: FileRow[] };
+  if (!file.licenses?.length || typeof file.licenses[0].name !== 'string' || typeof file.licenses[0].active !== 'boolean') throw new Error('license file is in an older layout; waiting for the next extract');
   const byKey = new Map<string, FileRow[]>();
   for (const l of file.licenses) { const k = nameKey(l.name); if (k.length >= 5) byKey.set(k, [...(byKey.get(k) ?? []), l]); }
 

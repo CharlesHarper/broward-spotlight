@@ -17,8 +17,11 @@ jobs:
       - name: Download the state's licensee files
         run: |
           UA="BrowardSpotlight/1.0 (charles@browardspotlight.com)"
-          curl -sSfL --retry 4 --retry-delay 20 -A "$UA" -o construction.csv "https://www2.myfloridalicense.com/sto/file_download/extracts/CONSTRUCTIONLICENSE_1.csv"
-          curl -sSfL --retry 4 --retry-delay 20 -A "$UA" -o electrical.csv "https://www2.myfloridalicense.com/sto/file_download/extracts/lic08el.csv"
+          # The state's file server sometimes refuses a request; wait and try again a few times rather than fail the run.
+          get() { for i in 1 2 3 4 5; do curl -sSfL -A "$UA" -o "$1" "$2" && return 0; echo "attempt $i for $1 failed, waiting"; sleep $((i * 45)); done; return 1; }
+          get construction.csv "https://www2.myfloridalicense.com/sto/file_download/extracts/CONSTRUCTIONLICENSE_1.csv"
+          sleep 10
+          get electrical.csv "https://www2.myfloridalicense.com/sto/file_download/extracts/lic08el.csv"
           wc -l construction.csv electrical.csv
       - name: Keep Broward businesses
         run: python3 scripts/state-licenses.py public/data/state-licenses.json construction.csv electrical.csv

@@ -307,8 +307,9 @@ async function routine(env: Env) {
       const r = await fetch(`${env.SITE_URL.replace(/\/$/, '')}/data/state-licenses.json`, { headers: { range: 'bytes=0-300' } });
       const gen = r.ok ? (await r.text()).slice(0, 600).match(/"generated":\s*"([\d-]+)"/)?.[1] : null;
       if (gen) {
-        await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('state_licenses_checked_at', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(new Date().toISOString()).run();
         if (gen !== val('state_licenses_generated')) await logRun(env.DB, 'state-licenses', new Date().toISOString().replace('T', ' ').slice(0, 19), () => matchStateLicenses(env));
+        // Only after a good match (or nothing new), so a failed match is tried again on the next run.
+        await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('state_licenses_checked_at', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(new Date().toISOString()).run();
       }
     }
   } catch (e) { console.log('state licenses failed', String(e)); }
