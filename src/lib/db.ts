@@ -252,13 +252,14 @@ export async function lodgingReport(db: D1Database, days = 90, limit = 400) {
   const since365 = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
   const live = `b.status = 'active' AND b.record_file = 'lodging'`;
   try {
-    const [rows, summary, places, clean] = await db.batch([
+    const [rows, summary, places, clean, first] = await db.batch([
       db.prepare(`SELECT i.*, b.name, b.slug, b.city, b.subtype FROM lodging_inspections i JOIN businesses b ON b.id = i.business_id
         WHERE ${live} AND i.date >= ? ORDER BY i.date DESC, i.id DESC LIMIT ?`).bind(since, limit),
       db.prepare(`SELECT i.tone, COUNT(*) AS n FROM lodging_inspections i JOIN businesses b ON b.id = i.business_id WHERE ${live} AND i.date >= ? GROUP BY i.tone`).bind(since365),
       db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(b.last_inspection_date >= ?), 0) AS inspected, COALESCE(SUM(b.seats), 0) AS units FROM businesses b WHERE ${live}`).bind(since365),
       db.prepare(`SELECT COUNT(*) AS n FROM lodging_inspections i JOIN businesses b ON b.id = i.business_id WHERE ${live} AND i.date >= ? AND COALESCE(i.total_violations, -1) = 0
         AND UPPER(COALESCE(i.disposition, '')) LIKE '%NO FURTHER ACTION%'`).bind(since365),
+      db.prepare(`SELECT MIN(date) AS d FROM lodging_inspections WHERE date >= '2000'`),
     ]);
     const p = (places.results[0] ?? {}) as { n?: number; inspected?: number; units?: number };
     return {
@@ -267,6 +268,8 @@ export async function lodgingReport(db: D1Database, days = 90, limit = 400) {
       tones: Object.fromEntries((summary.results as { tone: string; n: number }[]).map((r) => [r.tone, r.n])) as Record<string, number>,
       places: Number(p.n ?? 0), inspected: Number(p.inspected ?? 0), units: Number(p.units ?? 0),
       clean: Number((clean.results[0] as { n: number } | undefined)?.n ?? 0),
+      // The state file starts at the beginning of its fiscal year, so say where our records begin instead of implying a full year.
+      first: ((first.results[0] as { d: string | null } | undefined)?.d ?? null) as string | null,
     };
   } catch { return null; } // the lodging table doesn't exist until the first import has run
 }

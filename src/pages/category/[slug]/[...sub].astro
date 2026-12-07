@@ -52,7 +52,7 @@ const intro = facts && facts.n ? [
   `${facts.phones.toLocaleString()} list a phone number and ${facts.sites.toLocaleString()} a website${facts.claimed ? `; ${facts.claimed.toLocaleString()} ${facts.claimed === 1 ? 'is' : 'are'} verified by the owner` : ''}.`,
   facts.licensed ? `${facts.licensed.toLocaleString()} ${facts.licensed === 1 ? 'matches' : 'match'} a current, active Florida license in state records.` : '',
   oldestYear ? `The longest-running has held a county business tax receipt since ${oldestYear}.` : '',
-  cat.slug === 'hotels' && facts.inspected ? `${facts.inspected.toLocaleString()} had a state safety and sanitation inspection in the last 12 months, and each listing shows the result in plain words.` : '',
+  cat.slug === 'hotels' && facts.inspected ? `${facts.inspected.toLocaleString()} have a state safety and sanitation inspection from the last 12 months on file, and each listing shows the result in plain words.` : '',
   food && facts.inspected ? `${facts.inspected.toLocaleString()} had a state inspection in the last 90 days; ${Math.round((facts.passed / facts.inspected) * 100)}% passed or fixed every problem on the follow-up.` : '',
 ].filter(Boolean).join(' ') : '';
 const base = `/category/${cat.slug}`;

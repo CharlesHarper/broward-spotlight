@@ -18,11 +18,13 @@ const ok = r.tones.ok ?? 0, flagged = (r.tones.warn ?? 0) + (r.tones.alert ?? 0)
 const byDate = new Map<string, typeof r.items>();
 for (const i of r.items) byDate.set(i.date, [...(byDate.get(i.date) ?? []), i]);
 const latestDate = r.items[0]?.date ?? null;
+// Where the 12-month figures really start: the first inspection we hold, when that's less than a year back.
+const begins = r.first && r.first > r.since365 ? r.first : null;
 const desc = `State inspection results for ${r.places.toLocaleString()} Broward County hotels, motels and bed and breakfasts, in plain words, from Florida DBPR public records. Updated weekly.`;
 const faq = [
   { q: 'Who inspects hotels and motels in Broward County?', a: 'The Florida Department of Business and Professional Regulation (DBPR), Division of Hotels and Restaurants, licenses and inspects hotels, motels and bed and breakfasts across Broward County for safety and sanitation. The inspection covers items such as fire hazards, pest control, plumbing and waste water, bathrooms, and bedding and towels.' },
   { q: 'How often are Florida hotels inspected?', a: 'Florida law (section 509.032, Florida Statutes) requires the state to inspect each licensed hotel and motel at least twice a year. Inspectors may also come back to recheck earlier problems or to follow up on a complaint.' },
-  ...(total ? [{ q: 'How many Broward hotels and motels passed inspection?', a: `In the last 12 months, the state's records show ${total.toLocaleString()} inspections of Broward hotels, motels and bed and breakfasts listed here. ${ok.toLocaleString()} ended with no further action needed or with every problem fixed on the follow-up visit, and ${flagged.toLocaleString()} ended with a warning or another follow-up. ${r.clean.toLocaleString()} found zero violations.` }] : []),
+  ...(total ? [{ q: 'How many Broward hotels and motels passed inspection?', a: `${begins ? `Since ${fmtDate(begins)}` : 'In the last 12 months'}, the state's records show ${total.toLocaleString()} inspections of Broward hotels, motels and bed and breakfasts listed here. ${ok.toLocaleString()} ended with no further action needed or with every problem fixed on the follow-up visit, and ${flagged.toLocaleString()} ended with a warning or another follow-up. ${r.clean.toLocaleString()} found zero violations.` }] : []),
   { q: 'What does "Warning Issued" mean on a hotel inspection?', a: plainDisposition('Warning Issued')?.long ?? 'The inspector found violations and set a deadline to fix them before a follow-up visit.' },
   { q: 'How do I report a problem at a Florida hotel or motel?', a: 'Complaints about a licensed hotel or motel go to the Florida DBPR Division of Hotels and Restaurants, which takes them through its online complaint form at myfloridalicense.com or by phone at 850-487-1395. The division handles safety and sanitation issues; it says billing, reservation and customer service disputes are outside its authority.' },
 ];
@@ -47,11 +49,11 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
     <header class="stack" style="max-width:760px">
       <p class="label">Updated weekly from state records</p>
       <h1>Broward hotel and motel inspections</h1>
-      <p>Every state inspection of a Broward County hotel, motel or bed and breakfast since {fmtDate(r.since)}, with each result in plain words. The state inspects lodging for safety and sanitation, at least twice a year under Florida law. Private vacation homes, condos and apartments are not included.</p>
+      <p>Every state inspection of a Broward County hotel, motel or bed and breakfast since {fmtDate(r.since)}, with each result in plain words. The state inspects lodging for safety and sanitation, at least twice a year under Florida law. Private vacation homes, condos and apartments are not included.{begins ? ` The totals below start on ${fmtDate(begins)}, where the state's current inspection file begins.` : ''}</p>
     </header>
     <div class="stats">
       <div class="stat"><b>{r.places.toLocaleString()}</b><span>Licensed hotels, motels and B&amp;Bs</span></div>
-      <div class="stat"><b>{total.toLocaleString()}</b><span>Inspections, last 12 months</span></div>
+      <div class="stat"><b>{total.toLocaleString()}</b><span>{begins ? `Inspections since ${fmtDate(begins)}` : 'Inspections, last 12 months'}</span></div>
       <div class="stat"><b>{ok.toLocaleString()}</b><span>Passed or fixed</span></div>
       <div class="stat"><b>{flagged.toLocaleString()}</b><span>Warnings and follow-ups</span></div>
     </div>

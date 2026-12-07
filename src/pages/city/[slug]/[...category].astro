@@ -67,7 +67,9 @@ const facts = [
 const catInfo = category ? CATEGORIES.find((c) => c.slug === category)! : null;
 const catFacts = catInfo && catStats ? [
   `${city.name} has ${catStats.n.toLocaleString()} ${catStats.n === 1 ? 'listing' : 'listings'} under ${catInfo.label.toLowerCase()} on Broward Spotlight, built from Broward County and State of Florida public records.`,
-  catStats.inspected ? `${catStats.inspected.toLocaleString()} ${catStats.inspected === 1 ? 'was' : 'were'} inspected by the state in the last ${category === 'hotels' ? '12 months' : '90 days'}, and each listing shows the result in the state's own words.` : '',
+  catStats.inspected ? (category === 'hotels'
+    ? `${catStats.inspected.toLocaleString()} ${catStats.inspected === 1 ? 'has' : 'have'} a state inspection from the last 12 months on file, and each listing shows the result in plain words.`
+    : `${catStats.inspected.toLocaleString()} ${catStats.inspected === 1 ? 'was' : 'were'} inspected by the state in the last 90 days, and each listing shows the result in the state's own words.`) : '',
   catStats.claimed ? `${catStats.claimed} ${catStats.claimed === 1 ? 'is' : 'are'} verified by the owner.` : '',
   `Covers: ${catInfo.blurb.charAt(0).toLowerCase()}${catInfo.blurb.slice(1)}`,
 ].filter(Boolean).join(' ') : '';
