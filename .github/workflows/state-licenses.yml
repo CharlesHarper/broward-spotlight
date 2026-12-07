@@ -30,15 +30,19 @@ jobs:
           get veterinary.csv "https://www2.myfloridalicense.com/sto/file_download/extracts/lic26vt.csv"
           sleep 10
           get realestate.csv "https://www2.myfloridalicense.com/sto/file_download/extracts/RealEstateCorpLicense.csv"
+          sleep 10
+          get alcohol.csv "https://www2.myfloridalicense.com/sto/file_download/extracts/bd4006lic.csv"
           wc -l *.csv
       - name: Keep Broward businesses
         run: python3 scripts/state-licenses.py public/data/state-licenses.json construction.csv electrical.csv cosmetology.csv barbers.csv veterinary.csv realestate.csv
+      - name: Keep Broward alcohol licenses (restaurants, bars, stores)
+        run: python3 scripts/alcohol-licenses.py public/data/alcohol-licenses.json alcohol.csv
       - name: Commit if changed
         run: |
-          if [ -z "$(git status --porcelain -- public/data/state-licenses.json public/data/state-licenses.meta.json)" ]; then echo "No change"; exit 0; fi
+          if [ -z "$(git status --porcelain -- public/data)" ]; then echo "No change"; exit 0; fi
           git config user.name "broward-spotlight-bot"
           git config user.email "charles@browardspotlight.com"
-          git add public/data/state-licenses.json public/data/state-licenses.meta.json
-          git commit -m "State licenses: refresh Broward contractor licenses"
+          git add public/data/state-licenses.json public/data/state-licenses.meta.json public/data/alcohol-licenses.json public/data/alcohol-licenses.meta.json
+          git commit -m "State licenses: refresh Broward license files"
           git pull --rebase -q
           git push
