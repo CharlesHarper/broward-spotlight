@@ -5,7 +5,7 @@ import { subcatsFor, subcatCounts, subcatCityCounts, TRADE_PAGE_MIN } from './su
 
 export async function sitePagePaths(db: D1Database): Promise<string[]> {
   const { results } = await db.prepare(`SELECT c.slug FROM cities c WHERE EXISTS (SELECT 1 FROM businesses b WHERE b.city_slug = c.slug AND b.status = 'active')`).all<{ slug: string }>();
-  const urls = ['/', '/cities', '/categories', '/inspections', '/news', '/news?show=safety', '/traffic', '/weekly', '/advertise', '/add-business', '/claim', '/how-it-works', '/about', '/open-data',
+  const urls = ['/', '/cities', '/categories', '/inspections', '/hotel-inspections', '/news', '/news?show=safety', '/traffic', '/weekly', '/advertise', '/add-business', '/claim', '/how-it-works', '/about', '/open-data',
     ...results.map((r) => `/city/${r.slug}`), ...CATEGORIES.map((c) => `/category/${c.slug}`)];
   const combos = await db.prepare(`SELECT city_slug, category, COUNT(*) AS n FROM businesses WHERE status = 'active' AND city_slug IN (SELECT slug FROM cities)
     GROUP BY city_slug, category HAVING n >= 5`).all<{ city_slug: string; category: string }>();

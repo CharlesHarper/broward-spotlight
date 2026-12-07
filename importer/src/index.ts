@@ -26,6 +26,7 @@ import { hgsCheckBatch } from '../../src/lib/hgs';
 import { recheckUnverified } from '../../src/lib/vet';
 import { refreshBso, refreshRoadIncidents, refreshWeatherAlerts } from '../../src/lib/safety';
 import { dedupeListings } from '../../src/lib/merge';
+import { nameKey } from '../../src/lib/vet';
 import { sitePagePaths } from '../../src/lib/pagelist';
 import { sendFeaturedEmails } from '../../src/lib/featured';
 import { matchStateLicenses } from '../../src/lib/statelicense';
@@ -63,6 +64,7 @@ async function flush(db: D1Database, stmts: D1PreparedStatement[]) {
 
 export async function importLicenses(env: Env, runStart: string) {
   const db = env.DB;
+  await db.prepare(`ALTER TABLE businesses ADD COLUMN record_file TEXT`).run().catch(() => {});
   const url = `${env.DBPR_BASE}/hrfood${env.DBPR_DISTRICT}.csv`;
   const existing = new Map<string, string>(); // license -> slug
   const slugs = new Set<string>();
@@ -125,7 +127,7 @@ export async function importLicenses(env: Env, runStart: string) {
   // Licenses that dropped off the active file are marked inactive, never deleted. Guard against a bad download.
   if (kept > 500) {
     await db.prepare(`UPDATE businesses SET status = 'inactive', updated_at = datetime('now')
-      WHERE source = 'dbpr' AND status = 'active' AND (record_seen_at IS NULL OR record_seen_at < ?)`).bind(runStart).run();
+      WHERE source = 'dbpr' AND status = 'active' AND COALESCE(record_file, '') != 'lodging' AND (record_seen_at IS NULL OR record_seen_at < ?)`).bind(runStart).run();
   }
   const rankNote = [...ranks.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k || '(blank)'}:${n}`).join(' ');
   return { read, kept, note: `${sample}; rank codes ${rankNote}` };
@@ -185,7 +187,7 @@ export async function importInspections(env: Env, runStart: string) {
       last_inspection_date = (SELECT i.date FROM inspections i WHERE i.business_id = businesses.id ORDER BY i.date DESC, i.id DESC LIMIT 1),
       last_inspection_disposition = (SELECT i.disposition FROM inspections i WHERE i.business_id = businesses.id ORDER BY i.date DESC, i.id DESC LIMIT 1),
       last_inspection_tone = (SELECT i.tone FROM inspections i WHERE i.business_id = businesses.id ORDER BY i.date DESC, i.id DESC LIMIT 1)
-    WHERE source = 'dbpr'`).run();
+    WHERE source = 'dbpr' AND COALESCE(record_file, '') != 'lodging'`).run();
   const dispNote = [...dispositions.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, n]) => `${k}:${n}`).join(' | ');
   return { read, kept, note: `${sample}; ${created} listings created from inspections only; dispositions ${dispNote}` };
 }
@@ -203,10 +205,146 @@ async function logRun(db: D1Database, kind: string, started: string, fn: () => P
   }
 }
 
+// ---- Hotels, motels and bed & breakfasts (Florida DBPR lodging licenses and inspections) ----
+// The lodging file also lists apartments, condos and vacation-rental homes; those are private residences and are never imported.
+const LODGING_TYPES: Record<string, string> = { '2001': 'Hotel', '2002': 'Motel', '2005': 'Bed & breakfast' };
+
+export async function ensureLodging(db: D1Database) {
+  await db.prepare(`ALTER TABLE businesses ADD COLUMN record_file TEXT`).run().catch(() => {});
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS lodging_inspections (id INTEGER PRIMARY KEY, visit_id TEXT NOT NULL UNIQUE, license_number TEXT NOT NULL, business_id INTEGER,
+      inspection_number TEXT, date TEXT NOT NULL, type TEXT, disposition TEXT, tone TEXT, total_violations INTEGER, high_priority INTEGER, intermediate INTEGER, basic INTEGER)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS idx_linsp_biz ON lodging_inspections(business_id, date DESC)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS idx_linsp_date ON lodging_inspections(date DESC, tone)`),
+  ]);
+}
+
+export async function importLodging(env: Env, runStart: string) {
+  const db = env.DB;
+  await ensureLodging(db);
+  const url = `${env.DBPR_BASE}/hrlodge${env.DBPR_DISTRICT}.csv`;
+  const existing = new Map<string, string>();   // license -> slug
+  const slugs = new Set<string>();
+  // Hotels already listed from county records: the state license is attached to that listing instead of making a second one.
+  const countyHotels = new Map<string, number>();
+  {
+    const { results } = await db.prepare(`SELECT id, slug, name, zip, category, status, dbpr_license FROM businesses`).all<{ id: number; slug: string; name: string; zip: string | null; category: string; status: string; dbpr_license: string | null }>();
+    for (const r of results) {
+      slugs.add(r.slug);
+      if (r.dbpr_license) existing.set(r.dbpr_license, r.slug);
+      else if (r.category === 'hotels' && r.status === 'active' && r.zip) countyHotels.set(`${nameKey(r.name)}|${r.zip.slice(0, 5)}`, r.id);
+    }
+  }
+  const insert = db.prepare(`INSERT INTO businesses (slug, name, category, subtype, address, city, city_slug, zip, record_phone, source,
+      dbpr_license, license_status, license_expires, seats, status, record_seen_at, record_file)
+    VALUES (?1, ?2, 'hotels', ?3, ?4, ?5, ?6, ?7, ?8, 'dbpr', ?9, ?10, ?11, ?12, 'active', ?13, 'lodging')
+    ON CONFLICT(dbpr_license) DO UPDATE SET license_status = excluded.license_status, license_expires = excluded.license_expires, seats = excluded.seats,
+      record_seen_at = excluded.record_seen_at, record_file = 'lodging',
+      status = CASE WHEN businesses.status = 'inactive' AND businesses.source = 'dbpr' THEN 'active' ELSE businesses.status END, updated_at = datetime('now')`);
+  const attach = db.prepare(`UPDATE businesses SET dbpr_license = ?2, license_status = ?3, license_expires = ?4, seats = COALESCE(seats, ?5), record_seen_at = ?6, record_file = 'lodging',
+      subtype = COALESCE(NULLIF(subtype, ''), ?7), updated_at = datetime('now') WHERE id = ?1 AND dbpr_license IS NULL`);
+  const pending: D1PreparedStatement[] = [];
+  let read = 0, kept = 0, attached = 0;
+  let cols = { type: 1, name: 14, addr: 16, city: 19, zip: 21, county: 22, phone: 12, holder: 2, license: 27, status: 28, expires: 30, units: 32 };
+  for await (const row of csvRows(await fetchCsv(url))) {
+    if (read === 0 && row.some((c) => /license number/i.test(c))) {
+      const idx = (re: RegExp, fb: number) => { const i = row.findIndex((c) => re.test(c)); return i >= 0 ? i : fb; };
+      cols = { type: idx(/license type/i, cols.type), name: idx(/^business name/i, cols.name), addr: idx(/location street address/i, cols.addr), city: idx(/location city/i, cols.city),
+        zip: idx(/location zip/i, cols.zip), county: idx(/location county code/i, cols.county), phone: idx(/primary phone|primary telephone/i, cols.phone), holder: idx(/licensee name/i, cols.holder),
+        license: idx(/license number/i, cols.license), status: idx(/primary status/i, cols.status), expires: idx(/expir/i, cols.expires), units: idx(/seats|units/i, cols.units) };
+      read++;
+      continue;
+    }
+    read++;
+    const kind = LODGING_TYPES[clean(row[cols.type])];
+    if (!kind) continue;
+    const license = lic(row[cols.type], row[cols.license]);
+    const city = normalizeCity(row[cols.city]);
+    if (!license || !city || !(clean(row[cols.county]) === env.BROWARD_COUNTY_CODE || CITY_NAMES[city.slug])) continue;
+    const name = titleCase(clean(row[cols.name]) || clean(row[cols.holder]));
+    const zip = clean(row[cols.zip]).slice(0, 5) || null;
+    kept++;
+    if (!existing.has(license)) {
+      const hit = zip ? countyHotels.get(`${nameKey(name)}|${zip}`) : undefined;
+      if (hit) {
+        countyHotels.delete(`${nameKey(name)}|${zip}`);
+        existing.set(license, '');
+        pending.push(attach.bind(hit, license, clean(row[cols.status]) || null, isoDate(row[cols.expires]), int(row[cols.units]), runStart, kind));
+        attached++;
+        if (pending.length >= BATCH) await flush(db, pending);
+        continue;
+      }
+    }
+    let slug = existing.get(license);
+    if (!slug) {
+      const base = slugify(`${name} ${city.name}`) || `business-${license}`;
+      slug = slugs.has(base) ? `${base}-${license.slice(-4)}` : base;
+      for (let i = 2; slugs.has(slug); i++) slug = `${base}-${license.slice(-4)}-${i}`;
+      slugs.add(slug);
+      existing.set(license, slug);
+    }
+    pending.push(insert.bind(slug, name, kind, titleCase(clean(row[cols.addr])) || null, city.name, city.slug, zip, clean(row[cols.phone]) || null,
+      license, clean(row[cols.status]) || null, isoDate(row[cols.expires]), int(row[cols.units]), runStart));
+    if (pending.length >= BATCH) await flush(db, pending);
+  }
+  await flush(db, pending);
+  // Dropped off the state's active list: mark inactive (only listings that exist because of the state record). Guard against a bad download.
+  if (kept > 150) {
+    await db.prepare(`UPDATE businesses SET status = 'inactive', updated_at = datetime('now')
+      WHERE source = 'dbpr' AND record_file = 'lodging' AND status = 'active' AND (record_seen_at IS NULL OR record_seen_at < ?)`).bind(runStart).run();
+  }
+  return { read, kept, note: `hotels, motels and B&Bs on the state lodging file: ${kept} (${attached} attached to listings already here)` };
+}
+
+export async function importLodgingInspections(env: Env) {
+  const db = env.DB;
+  await ensureLodging(db);
+  const url = `${env.DBPR_BASE}/${env.DBPR_DISTRICT}ldinspi.csv`;
+  const known = new Set<string>();
+  {
+    const { results } = await db.prepare(`SELECT dbpr_license FROM businesses WHERE record_file = 'lodging' AND dbpr_license IS NOT NULL`).all<{ dbpr_license: string }>();
+    for (const r of results) known.add(r.dbpr_license);
+  }
+  const ins = db.prepare(`INSERT INTO lodging_inspections (visit_id, license_number, business_id, inspection_number, date, type, disposition, tone, total_violations, high_priority, intermediate, basic)
+    VALUES (?1, ?2, (SELECT id FROM businesses WHERE dbpr_license = ?2), ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+    ON CONFLICT(visit_id) DO UPDATE SET business_id = excluded.business_id, date = excluded.date, type = excluded.type, disposition = excluded.disposition,
+      tone = excluded.tone, total_violations = excluded.total_violations, high_priority = excluded.high_priority, intermediate = excluded.intermediate, basic = excluded.basic`);
+  const pending: D1PreparedStatement[] = [];
+  let read = 0, kept = 0;
+  for await (const row of csvRows(await fetchCsv(url))) {
+    read++;
+    if (read === 1 && row.some((c) => /license number|county name/i.test(c))) continue;
+    if (!clean(row[2]).toUpperCase().includes('BROWARD') || !LODGING_TYPES[clean(row[3])]) continue;
+    const license = lic(row[3], row[4]);
+    const date = isoDate(row[14]);
+    if (!license || !date || !known.has(license)) continue;       // only places we list; never apartments or rental homes
+    const visitId = `L-${clean(row[81]) || `${clean(row[9])}-${clean(row[10])}`}`;
+    const disp = clean(row[13]);
+    pending.push(ins.bind(visitId, license, clean(row[9]) || null, date, clean(row[12]) || null, disp || null, dispositionTone(disp), int(row[17]), int(row[18]), int(row[19]), int(row[20])));
+    kept++;
+    if (pending.length >= BATCH) await flush(db, pending);
+  }
+  await flush(db, pending);
+  await db.prepare(`UPDATE businesses SET
+      last_inspection_date = (SELECT i.date FROM lodging_inspections i WHERE i.business_id = businesses.id ORDER BY i.date DESC, i.id DESC LIMIT 1),
+      last_inspection_disposition = (SELECT i.disposition FROM lodging_inspections i WHERE i.business_id = businesses.id ORDER BY i.date DESC, i.id DESC LIMIT 1),
+      last_inspection_tone = (SELECT i.tone FROM lodging_inspections i WHERE i.business_id = businesses.id ORDER BY i.date DESC, i.id DESC LIMIT 1)
+    WHERE record_file = 'lodging'`).run();
+  return { read, kept, note: `lodging inspections kept for listed hotels, motels and B&Bs: ${kept}` };
+}
+
+export async function runLodging(env: Env) {
+  const started = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const lic = await logRun(env.DB, 'dbpr-lodging', started, () => importLodging(env, started));
+  const insp = await logRun(env.DB, 'dbpr-lodging-inspections', started, () => importLodgingInspections(env));
+  return { lic, insp };
+}
+
 export async function runAll(env: Env) {
   const started = new Date().toISOString().replace('T', ' ').slice(0, 19);
   const lic = await logRun(env.DB, 'dbpr-licenses', started, () => importLicenses(env, started));
   const insp = await logRun(env.DB, 'dbpr-inspections', started, () => importInspections(env, started));
+  try { await runLodging(env); } catch (e) { console.log('lodging import failed', String(e)); }
   return { lic, insp };
 }
 
@@ -386,6 +524,13 @@ export default {
     const done = await env.DB.prepare(`SELECT 1 FROM import_runs WHERE kind = 'dbpr-inspections' AND finished_at IS NOT NULL AND note NOT LIKE 'FAILED%' LIMIT 1`).first();
     const running = await env.DB.prepare(`SELECT 1 FROM import_runs WHERE finished_at IS NULL AND started_at > datetime('now', '-30 minutes') LIMIT 1`).first();
     if (running) return;
+    // Hotels and motels: load once right after this was added (and again if a week goes by without a good load),
+    // trying at most every six hours, and never holding up the regular work.
+    if (done) {
+      const ok = await env.DB.prepare(`SELECT 1 FROM import_runs WHERE kind = 'dbpr-lodging-inspections' AND started_at > datetime('now', '-8 days') AND finished_at IS NOT NULL AND note NOT LIKE 'FAILED%' LIMIT 1`).first();
+      const tried = ok ? true : await env.DB.prepare(`SELECT 1 FROM import_runs WHERE kind = 'dbpr-lodging' AND started_at > datetime('now', '-6 hours') LIMIT 1`).first();
+      if (!ok && !tried) return ctx.waitUntil(runLodging(env).catch((e) => console.log('lodging import failed', String(e))).then(() => routine(env)));
+    }
     ctx.waitUntil(done ? routine(env) : runAll(env));
   },
   async fetch(req: Request, env: Env, ctx: ExecutionContext) {

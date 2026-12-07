@@ -44,7 +44,7 @@ const what = sub ? midSentence(name) : categoryNoun(cat.slug, cat.label);
 const food = cat.slug === 'restaurants' || cat.slug === 'food-trucks';
 // Facts and questions built from the listings, so the page says something a bare list doesn't.
 const facts = page === 1 ? await hubFacts(db, { category: cat.slug, sub }).catch(() => null) : null;
-const faq = facts ? hubFaq(facts, { place: 'Broward County', what, food }) : [];
+const faq = facts ? hubFaq(facts, { place: 'Broward County', what, food, lodging: cat.slug === 'hotels' }) : [];
 const oldestYear = facts?.oldest[0]?.since?.slice(0, 4);
 const intro = facts && facts.n ? [
   `Broward Spotlight lists ${facts.n.toLocaleString()} ${what} across Broward County, Florida, built from Broward County business tax records and State of Florida records.`,
@@ -52,6 +52,7 @@ const intro = facts && facts.n ? [
   `${facts.phones.toLocaleString()} list a phone number and ${facts.sites.toLocaleString()} a website${facts.claimed ? `; ${facts.claimed.toLocaleString()} ${facts.claimed === 1 ? 'is' : 'are'} verified by the owner` : ''}.`,
   facts.licensed ? `${facts.licensed.toLocaleString()} match a current, active Florida license in state records.` : '',
   oldestYear ? `The longest-running has held a county business tax receipt since ${oldestYear}.` : '',
+  cat.slug === 'hotels' && facts.inspected ? `${facts.inspected.toLocaleString()} had a state safety and sanitation inspection in the last 12 months, and each listing shows the result in plain words.` : '',
   food && facts.inspected ? `${facts.inspected.toLocaleString()} had a state inspection in the last 90 days; ${Math.round((facts.passed / facts.inspected) * 100)}% passed or fixed every problem on the follow-up.` : '',
 ].filter(Boolean).join(' ') : '';
 const base = `/category/${cat.slug}`;
@@ -83,6 +84,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
       </div>
       {!sub && <p class="muted" style="max-width:65ch">{cat.blurb}</p>}
       {intro && <p style="max-width:70ch">{intro}</p>}
+      {cat.slug === 'hotels' && <p class="small"><a href="/hotel-inspections">Broward hotel and motel inspection report</a></p>}
       <form class="in-cat" action="/search" method="get" role="search">
         <input type="hidden" name="category" value={cat.slug} />
         {sub && <input type="hidden" name="sub" value={sub.slug} />}

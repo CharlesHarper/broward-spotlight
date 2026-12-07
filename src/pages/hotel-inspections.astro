@@ -1,0 +1,81 @@
+---
+// Hotel, motel and bed-and-breakfast inspections in Broward County, from the state's public lodging inspection file.
+// Private homes, condos and apartments on that file are never imported. Kept apart from the restaurant report.
+import Base from '../layouts/Base.astro';
+import FollowBox from '../components/FollowBox.astro';
+import Status from '../components/Status.astro';
+import { lodgingReport } from '../lib/db';
+import { env, fmtDate } from '../lib/util';
+import { plainDisposition, plainInspectionType } from '../lib/shared';
+
+const e = env(Astro.locals);
+const r = await lodgingReport(e.DB, 90, 400);
+// Nothing imported yet: don't serve an empty report to people or search engines.
+if (!r || !r.places) return Astro.rewrite('/404');
+const site = e.SITE_URL.replace(/\/$/, '');
+const total = Object.values(r.tones).reduce((a, b) => a + b, 0);
+const ok = r.tones.ok ?? 0, flagged = (r.tones.warn ?? 0) + (r.tones.alert ?? 0);
+const byDate = new Map<string, typeof r.items>();
+for (const i of r.items) byDate.set(i.date, [...(byDate.get(i.date) ?? []), i]);
+const latestDate = r.items[0]?.date ?? null;
+const desc = `State inspection results for ${r.places.toLocaleString()} Broward County hotels, motels and bed and breakfasts, in plain words, from Florida DBPR public records. Updated weekly.`;
+const faq = [
+  { q: 'Who inspects hotels and motels in Broward County?', a: 'The Florida Department of Business and Professional Regulation (DBPR), Division of Hotels and Restaurants, licenses and inspects hotels, motels and bed and breakfasts across Broward County for safety and sanitation. The inspection covers items such as fire hazards, pest control, plumbing and waste water, bathrooms, and bedding and towels.' },
+  { q: 'How often are Florida hotels inspected?', a: 'Florida law (section 509.032, Florida Statutes) requires the state to inspect each licensed hotel and motel at least twice a year. Inspectors may also come back to recheck earlier problems or to follow up on a complaint.' },
+  ...(total ? [{ q: 'How many Broward hotels and motels passed inspection?', a: `In the last 12 months, the state's records show ${total.toLocaleString()} inspections of Broward hotels, motels and bed and breakfasts listed here. ${ok.toLocaleString()} ended with no further action needed or with every problem fixed on the follow-up visit, and ${flagged.toLocaleString()} ended with a warning or another follow-up. ${r.clean.toLocaleString()} found zero violations.` }] : []),
+  { q: 'What does "Warning Issued" mean on a hotel inspection?', a: plainDisposition('Warning Issued')?.long ?? 'The inspector found violations and set a deadline to fix them before a follow-up visit.' },
+  { q: 'How do I report a problem at a Florida hotel or motel?', a: 'Complaints about a licensed hotel or motel go to the Florida DBPR Division of Hotels and Restaurants, which takes them through its online complaint form at myfloridalicense.com or by phone at 850-487-1395. The division handles safety and sanitation issues; it says billing, reservation and customer service disputes are outside its authority.' },
+];
+const jsonld = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    { '@type': 'Dataset', name: 'Broward County hotel and motel inspection results', description: desc, url: `${site}/hotel-inspections`,
+      creator: { '@type': 'Organization', name: 'Broward Spotlight', url: site }, isBasedOn: 'https://www2.myfloridalicense.com/hotels-restaurants/public-records/',
+      spatialCoverage: 'Broward County, Florida', ...(latestDate ? { dateModified: latestDate } : {}) },
+    { '@type': 'FAQPage', mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) },
+    { '@type': 'BreadcrumbList', itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Broward County', item: `${site}/` },
+      { '@type': 'ListItem', position: 2, name: 'Hotels & lodging', item: `${site}/category/hotels` },
+      { '@type': 'ListItem', position: 3, name: 'Hotel and motel inspections', item: `${site}/hotel-inspections` },
+    ] },
+  ],
+};
+Astro.response.headers.set('Cache-Control', 'public, max-age=600');
+---
+<Base title="Broward hotel and motel inspections" description={desc} canonical={`${site}/hotel-inspections`} jsonld={jsonld} search>
+  <div class="wrap stack-lg">
+    <header class="stack" style="max-width:760px">
+      <p class="label">Updated weekly from state records</p>
+      <h1>Broward hotel and motel inspections</h1>
+      <p>Every state inspection of a Broward County hotel, motel or bed and breakfast since {fmtDate(r.since)}, with each result in plain words. The state inspects lodging for safety and sanitation, at least twice a year under Florida law. Private vacation homes, condos and apartments are not included.</p>
+    </header>
+    <div class="stats">
+      <div class="stat"><b>{r.places.toLocaleString()}</b><span>Licensed hotels, motels and B&amp;Bs</span></div>
+      <div class="stat"><b>{total.toLocaleString()}</b><span>Inspections, last 12 months</span></div>
+      <div class="stat"><b>{ok.toLocaleString()}</b><span>Passed or fixed</span></div>
+      <div class="stat"><b>{flagged.toLocaleString()}</b><span>Warnings and follow-ups</span></div>
+    </div>
+    <p class="small"><a href="/category/hotels">All Broward hotels and lodging</a> · <a href="/inspections">Restaurant inspection report</a></p>
+    {[...byDate.entries()].map(([date, items]) => (
+      <section class="stack">
+        <h2 class="record" style="font-size:16px">{fmtDate(date)}</h2>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Hotel or motel</th><th>City</th><th>Visit</th><th>Result</th><th class="num">Violations</th></tr></thead>
+            <tbody>{items.map((i) => (
+              <tr><td><a href={`/business/${i.slug}`}>{i.name}</a></td><td class="small">{i.city}</td><td class="small">{plainInspectionType(i.type) ?? i.type}</td>
+                <td><Status tone={i.tone} text={i.disposition} plain /></td><td class="num">{i.total_violations ?? '—'}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </section>
+    ))}
+    {r.items.length === 0 && <p class="notice">No hotel or motel inspections in this period's records.</p>}
+    <section class="stack" id="faq" style="max-width:780px">
+      <h2>Questions people ask</h2>
+      {faq.map((f) => <details class="panel"><summary><strong>{f.q}</strong></summary><p style="margin-top:8px">{f.a}</p></details>)}
+    </section>
+    <p class="small muted">Source: Florida Department of Business and Professional Regulation, Division of Hotels and Restaurants, public lodging inspection data. A violation noted on inspection day may have been corrected on the spot or at a later follow-up visit, and records can lag behind corrections; see each listing for its full history. <a href="https://www2.myfloridalicense.com/hotels-restaurants/public-records/" target="_blank" rel="noopener">Official records</a>.</p>
+    <FollowBox lead="Broward business news, new openings and inspection results, in your feed." />
+  </div>
+</Base>

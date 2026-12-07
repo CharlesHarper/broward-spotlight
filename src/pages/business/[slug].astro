@@ -32,11 +32,15 @@ const where = whereOf(b);
 const showStreet = where.show, street = where.street;
 // "Serving Broward County" for businesses that go to their customers and don't publish a street address.
 const serving = where.area === 'county' ? 'Serving Broward County' : where.area === 'city' && cityName ? `Serving ${cityName} and nearby` : null;
-const isFood = !!b.dbpr_license || b.category === 'restaurants' || b.category === 'food-trucks';
+// Hotels, motels and B&Bs are inspected by the same state division, from a separate public file with its own wording.
+const isLodging = b.record_file === 'lodging';
+const isFood = !isLodging && (!!b.dbpr_license || b.category === 'restaurants' || b.category === 'food-trucks');
+const hasInspections = isFood || isLodging;
 // Added by the public and not yet matched to a website or public record: shown, labelled, and kept out of search engines.
 const unverified = b.source === 'unverified';
 const hasCity = !!(b.city_slug && CITY_NAMES[b.city_slug] && b.city_slug !== 'unincorporated-broward');
-const schemaType = b.category === 'restaurants' ? 'Restaurant' : b.category === 'food-trucks' ? 'FoodEstablishment' : b.category === 'beauty' ? 'HealthAndBeautyBusiness' : b.category === 'auto' ? 'AutomotiveBusiness' : b.category === 'home-services' ? 'HomeAndConstructionBusiness' : b.category === 'professional' ? 'ProfessionalService' : 'LocalBusiness';
+const schemaType = b.category === 'restaurants' ? 'Restaurant' : b.category === 'food-trucks' ? 'FoodEstablishment' : b.category === 'beauty' ? 'HealthAndBeautyBusiness' : b.category === 'auto' ? 'AutomotiveBusiness' : b.category === 'home-services' ? 'HomeAndConstructionBusiness' : b.category === 'professional' ? 'ProfessionalService'
+  : b.category === 'hotels' ? (/^motel/i.test(b.subtype ?? '') ? 'Motel' : /^hotel/i.test(b.subtype ?? '') ? 'Hotel' : /bed\s*(&|and)\s*breakfast/i.test(b.subtype ?? '') ? 'BedAndBreakfast' : 'LodgingBusiness') : 'LocalBusiness';
 // The owner's own start date wins over the county tax record when the owner has given one.
 const ownerSince: string | null = (b as any).owner_since || null;
 const sinceDate: string | null = ownerSince || b.started_on;
@@ -63,13 +67,14 @@ const mapSrc = gKey && cityName && !serving
 // A plain-language summary built only from records on this page. Helps people, search engines and AI assistants alike.
 const latest = d.inspections[0];
 // Latest inspection a clean routine one in the last six months: worth saying, and linking to the city's spotless list.
-const spotless = isSpotless(latest) && Date.parse(latest.date) > Date.now() - 183 * 864e5;
+const spotless = isFood && isSpotless(latest) && Date.parse(latest.date) > Date.now() - 183 * 864e5;
 const sentences: string[] = [
   `${b.name} is listed in ${cityName ?? 'Broward County'}, Florida under ${categoryLabel(b.category)}${b.subtype ? ` (${b.subtype.toLowerCase()})` : ''}.`,
 ];
 if (ownerSince) sentences.push(`The owner says the business has been operating since ${fmtDate(ownerSince)}.`);
 if (b.started_on) sentences.push(`Broward County business tax records list a business start date of ${fmtDate(b.started_on)}.`);
 if (latest) sentences.push(`Its most recent state inspection on file, on ${fmtDate(latest.date)}, ended with the result "${latest.disposition}"${plainDisposition(latest.disposition) ? ` (${plainDisposition(latest.disposition)!.short.toLowerCase()})` : ''}${latest.high_priority != null ? `, with ${latest.high_priority} high-priority ${latest.high_priority === 1 ? 'violation' : 'violations'} noted` : ''}. Florida DBPR has ${d.inspections.length} ${d.inspections.length === 1 ? 'inspection' : 'inspections'} on file for this location in the current records.`);
+if (isLodging && b.dbpr_license) sentences.push(`It holds Florida public lodging license ${b.dbpr_license}${b.seats ? `, which lists ${b.seats.toLocaleString()} ${b.seats === 1 ? 'room or unit' : 'rooms or units'}` : ''}.`);
 if (d.reviewStats.n > 0) sentences.push(`Customers have left ${d.reviewStats.n} ${d.reviewStats.n === 1 ? 'review' : 'reviews'} on Broward Spotlight, averaging ${d.reviewStats.avg} out of 5.`);
 if (b.claimed) sentences.push('The owner has verified this listing.');
 const summary = sentences.join(' ');
@@ -87,7 +92,7 @@ const elsewhere = [
   { label: 'Google reviews', href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([b.name, street, cityName, 'FL'].filter(Boolean).join(', '))}` },
   { label: 'Yelp', href: `https://www.yelp.com/search?find_desc=${encodeURIComponent(b.name)}&find_loc=${encodeURIComponent(`${cityName ?? 'Broward County'}, FL`)}` },
   ...(b.facebook ? [{ label: 'Facebook', href: b.facebook }] : []),
-  ...(isFood ? [{ label: 'Tripadvisor', href: `https://www.tripadvisor.com/Search?q=${whereQ}` }] : []),
+  ...(hasInspections ? [{ label: 'Tripadvisor', href: `https://www.tripadvisor.com/Search?q=${whereQ}` }] : []),
   { label: 'Reddit', href: `https://www.reddit.com/search/?q=${encodeURIComponent(`"${b.name}" ${cityName ?? 'Broward'}`)}` },
 ];
 const openReview = Astro.url.searchParams.has('review');
@@ -124,7 +129,7 @@ const licenses = sortLicenses(parseLicenses(b.state_licenses));
 const licStatus = (l: { active: boolean; exp: string | null }) => (l.exp && l.exp < today10 ? 'Expired' : l.active ? 'Current, active' : 'Current, inactive');
 const topLic = licenses.find((l) => l.occ !== 'QB') ?? licenses[0];
 if (topLic) faq.push({ q: isContractorLicense(topLic) ? `Is ${b.name} a licensed contractor?` : `Is ${b.name} licensed by the state?`, a: `Florida's Department of Business and Professional Regulation lists a ${licenseKind(topLic).replace(/ (License|Permit)$/, '')} ${/Permit$/.test(licenseKind(topLic)) ? 'permit' : 'license'}, number ${topLic.lic}, under this business name. Its status is ${licStatus(topLic).toLowerCase()}${topLic.exp ? ` and it runs through ${fmtDate(topLic.exp)}` : ''}${topLic.since ? `; it was first issued on ${fmtDate(topLic.since)}` : ''}. You can confirm it on the state's license search.` });
-if (b.dbpr_license) faq.push({ q: `Is ${b.name} licensed by the state?`, a: `Yes. ${b.name} holds Florida food service license ${b.dbpr_license}${b.license_expires ? `, which runs through ${fmtDate(b.license_expires)}` : ''}.` });
+if (b.dbpr_license) faq.push({ q: `Is ${b.name} licensed by the state?`, a: `Yes. ${b.name} holds Florida ${isLodging ? 'public lodging' : 'food service'} license ${b.dbpr_license}${b.license_expires ? `, which runs through ${fmtDate(b.license_expires)}` : ''}.` });
 if (d.reviewStats.n > 0) faq.push({ q: `What do customers say about ${b.name}?`, a: `${d.reviewStats.n} ${d.reviewStats.n === 1 ? 'customer has' : 'customers have'} reviewed ${b.name} on Broward Spotlight, with an average of ${d.reviewStats.avg} out of 5.` });
 // Search-result description: the owner's own words when there are any, otherwise the record summary. Cut at a word, about 160 characters.
 const clip = (t: string, n = 160) => (t.length <= n ? t : `${t.slice(0, n).replace(/\s+\S*$/, '')}…`);
@@ -162,7 +167,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
     {msg === 'review' && <p class="notice notice-ok" role="status">Thanks. Your review is in. Check your email to confirm it; we post it once it passes our review policy check.</p>}
     {msg === 'claim' && <p class="notice notice-ok" role="status">Claim received. We verify every owner by contacting the business directly, usually within two business days.</p>}
     {msg === 'claim-verified' && <p class="notice notice-ok" role="status">You're verified. We just emailed your private owner link. Open it to add your phone, hours, photos and more.</p>}
-    {b.status === 'inactive' && b.source === 'dbpr' && <p class="notice notice-warn" role="status">This location no longer appears on the state's list of active food service licenses. It may have closed, moved or changed owners. Its records are kept here for reference.</p>}
+    {b.status === 'inactive' && b.source === 'dbpr' && <p class="notice notice-warn" role="status">This location no longer appears on the state's list of active {isLodging ? 'lodging' : 'food service'} licenses. It may have closed, moved or changed owners. Its records are kept here for reference.</p>}
     {unverified && <p class="notice notice-warn" role="status">This listing was added by the business and hasn't been confirmed against its website or public records yet. {b.website ? 'We re-check it daily.' : 'It gets confirmed automatically once it has a website that shows the same phone number.'}</p>}
     {msg === 'hidden' && <p class="notice notice-ok" role="status">Done. The street address and Directions button are off this listing.</p>}
     {msg === 'owner-fix' && <p class="notice notice-ok" role="status">That email belongs to this business, so there's nothing to wait for: we just emailed you a link to your listing editor. Open it to fix this yourself; changes show right away.</p>}
@@ -193,7 +198,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
         <button class="btn" type="button" data-share={`${b.name} on Broward Spotlight`}><Icon name="share" />Share</button>
       </div>
       <dl class="glance">
-        {isFood && <div><dt>Last inspection</dt><dd>{latest ? <a href="#inspections" class={`tone tone-${latest.tone}`} style="color:inherit;text-decoration:none" title={`State record: ${latest.disposition}`}>{plainDisposition(latest.disposition)?.short ?? latest.disposition}</a> : 'None on file'}</dd></div>}
+        {hasInspections && <div><dt>Last inspection</dt><dd>{latest ? <a href="#inspections" class={`tone tone-${latest.tone}`} style="color:inherit;text-decoration:none" title={`State record: ${latest.disposition}`}>{plainDisposition(latest.disposition)?.short ?? latest.disposition}</a> : 'None on file'}</dd></div>}
         {sinceDate ? <div><dt>In business since</dt><dd>{new Date(sinceDate + 'T12:00:00Z').getUTCFullYear()}</dd></div> : null}
         <div><dt>Reviews</dt><dd>{d.reviewStats.n ? `★ ${d.reviewStats.avg} of 5 (${d.reviewStats.n})` : <a href="#write-review">Be the first</a>}</dd></div>
         <div><dt>Owner</dt><dd>{b.claimed ? 'Verified' : 'Not yet claimed'}</dd></div>
@@ -227,7 +232,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
           <p class="from-records" style="max-width:70ch">{b.description ? <b>From the records: </b> : null}{summary}</p>
         </section>
 
-        {isFood && (
+        {hasInspections && (
           <section class="stack" id="inspections">
             <div class="section-head" style="margin:0">
               <h2>State inspection history</h2>
@@ -244,19 +249,20 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
                       {plainDisposition(i.disposition) && <p class="small insp-plain">{plainDisposition(i.disposition)!.long} <span class="muted">State's wording: "{i.disposition}"{i.type ? `, ${i.type}` : ''}.</span></p>}
                       {(i.total_violations !== null || i.high_priority !== null) && (
                         <div class="insp-counts">
-                          <span title="Could directly make someone sick if not fixed">High priority <b>{i.high_priority ?? 0}</b></span>
-                          <span title="Could lead to a food safety risk if left alone">Intermediate <b>{i.intermediate ?? 0}</b></span>
-                          <span title="Good practice items, like cleaning or paperwork">Basic <b>{i.basic ?? 0}</b></span>
+                          <span title={isLodging ? "Could directly put guests' health or safety at risk" : 'Could directly make someone sick if not fixed'}>High priority <b>{i.high_priority ?? 0}</b></span>
+                          <span title={isLodging ? 'Could lead to a health or safety risk if left alone' : 'Could lead to a food safety risk if left alone'}>Intermediate <b>{i.intermediate ?? 0}</b></span>
+                          <span title={isLodging ? 'Good practice items, like cleaning, upkeep or paperwork' : 'Good practice items, like cleaning or paperwork'}>Basic <b>{i.basic ?? 0}</b></span>
                           <span>Total <b>{i.total_violations ?? 0}</b></span>
                         </div>
                       )}
                     </li>
                   ))}
                 </ul>
-                <p class="small muted">Source: Florida Department of Business and Professional Regulation, Division of Hotels and Restaurants. Each result is explained in plain words, with the state's exact wording beside it. High priority violations are ones that could directly make someone sick; intermediate ones could lead to a risk; basic ones are good-practice items like cleaning or paperwork. A violation noted on inspection day may have been corrected on the spot or at a later call-back. <a href="https://www2.myfloridalicense.com/hotels-restaurants/public-records/" target="_blank" rel="noopener">Official records</a>.</p>
+                <p class="small muted">Source: Florida Department of Business and Professional Regulation, Division of Hotels and Restaurants. Each result is explained in plain words, with the state's exact wording beside it. {isLodging ? "The state inspects hotels, motels and bed and breakfasts for safety and sanitation. High priority violations are ones that could directly put guests' health or safety at risk; intermediate ones could lead to a risk; basic ones are good-practice items like cleaning, upkeep or paperwork." : 'High priority violations are ones that could directly make someone sick; intermediate ones could lead to a risk; basic ones are good-practice items like cleaning or paperwork.'} A violation noted on inspection day may have been corrected on the spot or at a later call-back. <a href="https://www2.myfloridalicense.com/hotels-restaurants/public-records/" target="_blank" rel="noopener">Official records</a>.</p>
               </>
             ) : <p class="notice">No state inspections on file for this location in the records we've imported.</p>}
-            {hasCity && <p class="small"><a href={`/city/${b.city_slug}/inspections`}>All restaurant inspections in {b.city}</a> · <a href="/inspections">Broward report</a></p>}
+            {isLodging ? <p class="small"><a href="/hotel-inspections">All Broward hotel and motel inspections</a></p>
+              : hasCity && <p class="small"><a href={`/city/${b.city_slug}/inspections`}>All restaurant inspections in {b.city}</a> · <a href="/inspections">Broward report</a></p>}
           </section>
         )}
 
@@ -342,7 +348,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
             {ownerSince && <><dt>In business since</dt><dd>{fmtDate(ownerSince)} <span class="small muted">(per owner)</span></dd></>}
             {b.started_on && <><dt>{ownerSince ? 'County tax start date' : 'In business since'}</dt><dd class="record">{fmtDate(b.started_on)}</dd></>}
             {b.license_expires && <><dt>License expires</dt><dd class="record">{fmtDate(b.license_expires)}</dd></>}
-            {b.seats ? <><dt>Seats</dt><dd class="record">{b.seats}</dd></> : null}
+            {b.seats ? <><dt>{isLodging ? 'Rooms or units' : 'Seats'}</dt><dd class="record">{b.seats}</dd></> : null}
             {b.last_inspection_date && <><dt>Last inspected</dt><dd class="record">{fmtDate(b.last_inspection_date)}</dd></>}
             {b.hours && <><dt>Hours</dt><dd style="white-space:pre-line">{b.hours}</dd></>}
             {b.facebook && <><dt>Facebook</dt><dd><a href={b.facebook} target="_blank" rel="noopener">Page</a></dd></>}

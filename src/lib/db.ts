@@ -13,7 +13,7 @@ export interface Business {
   /** 'show' or 'hide' once someone has decided; empty means the category rule (hide_street) applies. */
   street_choice?: string | null; service_area?: string | null; owner_address?: string | null; owner_zip?: string | null;
   lat: number | null; lng: number | null; description_len?: number;
-  osm_id: string | null; website_source: string | null; state_licenses?: string | null;
+  osm_id: string | null; website_source: string | null; state_licenses?: string | null; record_file?: string | null;
 }
 export interface Inspection {
   id: number; visit_id: string; date: string; type: string | null; disposition: string | null; tone: Tone;
@@ -49,12 +49,12 @@ export async function ensureWhere(db: D1Database) {
   whereReady = true;
 }
 
-export const INDEXABLE_SQL = `(source != 'unverified' AND (source != 'county' OR claimed = 1 OR TRIM(COALESCE(description, '')) != '' OR TRIM(COALESCE(phone, '')) != '' OR TRIM(COALESCE(website, '')) != '' OR state_licenses IS NOT NULL
+export const INDEXABLE_SQL = `(source != 'unverified' AND (source != 'county' OR claimed = 1 OR TRIM(COALESCE(description, '')) != '' OR TRIM(COALESCE(phone, '')) != '' OR TRIM(COALESCE(website, '')) != '' OR state_licenses IS NOT NULL OR dbpr_license IS NOT NULL
   OR EXISTS (SELECT 1 FROM reviews r WHERE r.business_id = businesses.id AND r.status = 'approved')
   OR EXISTS (SELECT 1 FROM mentions m WHERE m.business_id = businesses.id)))`;
 const filled = (v: unknown) => typeof v === 'string' ? v.trim() !== '' : v != null;
-export function isThin(b: { source: string; claimed: number | boolean; description?: string | null; phone?: string | null; website?: string | null; state_licenses?: string | null }, reviews: number, mentions: number) {
-  return b.source === 'county' && !b.claimed && !filled(b.description) && !filled(b.phone) && !filled(b.website) && !filled(b.state_licenses) && reviews === 0 && mentions === 0;
+export function isThin(b: { source: string; claimed: number | boolean; description?: string | null; phone?: string | null; website?: string | null; state_licenses?: string | null; dbpr_license?: string | null }, reviews: number, mentions: number) {
+  return b.source === 'county' && !b.claimed && !filled(b.description) && !filled(b.phone) && !filled(b.website) && !filled(b.state_licenses) && !filled(b.dbpr_license) && reviews === 0 && mentions === 0;
 }
 /** Extra columns every listing card uses: the first owner photo and the review summary. */
 export const CARD_EXTRAS = `(SELECT p.key FROM photos p WHERE p.business_id = b.id AND p.status = 'live' ORDER BY p.id LIMIT 1) AS photo_key,
@@ -153,8 +153,12 @@ export async function getBusiness(db: D1Database, slug: string) {
 }
 
 export async function businessDetail(db: D1Database, b: Business) {
+  // Hotels, motels and B&Bs keep their state inspections in their own table, so they never mix into the restaurant reports.
+  const lodging = b.record_file === 'lodging'
+    ? await db.prepare(`SELECT * FROM lodging_inspections WHERE business_id = ? ORDER BY date DESC, id DESC LIMIT 40`).bind(b.id).all<Inspection>().then((r) => r.results).catch(() => [] as Inspection[])
+    : null;
   const [insp, reviews, mentions, stats, photos] = await db.batch([
-    db.prepare(`SELECT * FROM inspections WHERE business_id = ? ORDER BY date DESC LIMIT 40`).bind(b.id),
+    db.prepare(`SELECT * FROM inspections WHERE business_id = ? ORDER BY date DESC LIMIT 40`).bind(lodging ? -1 : b.id),
     db.prepare(`SELECT id, business_id, name, rating, body, status, owner_response, owner_response_at, created_at
       FROM reviews WHERE business_id = ? AND status = 'approved' ORDER BY created_at DESC LIMIT 50`).bind(b.id),
     db.prepare(`SELECT * FROM mentions WHERE business_id = ? ORDER BY published_on DESC LIMIT 20`).bind(b.id),
@@ -162,7 +166,7 @@ export async function businessDetail(db: D1Database, b: Business) {
     db.prepare(`SELECT id, key, width, height, caption FROM photos WHERE business_id = ? AND status = 'live' ORDER BY id LIMIT 6`).bind(b.id),
   ]);
   return {
-    inspections: insp.results as unknown as Inspection[],
+    inspections: lodging ?? (insp.results as unknown as Inspection[]),
     reviews: reviews.results as unknown as Review[],
     mentions: mentions.results as unknown as { title: string; url: string; source: string; summary: string | null; published_on: string | null }[],
     reviewStats: stats.results[0] as { n: number; avg: number | null },
@@ -240,4 +244,29 @@ export async function cityCounts(db: D1Database) {
       FROM cities c ORDER BY c.name`)
     .all<{ slug: string; name: string; n: number }>();
   return results;
+}
+
+/** Hotel, motel and B&B inspections (the state's lodging file): every result in the last `days`, plus a 12-month summary. */
+export async function lodgingReport(db: D1Database, days = 90, limit = 400) {
+  const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  const since365 = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
+  const live = `b.status = 'active' AND b.record_file = 'lodging'`;
+  try {
+    const [rows, summary, places, clean] = await db.batch([
+      db.prepare(`SELECT i.*, b.name, b.slug, b.city, b.subtype FROM lodging_inspections i JOIN businesses b ON b.id = i.business_id
+        WHERE ${live} AND i.date >= ? ORDER BY i.date DESC, i.id DESC LIMIT ?`).bind(since, limit),
+      db.prepare(`SELECT i.tone, COUNT(*) AS n FROM lodging_inspections i JOIN businesses b ON b.id = i.business_id WHERE ${live} AND i.date >= ? GROUP BY i.tone`).bind(since365),
+      db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(b.last_inspection_date >= ?), 0) AS inspected, COALESCE(SUM(b.seats), 0) AS units FROM businesses b WHERE ${live}`).bind(since365),
+      db.prepare(`SELECT COUNT(*) AS n FROM lodging_inspections i JOIN businesses b ON b.id = i.business_id WHERE ${live} AND i.date >= ? AND COALESCE(i.total_violations, -1) = 0
+        AND UPPER(COALESCE(i.disposition, '')) LIKE '%NO FURTHER ACTION%'`).bind(since365),
+    ]);
+    const p = (places.results[0] ?? {}) as { n?: number; inspected?: number; units?: number };
+    return {
+      since, since365,
+      items: rows.results as unknown as (Inspection & { subtype: string | null })[],
+      tones: Object.fromEntries((summary.results as { tone: string; n: number }[]).map((r) => [r.tone, r.n])) as Record<string, number>,
+      places: Number(p.n ?? 0), inspected: Number(p.inspected ?? 0), units: Number(p.units ?? 0),
+      clean: Number((clean.results[0] as { n: number } | undefined)?.n ?? 0),
+    };
+  } catch { return null; } // the lodging table doesn't exist until the first import has run
 }
