@@ -28,6 +28,7 @@ export async function ensureAutopilot(db: D1Database) {
 export interface ClaimBiz { id: number; name: string; slug: string; city_slug: string | null; website: string | null; phone: string | null; record_phone: string | null;
   contact_email: string | null; license_holder: string | null; claimed: number; owner_email: string | null }
 export const CLAIM_COLS = 'id, name, slug, city_slug, website, phone, record_phone, contact_email, license_holder, claimed, owner_email';
+const NO_MATCH = 'nothing given matches the public record';
 export type ClaimVerdict = { outcome: 'verified' | 'manager' | 'unconfirmed'; why: string };
 
 /** Decide a claim. Never grants anything itself. */
@@ -59,7 +60,7 @@ export async function decideClaim(e: E, b: ClaimBiz, c: { name: string; email: s
   if (shared.length >= 2 || (person.length >= 2 && holder.has(person[person.length - 1]) && person[person.length - 1].length >= 4)) return { outcome: 'manager', why: 'the name matches the owner on the public record' };
   const biz = sq(b.name);
   if (biz.length >= 6 && (sq(email.split('@')[0]).includes(biz) || sq(email.split('@')[1].split('.')[0]).includes(biz))) return { outcome: 'manager', why: 'the email address carries the business name' };
-  return { outcome: 'unconfirmed', why: 'nothing given matches the public record' };
+  return { outcome: 'unconfirmed', why: NO_MATCH };
 }
 
 /** Carry out a verdict: grant, email the link, close the claim and any other open claim on the same listing. */
@@ -202,11 +203,22 @@ export async function sweepQueues(e: E) {
   await ensureAutopilot(e.DB);
   const db = e.DB;
   let claims = 0, reviews = 0, reports = 0;
+  // One time only: the single claim that was sent minutes before the automatic check went live (Dec 12, 2026) and was
+  // closed by the first pass without the person hearing back. Reopen it so the rule below answers it.
+  if (!(await db.prepare(`SELECT 1 FROM import_state WHERE key = 'autopilot_legacy_claims'`).first())) {
+    await db.prepare(`UPDATE claims SET status = 'pending', auto = NULL WHERE status = 'rejected' AND auto = ?1 AND created_at < '2026-12-12 16:24:00' AND created_at > '2026-12-12 14:00:00'`).bind(`unconfirmed: ${NO_MATCH}`).run();
+    await db.prepare(`INSERT INTO import_state (key, value) VALUES ('autopilot_legacy_claims', datetime('now')) ON CONFLICT(key) DO NOTHING`).run();
+  }
   const { results: C } = await db.prepare(`SELECT c.id, c.business_id, c.name, c.email, c.phone FROM claims c WHERE c.status = 'pending' ORDER BY c.id LIMIT 20`).all<{ id: number; business_id: number; name: string; email: string; phone: string }>();
   for (const c of C) {
     const b = await db.prepare(`SELECT ${CLAIM_COLS} FROM businesses WHERE id = ?`).bind(c.business_id).first<ClaimBiz>();
     if (!b || b.claimed) { await db.prepare(`UPDATE claims SET status = 'rejected', auto = 'closed: the listing already has a verified owner' WHERE id = ?`).bind(c.id).run(); claims++; continue; }
-    await applyClaim(e, c.id, b, c, await decideClaim(e, b, c)); claims++;
+    let v = await decideClaim(e, b, c);
+    // A claim only reaches this pass when the on-the-spot check never answered the person (it was sent before that check
+    // existed, or the check broke). They aren't on the page to read how to verify, so a clean claim that simply couldn't be
+    // matched gets manage-only access: no badge, and the phone and website already on the listing stay locked.
+    if (v.outcome === 'unconfirmed' && v.why === NO_MATCH) v = { outcome: 'manager', why: 'waited without an answer, so given manage-only access (no badge, contact details locked)' };
+    await applyClaim(e, c.id, b, c, v); claims++;
   }
   // Reviews held for an email confirmation that never came are dropped after two weeks; confirmed ones go live.
   const { results: R } = await db.prepare(`SELECT r.id, r.name, r.email, r.body, r.email_verified, r.created_at, b.website, b.contact_email, b.owner_email FROM reviews r JOIN businesses b ON b.id = r.business_id
