@@ -7,7 +7,7 @@
 //   Reviews      screened against the published review policy -> live at once, or sent back with the reason
 //   Reports      fixed automatically when the fix is safe (home address, an auto-matched website or phone that's wrong),
 //                otherwise handed to the owner in their editor with a sign-in link
-import { checkWebsite, digits10, nameKey, siteHost, SHARED_HOST } from './vet';
+import { checkWebsite, digits10, nameKey, siteHost, vetSubmission, SHARED_HOST } from './vet';
 import { mailServer } from './hgs';
 import { loginLink } from './owner';
 import { ensureWhere } from './db';
@@ -225,5 +225,29 @@ export async function sweepQueues(e: E) {
     const res = b ? await handleReport(e, b, { kind: p.kind ?? guessKind(p.details ?? ''), details: p.details ?? '', email: l.email ?? '' }) : { status: 'done' as const, outcome: 'the listing no longer exists' };
     await db.prepare(`UPDATE leads SET status = ?, payload = json_set(payload, '$.outcome', ?) WHERE id = ?`).bind(res.status, res.outcome, l.id).run(); reports++;
   }
-  return { read: C.length + R.length + L.length, kept: claims + reviews + reports, note: `handled automatically: ${claims} claims, ${reviews} reviews, ${reports} reports` };
+  // "Add your business" forms that were held because the automatic check couldn't run at the time (or during a burst):
+  // run the same check again. Past the daily burst limit they simply wait for the next pass.
+  let adds = 0;
+  const { results: P } = await db.prepare(`SELECT id, slug, name, city_slug, phone, website, description, subtype, address, owner_email FROM businesses WHERE status = 'pending' ORDER BY id LIMIT 10`)
+    .all<{ id: number; slug: string; name: string; city_slug: string | null; phone: string | null; website: string | null; description: string | null; subtype: string | null; address: string | null; owner_email: string | null }>();
+  for (const p of P) {
+    const lead = await db.prepare(`SELECT id, email, name FROM leads WHERE kind = 'add-business' AND json_extract(payload, '$.slug') = ? ORDER BY id DESC LIMIT 1`).bind(p.slug).first<{ id: number; email: string | null; name: string | null }>();
+    const email = (lead?.email ?? p.owner_email ?? '').toLowerCase();
+    let v: Awaited<ReturnType<typeof vetSubmission>> | null = null;
+    try { v = await vetSubmission(db, { name: p.name, citySlug: p.city_slug ?? '', phone: p.phone ?? '', website: p.website, email, description: p.description, subtype: p.subtype, address: p.address }, p.id); } catch { /* try again next pass */ }
+    if (!v) continue;
+    if (v.outcome === 'unverified' && ((await db.prepare(`SELECT COUNT(*) AS n FROM businesses WHERE source = 'unverified' AND created_at >= datetime('now', '-1 day')`).first<{ n: number }>())?.n ?? 0) >= 15) continue;
+    let outcome = '';
+    if (v.outcome === 'reject' || v.outcome === 'duplicate') {
+      await db.prepare(`UPDATE businesses SET status = 'hidden', updated_at = datetime('now') WHERE id = ?`).bind(p.id).run();
+      outcome = v.outcome === 'reject' ? 'rejected' : 'already listed';
+    } else {
+      await db.prepare(`UPDATE businesses SET status = 'active', source = ?, owner_email = NULL, updated_at = datetime('now') WHERE id = ?`).bind(v.outcome === 'unverified' ? 'unverified' : 'owner', p.id).run();
+      if (p.owner_email) { if (v.outcome === 'verified' && v.ownerProof) await grantOwnership(e, p.id, p.owner_email, lead?.name ?? undefined); else await grantAccess(e, p.id, p.owner_email, lead?.name ?? undefined); }
+      outcome = v.outcome === 'verified' ? 'live' : 'live, not yet confirmed';
+    }
+    if (lead) await db.prepare(`UPDATE leads SET status = 'done', payload = json_set(payload, '$.outcome', ?, '$.why', ?) WHERE id = ?`).bind(outcome, v.why, lead.id).run();
+    adds++;
+  }
+  return { read: C.length + R.length + L.length + P.length, kept: claims + reviews + reports + adds, note: `handled automatically: ${claims} claims, ${reviews} reviews, ${reports} reports, ${adds} added businesses` };
 }
