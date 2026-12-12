@@ -72,6 +72,11 @@ main { padding-block: 24px 48px; }
 input, select, textarea { font: 400 16px/1.4 var(--font-body); color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-sm); min-height: 48px; padding: 10px 14px; width: 100%; min-width: 0; }
 textarea { min-height: 120px; resize: vertical; }
 input::placeholder, textarea::placeholder { color: var(--ink-muted); }
+/* Tick boxes and radio buttons are small controls that sit beside their label, not full-width fields. */
+input[type=checkbox], input[type=radio] { width: 20px; height: 20px; min-height: 0; min-width: 20px; padding: 0; margin: 2px 0 0; flex: none; accent-color: var(--ink); }
+.row { display: flex; gap: 8px; align-items: center; }
+label.row { cursor: pointer; }
+label.row > span { min-width: 0; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 18px; border-radius: var(--r-sm); font: 600 16px/1 var(--font-body); border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer; text-decoration: none; white-space: nowrap; }
 .btn svg { flex: none; width: 18px; height: 18px; }
 .btn-primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
