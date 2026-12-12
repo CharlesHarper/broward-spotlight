@@ -96,9 +96,12 @@ export async function enrichFromOsm(env: EnrichEnv & { SITE_URL?: string }) {
     for (const r of results) { const k = norm(r.name); if (k.length >= 4) byName.set(k, [...(byName.get(k) ?? []), r]); }
   }
   const near = db.prepare(`SELECT id, name FROM businesses WHERE status = 'active' AND lat BETWEEN ?1 AND ?2 AND lng BETWEEN ?3 AND ?4 AND name LIKE ?5 ORDER BY (lower(name) = lower(?6)) DESC LIMIT 40`);
+  // A website or phone that someone reported as wrong is never matched back in (auto_block).
+  await db.prepare(`ALTER TABLE businesses ADD COLUMN auto_block TEXT`).run().catch(() => {});
   const update = db.prepare(`UPDATE businesses SET
-      website = COALESCE(website, ?2), website_source = CASE WHEN website IS NULL AND ?2 IS NOT NULL THEN 'osm' ELSE website_source END,
-      phone = COALESCE(phone, ?3), hours = COALESCE(hours, ?4), osm_id = ?5, facebook = COALESCE(facebook, ?6), instagram = COALESCE(instagram, ?7), updated_at = datetime('now')
+      website = CASE WHEN COALESCE(auto_block, '') LIKE '%website%' THEN website ELSE COALESCE(website, ?2) END,
+      website_source = CASE WHEN website IS NULL AND ?2 IS NOT NULL AND COALESCE(auto_block, '') NOT LIKE '%website%' THEN 'osm' ELSE website_source END,
+      phone = CASE WHEN COALESCE(auto_block, '') LIKE '%phone%' THEN phone ELSE COALESCE(phone, ?3) END, hours = COALESCE(hours, ?4), osm_id = ?5, facebook = COALESCE(facebook, ?6), instagram = COALESCE(instagram, ?7), updated_at = datetime('now')
     WHERE id = ?1 AND claimed = 0`);
 
   const els = data.elements.filter((e) => e.tags?.name);
@@ -221,8 +224,10 @@ export async function enrichFromWebsites(env: EnrichEnv, batchSize = 120) {
     WHERE status = 'active' AND claimed = 0 AND enrich_checked_at IS NULL
     ORDER BY (website IS NOT NULL) DESC, (category IN ('restaurants','auto','beauty','health','fitness','retail','pets','home-services')) DESC, id
     LIMIT ?`).bind(batchSize).all<{ id: number; name: string; city: string | null; zip: string | null; website: string | null; phone: string | null; facebook: string | null; instagram: string | null }>();
-  const save = db.prepare(`UPDATE businesses SET website = COALESCE(website, ?2), website_source = CASE WHEN website IS NULL AND ?2 IS NOT NULL THEN 'auto' ELSE website_source END,
-      phone = COALESCE(phone, ?3), facebook = COALESCE(facebook, ?4), instagram = COALESCE(instagram, ?5), contact_email = COALESCE(contact_email, ?6),
+  await db.prepare(`ALTER TABLE businesses ADD COLUMN auto_block TEXT`).run().catch(() => {});
+  const save = db.prepare(`UPDATE businesses SET website = CASE WHEN COALESCE(auto_block, '') LIKE '%website%' THEN website ELSE COALESCE(website, ?2) END,
+      website_source = CASE WHEN website IS NULL AND ?2 IS NOT NULL AND COALESCE(auto_block, '') NOT LIKE '%website%' THEN 'auto' ELSE website_source END,
+      phone = CASE WHEN COALESCE(auto_block, '') LIKE '%phone%' THEN phone ELSE COALESCE(phone, ?3) END, facebook = COALESCE(facebook, ?4), instagram = COALESCE(instagram, ?5), contact_email = COALESCE(contact_email, ?6),
       enrich_checked_at = ?7, updated_at = datetime('now') WHERE id = ?1`);
   const miss = db.prepare(`UPDATE businesses SET enrich_checked_at = ?2 WHERE id = ?1`);
   const stamp = nowSql();

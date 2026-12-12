@@ -6,12 +6,18 @@ export const POST: APIRoute = async ({ request, locals, redirect, cookies }) => 
   const e = env(locals);
   const f = await request.formData();
   const t = str(f.get('token'), 100);
-  const { b, ok } = await ownerAccess<{ id: number; owner_email: string | null; address: string | null; zip: string | null }>(e.DB, cookies, t, 'id, owner_email, address, zip');
+  const { b, ok } = await ownerAccess<{ id: number; owner_email: string | null; address: string | null; zip: string | null; claimed: number; source: string; phone: string | null; website: string | null; description: string | null }>(e.DB, cookies, t, 'id, owner_email, address, zip, claimed, source, phone, website, description');
   if (!b || !ok) return new Response('Please sign in again to change this listing.', { status: 403 });
   const email = str(f.get('email'), 200);
+  // Someone managing a public-record listing without the Verified badge can fill in what's missing, but can't replace the
+  // phone or website already on it, or post links: that takes proof the inbox belongs to the business.
+  const limited = !b.claimed && b.source !== 'unverified' && b.source !== 'owner';
+  const keep = (was: string | null, next: string | null) => (limited && was ? was : next);
+  const newDesc = str(f.get('description'), 2000) || null;
+  const desc = limited && newDesc && /(https?:\/\/|www\.)/i.test(newDesc) ? b.description : newDesc;
   await e.DB.prepare(`UPDATE businesses SET phone = ?, website = ?, email = ?, hours = ?, description = ?, facebook = ?, instagram = ?, updated_at = datetime('now') WHERE id = ?`)
-    .bind(str(f.get('phone'), 40) || null, normUrl(str(f.get('website'), 300)), isEmail(email) ? email : null, str(f.get('hours'), 500) || null,
-      str(f.get('description'), 2000) || null, normUrl(str(f.get('facebook'), 300)), normUrl(str(f.get('instagram'), 300)), b.id).run();
+    .bind(keep(b.phone, str(f.get('phone'), 40) || null), keep(b.website, normUrl(str(f.get('website'), 300))), isEmail(email) ? email : null, str(f.get('hours'), 500) || null,
+      desc, normUrl(str(f.get('facebook'), 300)), normUrl(str(f.get('instagram'), 300)), b.id).run();
   await ensureOwnerSince(e.DB);
   await e.DB.prepare(`UPDATE businesses SET owner_since = ? WHERE id = ?`).bind(ownerSinceValue(f.get('owner_since')), b.id).run();
   // Where customers find them. The owner decides whether the street is public; a corrected address is kept beside the

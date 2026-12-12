@@ -9,21 +9,33 @@ if (b.slug !== Astro.params.slug) return Astro.redirect(`/correction/${b.slug}`,
 ---
 <Base title={`Report a mistake: ${b.name}`} noindex>
   <div class="wrap stack-lg" style="max-width:680px">
-    <header class="stack"><h1>Report a mistake</h1><p>Tell us what's wrong on the <a href={`/business/${b.slug}`}>{b.name}</a> page. We check every report against the original source.</p></header>
+    <header class="stack"><h1>Report a mistake</h1><p>Tell us what's wrong on the <a href={`/business/${b.slug}`}>{b.name}</a> page. Reports are handled right away: details we matched in automatically are corrected on the spot, and anything else goes to the business to fix.</p></header>
     <form method="post" action="/api/correction" class="panel stack">
       <input type="hidden" name="slug" value={b.slug} />
       <BotFields />
-      <label class="row" style="gap:8px;align-items:flex-start"><input type="checkbox" name="hide_street" value="1" data-home />
-        <span><strong>The street address is a home address.</strong> This business is home-based or mobile, so please hide the street and the Directions button.</span></label>
-      <label class="field"><span>What's wrong?</span><textarea name="details" data-details required maxlength="2000" placeholder="For example: the business moved to 123 Main St, or the phone number is out of date."></textarea></label>
-      <label class="field"><span>Your email</span><input name="email" type="email" required autocomplete="email" /><small>So we can follow up if we need proof.</small></label>
+      <fieldset class="field stack" style="border:1px solid var(--line);border-radius:10px;padding:12px 14px">
+        <legend>What's wrong?</legend>
+        <label class="row" style="gap:8px;align-items:flex-start"><input type="radio" name="kind" value="phone" required data-kind />
+          <span><strong>The phone number is wrong</strong>, or it's a private number.</span></label>
+        <label class="row" style="gap:8px;align-items:flex-start"><input type="radio" name="kind" value="website" data-kind />
+          <span><strong>The website is wrong.</strong> It belongs to a different business.</span></label>
+        <label class="row" style="gap:8px;align-items:flex-start"><input type="radio" name="kind" value="home" data-kind />
+          <span><strong>The street address is a home address.</strong> This business is home-based or mobile, so please hide the street and the Directions button.</span></label>
+        <label class="row" style="gap:8px;align-items:flex-start"><input type="radio" name="kind" value="closed" data-kind />
+          <span><strong>The business has closed or moved.</strong></span></label>
+        <label class="row" style="gap:8px;align-items:flex-start"><input type="radio" name="kind" value="other" data-kind />
+          <span><strong>Something else.</strong></span></label>
+      </fieldset>
+      <label class="field"><span>Details <span data-optional class="muted">(optional)</span></span><textarea name="details" data-details maxlength="2000" placeholder="For example: the business moved to 123 Main St, or the right phone number is 954-555-0100."></textarea></label>
+      <label class="field"><span>Your email</span><input name="email" type="email" required autocomplete="email" /><small>Use the business's own email if this is your business: you'll get a link to fix the listing yourself right away.</small></label>
       <p class="small muted">We can fix our own text and contact details. State inspection and license records are shown as the state publishes them; if a state record is wrong, the state has to correct it, and we'll pick up the fix on our next weekly import.</p>
       <button class="btn btn-primary" type="submit">Send report</button>
     </form>
   </div>
   <script is:inline>
-    // Ticking the home-address box is a complete request by itself, so the description stops being required.
-    (function () { var box = document.querySelector('[data-home]'), d = document.querySelector('[data-details]'); if (!box || !d) return;
-      box.addEventListener('change', function () { d.required = !box.checked; }); })();
+    // "Closed or moved" and "Something else" need a sentence; the other choices are a complete request by themselves.
+    (function () { var d = document.querySelector('[data-details]'), o = document.querySelector('[data-optional]'); if (!d) return;
+      document.querySelectorAll('[data-kind]').forEach(function (r) { r.addEventListener('change', function () {
+        var need = r.value === 'closed' || r.value === 'other'; d.required = need; if (o) o.textContent = need ? '' : '(optional)'; }); }); })();
   </script>
 </Base>

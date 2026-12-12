@@ -6,8 +6,16 @@ import { paymentsKey } from '../../lib/payments';
 import { payLink } from '../../lib/plans';
 import { possibleDuplicates } from '../../lib/merge';
 import { fromBusiness, FIX_COLS, type FixRow } from '../../lib/ownerfix';
+import { ensureAutopilot } from '../../lib/autopilot';
 const db = env(Astro.locals).DB;
 const tab = Astro.url.searchParams.get('tab') ?? 'queue';
+await ensureAutopilot(db);
+// What the automatic rules decided lately, so there's a record to look back on. None of it needs anything from a person.
+const decided = (await db.prepare(`SELECT * FROM (
+    SELECT c.created_at AS at, 'Claim' AS what, b.name AS name, b.slug AS slug, c.auto AS result FROM claims c JOIN businesses b ON b.id = c.business_id WHERE c.auto IS NOT NULL
+    UNION ALL SELECT r.created_at, 'Review', b.name, b.slug, r.auto FROM reviews r JOIN businesses b ON b.id = r.business_id WHERE r.auto IS NOT NULL
+    UNION ALL SELECT l.created_at, 'Report', l.business_name, json_extract(l.payload, '$.slug'), json_extract(l.payload, '$.outcome') FROM leads l WHERE l.kind = 'correction' AND json_extract(l.payload, '$.outcome') IS NOT NULL
+  ) ORDER BY at DESC LIMIT 25`).all<{ at: string; what: string; name: string; slug: string | null; result: string }>().catch(() => ({ results: [] as { at: string; what: string; name: string; slug: string | null; result: string }[] }))).results;
 const msg = Astro.url.searchParams.get('msg');
 const q = Astro.url.searchParams.get('q') ?? '';
 
@@ -84,7 +92,12 @@ const cities = tab === 'cities' ? (await db.prepare(`SELECT c.*, (SELECT COUNT(*
 
     {tab === 'queue' && <>
       <section class="stack">
-        <h2>Reviews waiting ({R.length})</h2>
+        <h2>Handled automatically</h2>
+        <p class="small muted">Nothing on this page needs you. Ownership claims, reviews and mistake reports are decided on the spot by the site's rules, and anything a business has to fix goes to the business. A claim, review or report listed further down is only there for a few minutes until the next automatic pass picks it up.</p>
+        {decided.map((d) => <p class="small" style="margin:0"><span class="badge badge-record">{d.what}</span> {d.slug ? <a href={`/business/${d.slug}`}>{d.name}</a> : d.name} · {d.result} · <span class="muted">{fmtDate(d.at)}</span></p>)}
+      </section>
+      <section class="stack">
+        <h2>Reviews waiting on the reviewer to confirm their email ({R.length})</h2>
         {R.map((r) => (
           <div class="panel">
             <p><strong>{'★'.repeat(r.rating)}</strong> for <a href={`/business/${r.business_slug}`}>{r.business_name}</a> · {r.name} · <span class="muted">{r.email}</span> · {r.email_verified ? <span class="badge badge-verified">Email confirmed</span> : <span class="badge badge-record">Email not confirmed</span>}</p>

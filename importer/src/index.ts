@@ -31,6 +31,7 @@ import { sitePagePaths } from '../../src/lib/pagelist';
 import { sendFeaturedEmails } from '../../src/lib/featured';
 import { matchStateLicenses } from '../../src/lib/statelicense';
 import { matchAlcoholLicenses, ALCOHOL_MATCH_VERSION } from '../../src/lib/alcohol';
+import { sweepQueues } from '../../src/lib/autopilot';
 import { queueSocial } from '../../src/lib/social';
 import { hgsAutopilot } from '../../src/lib/hgspreview';
 
@@ -447,6 +448,11 @@ async function routine(env: Env) {
     const b = await sendBadgeEmails(env, env.SITE_URL.replace(/\/$/, ''));
     if (b.kept) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('badge-emails', datetime('now'), datetime('now'), ?, ?, ?)`).bind(b.read, b.kept, b.note).run();
   } catch (e) { console.log('badge emails failed', String(e)); }
+  // Nothing waits on a person: any claim, review or report still sitting in a queue is decided by the same automatic rules.
+  try {
+    const s = await sweepQueues(env as any);
+    if (s.kept) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('autopilot', datetime('now'), datetime('now'), ?, ?, ?)`).bind(s.read, s.kept, s.note).run();
+  } catch (e) { console.log('autopilot sweep failed', String(e)); }
   // Florida contractor licenses: when the state file on the site is newer than the last match (checked hourly).
   try {
     const st = await env.DB.prepare(`SELECT key, value FROM import_state WHERE key IN ('state_licenses_generated', 'state_licenses_checked_at')`).all<{ key: string; value: string }>();

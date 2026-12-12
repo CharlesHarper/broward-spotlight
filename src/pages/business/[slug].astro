@@ -11,6 +11,7 @@ import { categoryLabel, CITY_NAMES, titleCase, plainDisposition, plainInspection
 import { mapsKey } from '../../lib/google';
 import { env, fmtDate, fmtPhone, telHref, mapsUrl } from '../../lib/util';
 import { parseLicenses, sortLicenses, licenseKind, licenseScope, isContractorLicense } from '../../lib/statelicense';
+import { SHARED_HOST } from '../../lib/vet';
 import { parseAlcohol, alcoholAllows, alcoholLabel, isPackage } from '../../lib/alcohol';
 import { subcatOf, isLocalTrade, tradeName, cachedTradeCounts, cityTradeLinks, TRADE_PAGE_MIN } from '../../lib/subcats';
 
@@ -21,6 +22,7 @@ if (!b) return Astro.rewrite('/404');
 if (b.slug !== Astro.params.slug) return Astro.redirect(`/business/${b.slug}${Astro.url.search}`, 301);
 const d = await businessDetail(e.DB, b);
 const msg = Astro.url.searchParams.get('sent');
+const siteHostName = (() => { try { const h = b.website ? new URL(b.website).hostname.replace(/^www\./, '') : ''; return h && !SHARED_HOST.test(h) ? h : ''; } catch { return ''; } })();
 const cityName = b.city_slug && CITY_NAMES[b.city_slug] ? CITY_NAMES[b.city_slug] : b.city;
 const stars = (n: number) => '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n);
 const q = encodeURIComponent(`"${b.name}" ${cityName ?? ''} FL`);
@@ -170,13 +172,17 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
 <Base title={pageTitle} description={desc} search city={b.city_slug} jsonld={jsonld} noindex={thin || unverified} image={d.photos[0] ? `${site}${photoUrl(d.photos[0].key)}` : null}>
   <div class="wrap">
     {msg === 'review' && <p class="notice notice-ok" role="status">Thanks. Your review is in. Check your email to confirm it; we post it once it passes our review policy check.</p>}
-    {msg === 'claim' && <p class="notice notice-ok" role="status">Claim received. We verify every owner by contacting the business directly, usually within two business days.</p>}
+    {msg === 'review-live' && <p class="notice notice-ok" role="status">Thanks. Your review is live. We also emailed you a link to confirm your address.</p>}
+    {msg === 'claim-link' && <p class="notice notice-ok" role="status">Your details match the public record for {b.name}, so you can manage this listing now. We just emailed your private link. To also get the Owner verified badge, claim with the email shown on your website{siteHostName ? <> or an address @{siteHostName}</> : ''}.</p>}
+    {msg === 'claim-how' && <p class="notice notice-warn" role="status">We couldn't match that to {b.name} automatically, so nothing was changed. {siteHostName ? <>Claim again with the email shown on your website or an address @{siteHostName} and you're verified on the spot.</> : <>Claim again using the business phone number on your county business tax receipt, with the owner's name as it appears there.</>} <a href={`/claim/${b.slug}`}>Try again</a></p>}
     {msg === 'claim-verified' && <p class="notice notice-ok" role="status">You're verified. We just emailed your private owner link. Open it to add your phone, hours, photos and more.</p>}
     {b.status === 'inactive' && b.source === 'dbpr' && <p class="notice notice-warn" role="status">This location no longer appears on the state's list of active {isLodging ? 'lodging' : 'food service'} licenses. It may have closed, moved or changed owners. Its records are kept here for reference.</p>}
     {unverified && <p class="notice notice-warn" role="status">This listing was added by the business and hasn't been confirmed against its website or public records yet. {b.website ? 'We re-check it daily.' : 'It gets confirmed automatically once it has a website that shows the same phone number.'}</p>}
     {msg === 'hidden' && <p class="notice notice-ok" role="status">Done. The street address and Directions button are off this listing.</p>}
     {msg === 'owner-fix' && <p class="notice notice-ok" role="status">That email belongs to this business, so there's nothing to wait for: we just emailed you a link to your listing editor. Open it to fix this yourself; changes show right away.</p>}
-    {msg === 'correction' && <p class="notice notice-ok" role="status">Thanks. We'll check that against the source and update the listing if it's wrong.</p>}
+    {msg === 'fixed' && <p class="notice notice-ok" role="status">Done. That detail was matched in automatically, so it has been taken off this listing. Thanks for the report.</p>}
+    {msg === 'to-owner' && <p class="notice notice-ok" role="status">Thanks. This listing is managed by the business, so your report went straight to them to fix.</p>}
+    {msg === 'kept' && <p class="notice notice-ok" role="status">Thanks for the report. This listing follows public records, and the business can change its own details any time by <a href={`/claim/${b.slug}`}>claiming it</a>. State records update here when the state updates them.</p>}
 
     <nav class="label" aria-label="Breadcrumb" style="margin-top:4px">
       <a href="/">Broward</a>{b.city_slug && CITY_NAMES[b.city_slug] && <> / <a href={`/city/${b.city_slug}`}>{cityName}</a> / <a href={`/city/${b.city_slug}/${b.category}`}>{categoryLabel(b.category)}</a></>}{sub && <> / <a href={tradeHref}>{sub.label}</a></>}

@@ -19,8 +19,15 @@ export const GET: APIRoute = async ({ locals }) => {
       FROM claims c JOIN businesses b ON b.id = c.business_id WHERE c.created_at >= datetime('now', '-21 days') GROUP BY 1, 2, 3, 4, 5`),
     reviews: await q(`SELECT status, email_verified, COUNT(*) AS n, MAX(created_at) AS latest FROM reviews WHERE created_at >= datetime('now', '-21 days') GROUP BY 1, 2`),
     leads: await q(`SELECT kind, status, COALESCE(json_extract(payload, '$.outcome'), '') AS outcome, COUNT(*) AS n, MAX(created_at) AS latest FROM leads WHERE created_at >= datetime('now', '-21 days') GROUP BY 1, 2, 3`),
-    waiting: await q(`SELECT (SELECT COUNT(*) FROM claims WHERE status = 'pending') AS claims, (SELECT COUNT(*) FROM reviews WHERE status = 'pending') AS reviews,
-      (SELECT COUNT(*) FROM businesses WHERE status = 'pending') AS submissions, (SELECT COUNT(*) FROM leads WHERE status = 'new') AS reports`),
+    // Waiting on Charles: should always be zero. (Sales leads such as "advertise" are his to answer and are counted apart.)
+    waiting: await q(`SELECT (SELECT COUNT(*) FROM claims WHERE status = 'pending') AS claims, (SELECT COUNT(*) FROM businesses WHERE status = 'pending') AS submissions,
+      (SELECT COUNT(*) FROM leads WHERE status = 'new' AND kind IN ('correction', 'add-business')) AS reports, (SELECT COUNT(*) FROM leads WHERE status = 'new' AND kind NOT IN ('correction', 'add-business')) AS sales_leads`),
+    // Waiting on someone else (a reviewer confirming their email, a business fixing its listing): nothing for Charles to do.
+    waiting_on_others: await q(`SELECT (SELECT COUNT(*) FROM reviews WHERE status = 'pending') AS reviews_to_confirm, (SELECT COUNT(*) FROM leads WHERE status = 'owner') AS reports_with_owner`),
+    automatic: await q(`SELECT 'claim' AS what, substr(auto, 1, instr(auto || ':', ':') - 1) AS result, COUNT(*) AS n FROM claims WHERE auto IS NOT NULL GROUP BY 2
+      UNION ALL SELECT 'review', substr(auto, 1, instr(auto || ':', ':') - 1), COUNT(*) FROM reviews WHERE auto IS NOT NULL GROUP BY 2
+      UNION ALL SELECT 'report', COALESCE(json_extract(payload, '$.outcome'), ''), COUNT(*) FROM leads WHERE kind = 'correction' AND created_at >= datetime('now', '-30 days') GROUP BY 2`),
+    last_sweep: await q(`SELECT started_at, note FROM import_runs WHERE kind = 'autopilot' ORDER BY id DESC LIMIT 3`),
     totals: await q(`SELECT (SELECT COUNT(*) FROM businesses WHERE status = 'active') AS listings, (SELECT COUNT(*) FROM businesses WHERE claimed = 1) AS verified_owners,
       (SELECT COUNT(*) FROM reviews WHERE status = 'approved') AS reviews, (SELECT COUNT(*) FROM businesses WHERE featured_sent_at GLOB '2[0-9][0-9][0-9]-*') AS featured_emails,
       (SELECT COUNT(*) FROM businesses WHERE invited_at IS NOT NULL) AS claim_invites`),

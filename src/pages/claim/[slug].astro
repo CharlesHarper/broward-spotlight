@@ -47,7 +47,7 @@ const perks = [
             <select name="role" required><option value="">Choose one</option><option>Owner</option><option>Manager</option><option>Marketing or agency</option></select>
           </label>
           <label class="field"><span>Email</span><input name="email" type="email" required autocomplete="email" />
-            <small>{site ? <>Use the email on your website or an address <b>@{site}</b> and you're verified instantly. Any other email is checked by our team, usually within one business day.</> : 'We send your private owner link to this address. Our team confirms new owners, usually within one business day.'}</small>
+            <small>{site ? <>Use the email on your website or an address <b>@{site}</b> and you're verified instantly. With any other email, we check your details against the public record on the spot.</> : 'We send your private link to this address. Your details are checked against the public record on the spot, so use the name and phone number on your county business tax receipt.'}</small>
           </label>
           <label class="field"><span>Phone</span><input name="phone" type="tel" required autocomplete="tel" /></label>
           <label class="field"><span>Anything we should know? (optional)</span><textarea name="note" maxlength="1000"></textarea></label>

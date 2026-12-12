@@ -35,6 +35,14 @@ const twins = locked || !b.owner_email ? [] : (await e.DB.prepare(`SELECT id, na
   .filter((x) => nameKey(x.name) === nameKey(b.name));
 const { results: reviews } = await e.DB.prepare(`SELECT * FROM reviews WHERE business_id = ? AND status = 'approved' ORDER BY created_at DESC`).bind(b.id).all<Review>();
 const saved = Astro.url.searchParams.get('saved');
+// Reports from visitors that are this business's to fix (see lib/autopilot.ts). They stay here until fixed or dismissed.
+const reports = locked ? [] : (await e.DB.prepare(`SELECT id, payload, created_at FROM leads WHERE kind = 'correction' AND status = 'owner' AND json_extract(payload, '$.slug') = ? ORDER BY id DESC LIMIT 5`)
+  .bind(b.slug).all<{ id: number; payload: string; created_at: string }>().catch(() => ({ results: [] as { id: number; payload: string; created_at: string }[] }))).results
+  .map((l) => { let p: { details?: string; kind?: string } = {}; try { p = JSON.parse(l.payload); } catch { /* unreadable */ } return { id: l.id, at: l.created_at, details: p.details ?? '', kind: p.kind ?? 'other' }; });
+const REPORT_LABEL: Record<string, string> = { phone: 'Phone number', website: 'Website', home: 'Street address', closed: 'Closed or moved', other: 'Something on the page' };
+// Managing without the Verified badge: contact details already on the listing are locked until the inbox is proven.
+const limited = !b.claimed && b.source !== 'unverified' && b.source !== 'owner';
+const ownHost = (() => { try { return b.website ? new URL(b.website).hostname.replace(/^www\./, '') : ''; } catch { return ''; } })();
 const photos = await livePhotos(e.DB, b.id);
 const room = MAX_PHOTOS - photos.length;
 const t = Astro.params.token;
@@ -84,6 +92,23 @@ const featuredWhere = `${categoryLabel(b.category).toLowerCase()} in ${b.city_sl
         : <p class="small muted">Next time, sign in at <a href="/owner/login">browardspotlight.com/owner/login</a> with {b.owner_email ?? 'your email'}. No password needed.</p>}
     </header>
     {saved && <p class="notice notice-ok" role="status">{saved === 'photos' ? 'Photos updated.' : saved === 'merged' ? 'Combined. Everything from the other listing is on this one now, and its old address forwards here.' : 'Saved. Your listing is updated.'}</p>}
+    {reports.length > 0 && (
+      <section class="panel stack" id="reports" style="border-color:var(--warn, #f79009)">
+        <h2 style="font-size:20px">{reports.length === 1 ? 'A visitor reported a possible mistake' : `Visitors reported ${reports.length} possible mistakes`}</h2>
+        <p class="small">Check each one against your listing below. Fix what's wrong and save, then mark it done. If the report is mistaken, just dismiss it.</p>
+        {reports.map((r) => (
+          <form method="post" action="/api/owner/report" class="stack" style="gap:6px;border-top:1px solid var(--line);padding-top:10px">
+            <input type="hidden" name="token" value={t} /><input type="hidden" name="id" value={r.id} />
+            <p style="margin:0"><strong>{REPORT_LABEL[r.kind] ?? 'Something on the page'}</strong> <span class="small muted">· {fmtDate(r.at)}</span></p>
+            <p class="small" style="margin:0;white-space:pre-line;overflow-wrap:anywhere">{r.details}</p>
+            <div><button class="btn btn-sm" type="submit">Done, dismiss this report</button></div>
+          </form>
+        ))}
+      </section>
+    )}
+    {limited && (
+      <p class="notice small">You're managing this listing, and it doesn't show the Owner verified badge yet. {b.phone || b.website ? 'The phone and website already on it are locked until you verify. ' : ''}To verify, <a href={`/claim/${b.slug}`}>claim it</a> with {ownHost ? <>the email shown on your website or an address @{ownHost}</> : 'an email address at your own website, once the listing has one'}. It's instant.</p>
+    )}
     {twins.length > 0 && (
       <section class="panel stack" id="combine">
         <h2 style="font-size:20px">You have {twins.length === 1 ? 'another listing' : `${twins.length} other listings`} under this name</h2>
