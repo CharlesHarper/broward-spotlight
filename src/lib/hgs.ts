@@ -16,6 +16,8 @@ export async function ensureHgs(db: D1Database) {
   ]);
   // Added later: what was read from their website for the preview (JSON, see sitegrab.ts). Fails harmlessly once it exists.
   await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN site_data TEXT`).run().catch(() => {});
+  // Added later: when the site was last searched for a contact email (see hgsFindEmails).
+  await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN email_checked_at TEXT`).run().catch(() => {});
 }
 
 /** Problems we look for, the weight each adds, and how it reads in plain words to an owner. */
@@ -77,8 +79,21 @@ export async function mailServer(email: string): Promise<'ok' | 'none' | 'unknow
   } catch { return 'unknown'; }
 }
 
+/** Cloudflare hides emails on many small-business sites as a hex string (first byte is the key). The business published it; this reads it. */
+function cfEmails(html: string): string[] {
+  const out: string[] = [];
+  for (const m of html.matchAll(/(?:data-cfemail=["']|email-protection#)([0-9a-f]{10,200})/gi)) {
+    const hex = m[1];
+    const key = parseInt(hex.slice(0, 2), 16);
+    let e = '';
+    for (let i = 2; i + 1 < hex.length; i += 2) e += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16) ^ key);
+    if (e.includes('@')) out.push(e);
+  }
+  return out;
+}
+
 function pickEmail(rawHtml: string, host: string): string | null {
-  const html = decodeEntities(rawHtml);
+  const html = decodeEntities(rawHtml) + ' ' + cfEmails(rawHtml).join(' ');
   const mailtos = [...html.matchAll(/mailto:([^"'?>\s]+)/gi)].map((m) => { try { return decodeURIComponent(m[1]); } catch { return m[1]; } });
   const found = [...mailtos, ...(html.match(EMAIL_RE) ?? [])].map((x) => cleanEmail(x)).filter((x): x is string => Boolean(x) && x!.length < 80);
   const base = host.replace(/^www\./, '');
@@ -147,17 +162,50 @@ export async function checkSite(website: string) {
   if (years.length && Math.max(...years) <= new Date().getUTCFullYear() - 3) issues.push('old_copyright');
   if (page.url.startsWith('http://')) issues.push('no_https');
   const builder = /wix\.com|wixstatic/i.test(html) ? 'Wix' : /squarespace/i.test(html) ? 'Squarespace' : /godaddy|wsimg\.com/i.test(html) ? 'GoDaddy' : /weebly/i.test(html) ? 'Weebly' : /wp-content|wordpress/i.test(html) ? 'WordPress' : /shopify/i.test(html) ? 'Shopify' : null;
-  let email = pickEmail(html, host);
-  if (!email) {
-    const contact = html.match(/href=["']([^"']*contact[^"']*)["']/i)?.[1];
-    if (contact) {
-      try {
-        const c = await get(new URL(contact, page.url).toString(), 7000);
-        email = pickEmail(c.html, host);
-      } catch { /* bad link */ }
-    }
-  }
+  const email = pickEmail(html, host) ?? (await emailFromContactPages(html, page.url, host));
   return { status: issues.length ? 'weak' : 'ok', issues, email, finalUrl: page.url, builder };
+}
+
+/** Looks for a contact email on the pages a visitor would try: the site's own contact and about links, then the usual addresses. At most three pages. */
+async function emailFromContactPages(homeHtml: string, homeUrl: string, host: string): Promise<string | null> {
+  const urls: string[] = [];
+  const add = (href: string) => { try { const u = new URL(href, homeUrl); if (u.host === new URL(homeUrl).host && /^https?:$/.test(u.protocol)) { u.hash = ''; const k = u.toString(); if (!urls.includes(k) && k !== homeUrl) urls.push(k); } } catch { /* bad link */ } };
+  for (const m of homeHtml.matchAll(/href=["']([^"'#]*(?:contact|about|get-in-touch|reach-us|location)[^"']*)["']/gi)) { if (!/\.(pdf|jpe?g|png|webp|css|js)(\?|$)/i.test(m[1]) && !/^(mailto|tel):/i.test(m[1])) add(m[1]); if (urls.length >= 2) break; }
+  for (const p of ['/contact', '/contact-us', '/about']) add(p);
+  for (const u of urls.slice(0, 3)) {
+    const c = await get(u, 7000);
+    const e = c.ok ? pickEmail(c.html, host) : null;
+    if (e) return e;
+  }
+  return null;
+}
+
+/**
+ * Importer pass: prospects with a weak website and no email on file get one more, wider look for a contact email
+ * (contact and about pages, and addresses hidden behind Cloudflare's email protection). An email is what lets the
+ * autopilot reach them, so the ones it set aside for "no usable email" come back when one is found.
+ */
+export async function hgsFindEmails(db: D1Database, perRun = 6) {
+  await ensureHgs(db);
+  const { results } = await db.prepare(`SELECT h.business_id, h.final_url, h.skip, h.outcome, b.website FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
+    WHERE b.status = 'active' AND h.site_status = 'weak' AND h.sent_at IS NULL AND h.score >= 25 AND h.email IS NULL AND (b.contact_email IS NULL OR h.skip = 2)
+      AND b.category NOT IN ('hotels', 'restaurants', 'food-trucks')
+      AND (h.skip = 0 OR (h.skip = 2 AND h.outcome = 'auto: no usable email'))
+      AND (h.email_checked_at IS NULL OR h.email_checked_at < datetime('now', '-45 days'))
+    ORDER BY h.score DESC, h.business_id LIMIT ?`).bind(perRun).all<{ business_id: number; final_url: string | null; skip: number; outcome: string | null; website: string | null }>();
+  let found = 0;
+  for (const r of results) {
+    const url = r.final_url ?? r.website;
+    let email: string | null = null;
+    try {
+      if (url) { const home = await get(/^https?:\/\//i.test(url) ? url : `https://${url}`); if (home.ok) { const host = new URL(home.url).host; email = pickEmail(home.html, host) ?? (await emailFromContactPages(home.html, home.url, host)); } }
+    } catch { /* unreachable: try again next cycle */ }
+    if (email) found++;
+    await db.prepare(`UPDATE hgs_prospects SET email_checked_at = datetime('now'), email = COALESCE(?1, email),
+      skip = CASE WHEN ?1 IS NOT NULL AND skip = 2 AND outcome = 'auto: no usable email' THEN 0 ELSE skip END,
+      outcome = CASE WHEN ?1 IS NOT NULL AND skip = 2 AND outcome = 'auto: no usable email' THEN NULL ELSE outcome END WHERE business_id = ?2`).bind(email, r.business_id).run();
+  }
+  return { read: results.length, kept: found, note: `looked for a contact email on ${results.length} prospect sites, found ${found}` };
 }
 
 export const scoreOf = (issues: string[]) => issues.reduce((s, i) => s + (ISSUES[i]?.weight ?? 0), 0);

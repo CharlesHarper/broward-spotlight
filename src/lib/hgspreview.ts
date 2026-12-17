@@ -151,14 +151,30 @@ export async function sendPreview(env: Env, businessId: number): Promise<'sent' 
 
 // ---- Autopilot ----
 export interface AutoSettings { on: boolean; per_day: number }
+/** Lowest problem score the autopilot sends to. 25 is a site missing at least tap-to-call and a contact form (the same bar as the "To pick" list). */
+export const AUTO_MIN_SCORE = 25;
 export async function autoSettings(db: D1Database): Promise<AutoSettings> {
   const v = await db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_auto'`).first<{ value: string }>().catch(() => null);
   try { return { on: false, per_day: 10, ...(v ? JSON.parse(v.value) : {}) }; } catch { return { on: false, per_day: 10 }; }
 }
+/** Which prospects the autopilot may send to. One rule, shared with the admin page's "waiting to send" count. */
+const AUTO_WHERE = `b.status = 'active' AND h.skip = 0 AND h.sent_at IS NULL AND h.site_status IN ('weak', 'dead', 'none') AND h.score >= ${AUTO_MIN_SCORE}
+      AND b.category NOT IN ('hotels', 'restaurants', 'food-trucks')
+      AND (h.site_status = 'weak' OR h.site_data IS NOT NULL)`;
+/** For the admin page: how many prospects are lined up, and what the autopilot said the last time it ran. */
+export async function autoStatus(db: D1Database) {
+  const [w, l] = await db.batch([
+    db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(COALESCE(h.email, b.contact_email) IS NOT NULL), 0) AS with_email FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE ${AUTO_WHERE}`),
+    db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_auto_last'`),
+  ]);
+  const a = (w.results[0] ?? {}) as { n?: number; with_email?: number };
+  let last: { at: string; note: string } | null = null;
+  try { const v = (l.results[0] as { value?: string } | undefined)?.value; last = v ? JSON.parse(v) : null; } catch { /* unreadable */ }
+  return { waiting: Number(a.n ?? 0), withEmail: Number(a.with_email ?? 0), last };
+}
 export async function saveAutoSettings(db: D1Database, s: AutoSettings) {
   await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_auto', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(s)).run();
 }
-const SKIP_CATS = ['hotels', 'restaurants', 'food-trucks'];
 
 /**
  * Weekday mornings (9 to noon Eastern), a few per run until the day's limit: pick the best prospects, build each preview,
@@ -178,10 +194,8 @@ export async function hgsAutopilot(env: Env, perRun = 4) {
   if (!room) return { read: 0, kept: 0, note: 'daily limit reached' };
   const { results } = await db.prepare(`SELECT h.business_id, h.email, h.site_status, b.name, b.category, b.subtype, b.website, b.contact_email, b.city_slug
     FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
-    WHERE b.status = 'active' AND h.skip = 0 AND h.sent_at IS NULL AND h.site_status IN ('weak', 'dead', 'none') AND h.score >= 40
-      AND b.category NOT IN (${SKIP_CATS.map(() => '?').join(',')})
-      AND (h.site_status = 'weak' OR h.site_data IS NOT NULL)
-    ORDER BY h.score DESC, b.claimed DESC, h.business_id LIMIT 40`).bind(...SKIP_CATS).all<any>();
+    WHERE ${AUTO_WHERE} AND COALESCE(h.email, b.contact_email) IS NOT NULL
+    ORDER BY h.score DESC, b.claimed DESC, h.business_id LIMIT 40`).all<any>();
   let read = 0, sent = 0;
   const notes: string[] = [];
   for (const r of results) {
@@ -209,5 +223,8 @@ export async function hgsAutopilot(env: Env, perRun = 4) {
     else if (res === 'thin') await setAside('not enough of their own content for a preview');
     else { notes.push(`${r.name}: HighLevel didn't accept it`); break; }
   }
-  return { read, kept: sent, note: `autopilot sent ${sent}${notes.length ? `; ${notes.slice(0, 5).join(' | ')}` : ''}` };
+  const note = !results.length ? 'nothing lined up: every prospect with an email that meets the bar has been sent or set aside' : `sent ${sent}${read ? `, built and checked ${read}` : ''}${notes.length ? `; ${notes.slice(0, 5).join(' | ')}` : ''}`;
+  // Leave a note for the admin page, so "why didn't anything go out" always has an answer.
+  await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_auto_last', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(JSON.stringify({ at: new Date().toISOString(), note: note.slice(0, 400) })).run().catch(() => {});
+  return { read, kept: sent, note: `autopilot ${note}` };
 }

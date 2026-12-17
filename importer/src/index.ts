@@ -22,7 +22,7 @@ interface Env {
 }
 
 import { refreshCityFeeds, refreshStationNews } from '../../src/lib/citynews';
-import { hgsCheckBatch } from '../../src/lib/hgs';
+import { hgsCheckBatch, hgsFindEmails } from '../../src/lib/hgs';
 import { recheckUnverified } from '../../src/lib/vet';
 import { refreshBso, refreshRoadIncidents, refreshWeatherAlerts } from '../../src/lib/safety';
 import { dedupeListings } from '../../src/lib/merge';
@@ -485,6 +485,11 @@ async function routine(env: Env) {
     const f = await sendFeaturedEmails(env);
     if (f.kept || f.note.startsWith('featured emails handed')) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('featured-emails', datetime('now'), datetime('now'), ?, ?, ?)`).bind(f.read, f.kept, f.note).run();
   } catch (e) { console.log('featured emails failed', String(e)); }
+  // Harper Growth Systems: a wider look for a contact email on prospect sites that have none on file, so the autopilot can reach them.
+  try {
+    const f = await hgsFindEmails(env.DB, 6);
+    if (f.kept) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('hgs-emails', datetime('now'), datetime('now'), ?, ?, ?)`).bind(f.read, f.kept, f.note).run();
+  } catch (e) { console.log('hgs email search failed', String(e)); }
   // Harper Growth Systems autopilot: weekday mornings, build and send a few previews (only when turned on in admin).
   try {
     const a = await hgsAutopilot(env, 4);

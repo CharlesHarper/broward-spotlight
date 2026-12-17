@@ -4,7 +4,7 @@ import { env } from '../../lib/util';
 import { CATEGORIES, CITY_NAMES, categoryLabel } from '../../lib/shared';
 import { ensureHgs, hgsWebhook, ISSUES, cleanEmail, BIG_NAMES } from '../../lib/hgs';
 import { ensurePreviewLeads, leadEmailOn } from '../../lib/previewlive';
-import { autoSettings, previewProblems, previewServices, tradeDefaults } from '../../lib/hgspreview';
+import { autoSettings, autoStatus, AUTO_MIN_SCORE, previewProblems, previewServices, tradeDefaults } from '../../lib/hgspreview';
 
 // Harper Growth Systems prospects found from Broward Spotlight listings.
 const e = env(Astro.locals);
@@ -52,6 +52,8 @@ const tried = (await db.prepare(`SELECT l.business_id, b.name, h.token, h.email,
 const leadOn = await leadEmailOn(db);
 const triedBy = new Map(tried.map((x: any) => [x.business_id, x]));
 const auto = await autoSettings(db);
+const autoNow = await autoStatus(db).catch(() => null);
+const autoLastAt = autoNow?.last ? new Date(autoNow.last.at).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
 const sentToday = (await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE sent_at >= datetime('now', '-14 hours')`).first<{ n: number }>())?.n ?? 0;
 const site = e.SITE_URL.replace(/\/$/, '');
 const pickable = view === 'new' || view === 'ready';
@@ -88,7 +90,9 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
         <form method="post" action="/api/admin/hgs" class="panel stack">
           <input type="hidden" name="action" value="auto" />
           <p><strong>Autopilot is {auto.on ? 'ON' : 'OFF'}.</strong> {auto.on ? `Sent today: ${sentToday} of ${auto.per_day}.` : 'Nothing is sent unless you send it.'}</p>
-          <p class="small muted">When on, every weekday between 9 and noon Eastern it takes the best prospects (score 40+, a real email, not a big brand or restaurant), builds each preview from their website, checks it has real services or projects, photos and a description, and sends the good ones through HighLevel. Ones that don't pass are set aside under "Skipped" with the reason. The same inbox never gets two.</p>
+          {autoNow && <p class="small" style="margin:0"><strong>{autoNow.withEmail.toLocaleString()} lined up to send</strong> (meet the bar and have an email). {(autoNow.waiting - autoNow.withEmail).toLocaleString()} more meet the bar but have no email on file yet; their sites are searched for one automatically.</p>}
+          {autoNow?.last && <p class="small muted" style="margin:0">Last run {autoLastAt} Eastern: {autoNow.last.note}</p>}
+          <p class="small muted">When on, every weekday between 9 and noon Eastern it takes the best prospects (score {AUTO_MIN_SCORE}+, a real email, not a big brand or restaurant), builds each preview from their website, checks it has real services or projects, photos and a description, and sends the good ones through HighLevel. Ones that don't pass are set aside under "Skipped" with the reason. The same inbox never gets two.</p>
           <div class="row-actions">
             <label class="small">Per day <input name="per_day" type="number" min="1" max="40" value={auto.per_day} style="width:70px" /></label>
             <button class="btn btn-sm" name="on" value={auto.on ? '0' : '1'}>{auto.on ? 'Turn autopilot off' : 'Turn autopilot on'}</button>
