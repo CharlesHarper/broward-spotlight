@@ -225,14 +225,17 @@ const AUTO_WHERE = `b.status = 'active' AND h.skip = 0 AND h.sent_at IS NULL AND
       AND (h.site_status IN ('weak', 'dead') OR h.site_data IS NOT NULL)`;
 /** For the admin page: how many prospects are lined up, and what the autopilot said the last time it ran. */
 export async function autoStatus(db: D1Database) {
-  const [w, l] = await db.batch([
+  const [w, l, f] = await db.batch([
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(COALESCE(h.email, b.contact_email) IS NOT NULL), 0) AS with_email FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE ${AUTO_WHERE}`),
     db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_auto_last'`),
+    db.prepare(`SELECT COALESCE(h.contact_form, 'not looked at yet') AS kind, COUNT(*) AS n FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
+      WHERE ${AUTO_WHERE} AND h.site_status = 'weak' AND COALESCE(h.email, b.contact_email) IS NULL GROUP BY 1`),
   ]);
   const a = (w.results[0] ?? {}) as { n?: number; with_email?: number };
   let last: { at: string; note: string } | null = null;
   try { const v = (l.results[0] as { value?: string } | undefined)?.value; last = v ? JSON.parse(v) : null; } catch { /* unreadable */ }
-  return { waiting: Number(a.n ?? 0), withEmail: Number(a.with_email ?? 0), last };
+  const forms = Object.fromEntries((f.results as { kind: string; n: number }[]).map((x) => [x.kind, Number(x.n)])) as Record<string, number>;
+  return { waiting: Number(a.n ?? 0), withEmail: Number(a.with_email ?? 0), last, forms };
 }
 export async function saveAutoSettings(db: D1Database, s: AutoSettings) {
   await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_auto', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(s)).run();

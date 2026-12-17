@@ -18,6 +18,8 @@ export async function ensureHgs(db: D1Database) {
   await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN site_data TEXT`).run().catch(() => {});
   // Added later: when the site was last searched for a contact email (see hgsFindEmails).
   await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN email_checked_at TEXT`).run().catch(() => {});
+  // What kind of contact form the site has, for prospects with no email (see contactFormKind).
+  await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN contact_form TEXT`).run().catch(() => {});
 }
 
 /** Problems we look for, the weight each adds, and how it reads in plain words to an owner. */
@@ -170,17 +172,34 @@ export async function checkSite(website: string) {
 }
 
 /** Looks for a contact email on the pages a visitor would try: the site's own contact and about links, then the usual addresses. At most three pages. */
-async function emailFromContactPages(homeHtml: string, homeUrl: string, host: string): Promise<string | null> {
+async function emailFromContactPages(homeHtml: string, homeUrl: string, host: string, pages?: string[]): Promise<string | null> {
   const urls: string[] = [];
   const add = (href: string) => { try { const u = new URL(href, homeUrl); if (u.host === new URL(homeUrl).host && /^https?:$/.test(u.protocol)) { u.hash = ''; const k = u.toString(); if (!urls.includes(k) && k !== homeUrl) urls.push(k); } } catch { /* bad link */ } };
   for (const m of homeHtml.matchAll(/href=["']([^"'#]*(?:contact|about|get-in-touch|reach-us|location)[^"']*)["']/gi)) { if (!/\.(pdf|jpe?g|png|webp|css|js)(\?|$)/i.test(m[1]) && !/^(mailto|tel):/i.test(m[1])) add(m[1]); if (urls.length >= 2) break; }
   for (const p of ['/contact', '/contact-us', '/about']) add(p);
   for (const u of urls.slice(0, 3)) {
     const c = await get(u, 7000);
+    if (c.ok && pages) pages.push(c.html);
     const e = c.ok ? pickEmail(c.html, host) : null;
     if (e) return e;
   }
   return null;
+}
+
+/**
+ * What kind of contact form a site has, read from its home and contact pages. Only measured, never submitted to:
+ *   plain      an ordinary HTML form with a message box and no bot check
+ *   protected  a form behind a CAPTCHA or a spam trap (the owner is asking automated senders to stay out)
+ *   app        a form drawn by the site builder's own script (Wix, Squarespace, GoDaddy, HubSpot, ...), which only works in a real browser
+ *   none       no contact form found
+ */
+export function contactFormKind(htmls: string[]): 'plain' | 'protected' | 'app' | 'none' {
+  const all = htmls.join('\n');
+  const hasForm = htmls.some((h) => [...h.matchAll(/<form[\s>][\s\S]{0,8000}?<\/form>/gi)].some((m) => /<textarea/i.test(m[0])));
+  const app = /(wix-?forms|wixstatic\.com|static\.parastorage|sqs-block-form|squarespace\.com\/universal|wsimg\.com|hsforms\.(net|com)|hs-form|jotform\.com|typeform\.com|docs\.google\.com\/forms|formstack\.com|cognitoforms\.com)/i.test(all);
+  const guarded = /(g-recaptcha|grecaptcha|recaptcha\/api|hcaptcha|cf-turnstile|turnstile\/v0|akismet|honeypot|hp[-_]field|_gotcha|wpforms-field-hp|ak_hp_textarea|data-netlify-honeypot|wpcf7-quiz|captcha)/i.test(all);
+  if (hasForm) return guarded ? 'protected' : 'plain';
+  return app ? 'app' : 'none';
 }
 
 /**
@@ -194,19 +213,28 @@ export async function hgsFindEmails(db: D1Database, perRun = 6) {
     WHERE b.status = 'active' AND h.site_status = 'weak' AND h.sent_at IS NULL AND h.score >= 25 AND h.email IS NULL AND (b.contact_email IS NULL OR h.skip = 2)
       AND b.category NOT IN ('hotels', 'restaurants', 'food-trucks')
       AND (h.skip = 0 OR (h.skip = 2 AND h.outcome = 'auto: no usable email'))
-      AND (h.email_checked_at IS NULL OR h.email_checked_at < datetime('now', '-45 days'))
+      AND (h.email_checked_at IS NULL OR h.contact_form IS NULL OR h.email_checked_at < datetime('now', '-45 days'))
     ORDER BY h.score DESC, h.business_id LIMIT ?`).bind(perRun).all<{ business_id: number; final_url: string | null; skip: number; outcome: string | null; website: string | null }>();
   let found = 0;
   for (const r of results) {
     const url = r.final_url ?? r.website;
     let email: string | null = null;
+    let form: string | null = null;
     try {
-      if (url) { const home = await get(/^https?:\/\//i.test(url) ? url : `https://${url}`); if (home.ok) { const host = new URL(home.url).host; email = pickEmail(home.html, host) ?? (await emailFromContactPages(home.html, home.url, host)); } }
+      if (url) {
+        const home = await get(/^https?:\/\//i.test(url) ? url : `https://${url}`);
+        if (home.ok) {
+          const host = new URL(home.url).host;
+          const pages = [home.html];
+          email = pickEmail(home.html, host) ?? (await emailFromContactPages(home.html, home.url, host, pages));
+          form = email ? null : contactFormKind(pages);
+        }
+      }
     } catch { /* unreachable: try again next cycle */ }
     if (email) found++;
-    await db.prepare(`UPDATE hgs_prospects SET email_checked_at = datetime('now'), email = COALESCE(?1, email),
+    await db.prepare(`UPDATE hgs_prospects SET email_checked_at = datetime('now'), email = COALESCE(?1, email), contact_form = ?3,
       skip = CASE WHEN ?1 IS NOT NULL AND skip = 2 AND outcome = 'auto: no usable email' THEN 0 ELSE skip END,
-      outcome = CASE WHEN ?1 IS NOT NULL AND skip = 2 AND outcome = 'auto: no usable email' THEN NULL ELSE outcome END WHERE business_id = ?2`).bind(email, r.business_id).run();
+      outcome = CASE WHEN ?1 IS NOT NULL AND skip = 2 AND outcome = 'auto: no usable email' THEN NULL ELSE outcome END WHERE business_id = ?2`).bind(email, r.business_id, form ?? (email ? null : 'unreachable')).run();
   }
   return { read: results.length, kept: found, note: `looked for a contact email on ${results.length} prospect sites, found ${found}` };
 }
