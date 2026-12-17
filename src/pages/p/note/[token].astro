@@ -28,17 +28,21 @@ const issues: string[] = JSON.parse(r.issues ?? '[]');
 const checked = r.checked_at ? new Date(r.checked_at.replace(' ', 'T') + 'Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'America/New_York' }) : null;
 const none = !r.website || r.site_status === 'none';
 const dead = !none && r.site_status === 'dead';
+// A web address that answers with a placeholder ("coming soon", "domain for sale", "account suspended") rather than an error.
+const parked = dead && issues.includes('parked');
 // We said (or would say) the site was down, but it loads: own the mistake instead of pitching.
 const wrong = !none && !dead && issues.length === 0;
-const headline = none ? `We couldn't find a website for ${name}` : dead ? `${host} isn't loading` : wrong ? 'Sorry, our mistake' : `${host} is holding ${name} back`;
+const headline = none ? `We couldn't find a website for ${name}` : dead ? (parked ? `${host} shows a placeholder page` : `${host} isn't loading`) : wrong ? 'Sorry, our mistake' : `${host} is holding ${name} back`;
 const lead = none
   ? `When someone looks up ${name}, they can find a phone number but no website to see what you do, check that you're for real, or send a request after hours. Most people move on to a company that has one. If you do have a site, it isn't showing up where customers look.`
   : dead
-    ? `We went to build a preview from your website, and it didn't load, again when we checked${checked ? ` on ${checked}` : ''}. That's what your customers see too: they search for ${name}, click your site, hit an error, and call the next company.`
+    ? parked
+      ? `We went to look at your website, and ${host} showed a placeholder page instead of your business, again when we checked${checked ? ` on ${checked}` : ''}. That's what your customers see too: they search for ${name}, click your site, find nothing about you, and call the next company.`
+      : `We went to look at your website, and it didn't load, again when we checked${checked ? ` on ${checked}` : ''}. That's what your customers see too: they search for ${name}, click your site, hit an error, and call the next company.`
     : wrong
       ? `When we first checked ${host}, it didn't load for us, so the preview we sent you wasn't built from your real website.${['ok', 'weak', 'on_ghl'].includes(r.site_status) ? " It's loading fine now, so please disregard that preview." : ' Please disregard that preview.'} If you ever want a hand with your website or getting more calls from it, I'm happy to help.`
       : `We went to build a preview from your website, and there wasn't enough on it to work with: ${issues.filter((i) => ISSUES[i]).map((i) => ISSUES[i].label.toLowerCase()).join(', ') || 'few photos, services or details'}. Customers notice the same thing.`;
-const found = issues.filter((i) => ISSUES[i] && i !== 'dead' && i !== 'none').map((i) => ISSUES[i].pitch.replace(/^./, (c) => c.toUpperCase()) + '.');
+const found = issues.filter((i) => ISSUES[i] && i !== 'dead' && i !== 'none' && i !== 'parked').map((i) => ISSUES[i].pitch.replace(/^./, (c) => c.toUpperCase()) + '.');
 const build = [
   none ? 'A real website people can find and trust, on your own domain.' : dead ? 'A working site again, on your domain, so clicks from Google land somewhere.' : 'A modern site on your domain that shows what you actually do.',
   'Your real services, photos and reviews. We get them from you in one short call, so nothing on it is made up.',

@@ -4,7 +4,7 @@
  * (importer, weekday mornings).
  */
 import { CITY_NAMES, categoryLabel } from './shared';
-import { ensureHgs, hgsPost, hgsWebhook, topPitch, ISSUES, cleanEmail, BIG_NAMES, mailServer } from './hgs';
+import { ensureHgs, hgsPost, hgsWebhook, topPitch, ISSUES, cleanEmail, BIG_NAMES, mailServer, checkSite, scoreOf } from './hgs';
 import { grabSite, type SiteData, type Service } from './sitegrab';
 import { subcatOf } from './subcats';
 
@@ -122,10 +122,71 @@ export async function buildPreview(env: Env, businessId: number, opts: { first?:
   return t;
 }
 
-/** Sends a built preview through HighLevel. Never sends twice to the same inbox. */
-export async function sendPreview(env: Env, businessId: number): Promise<'sent' | 'no_email' | 'duplicate' | 'failed' | 'thin'> {
+/**
+ * The sentences of the outreach email that differ by what we're sending. HighLevel's two emails (first note, follow-up
+ * three days later) are built from these, so a preview and a "your site is down" note share one workflow and stay truthful.
+ */
+export function outreachCopy(kind: 'preview' | 'site_down', name: string, parked = false) {
+  return kind === 'preview' ? {
+    preheader: 'Made you a free concept, take a look',
+    offer: 'So I put together a quick concept of what your site could look like instead, built around your business:',
+    close: 'Worth a look? If you like it, I can make it live for you.',
+    followup: `Just floating this back up. Here's the concept I made for ${name} again:`,
+    followup_close: 'Happy to tweak anything on it, colors, services, whatever. Want me to?',
+  } : {
+    preheader: parked ? 'It shows a placeholder page, wanted you to know' : "It didn't load when I checked, wanted you to know",
+    offer: 'I checked again today before writing. Here is what I saw, and what I would put in its place:',
+    close: "If it's back up by the time you read this, ignore me. If not, I can get a working site live for you.",
+    followup: `Just floating this back up. Here's what I saw when I checked the website for ${name}:`,
+    followup_close: 'Is the website something you still want up and running? Happy to help if so.',
+  };
+}
+
+/**
+ * Sends the "your website is down" note. The site has already failed two nightly checks 12+ hours apart; it is checked
+ * once more right here, and nothing is sent unless it is still down. The link opens a plain note, not a preview.
+ */
+export async function sendSiteDown(env: Env, businessId: number): Promise<'sent' | 'no_email' | 'duplicate' | 'failed' | 'recovered'> {
+  const db = env.DB;
+  const r = await db.prepare(`SELECT h.*, b.name, b.city_slug, b.category, b.phone, b.website, b.contact_email FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE h.business_id = ?`).bind(businessId).first<any>();
+  if (!r || !r.website || r.site_status !== 'dead') return 'failed';
+  const now = await checkSite(r.final_url ?? r.website);
+  // 'blocked' means we couldn't see it this time (a timeout or a refusal): not proof either way, so wait for the next run.
+  if (now.status === 'blocked') { await db.prepare(`UPDATE hgs_prospects SET checked_at = datetime('now') WHERE business_id = ?`).bind(businessId).run(); return 'failed'; }
+  if (now.status !== 'dead') {
+    await db.prepare(`UPDATE hgs_prospects SET checked_at = datetime('now'), site_status = ?, issues = ?, score = ?, final_url = ?, email = COALESCE(?, email) WHERE business_id = ?`)
+      .bind(now.status, JSON.stringify(now.issues), scoreOf(now.issues), now.finalUrl, now.email, businessId).run();
+    return 'recovered';
+  }
+  await db.prepare(`UPDATE hgs_prospects SET checked_at = datetime('now'), issues = ? WHERE business_id = ?`).bind(JSON.stringify(now.issues), businessId).run();
+  const email = cleanEmail(r.email ?? r.contact_email);
+  if (!email) return 'no_email';
+  const ms = await mailServer(email);
+  if (ms === 'none') return 'no_email';
+  if (ms === 'unknown') return 'failed';
+  const already = await db.prepare(`SELECT 1 FROM hgs_prospects WHERE sent_at IS NOT NULL AND lower(email) = ? AND business_id != ? LIMIT 1`).bind(email, businessId).first();
+  if (already) return 'duplicate';
+  const token = r.token ?? (await buildPreview(env, businessId));
+  if (!token) return 'failed';
+  const site = env.SITE_URL.replace(/\/$/, '');
+  const name = displayName(r.name);
+  const ok = await hgsPost(db, 'hgs_preview', {
+    email, first_name: r.first_name ?? '', business_name: name, city: r.city_slug ? CITY_NAMES[r.city_slug] : 'Broward', category: categoryLabel(r.category),
+    phone: r.phone ?? '', website: r.website ?? '', preview_url: `${site}/p/${token}`, problem: topPitch(now.issues),
+    problems: now.issues.map((i) => ISSUES[i]?.label ?? i).join(', '), has_website: 'yes', kind: 'site_down',
+    ...outreachCopy('site_down', name, now.issues.includes('parked')),
+    tags: ['hgs-preview', 'hgs-site-down', 'broward-prospect'],
+  });
+  if (!ok) return 'failed';
+  await db.prepare(`UPDATE hgs_prospects SET sent_at = datetime('now'), email = ?, picked_at = COALESCE(picked_at, datetime('now')) WHERE business_id = ?`).bind(email, businessId).run();
+  return 'sent';
+}
+
+/** Sends a built preview through HighLevel (or, for a site that is down, the note about that). Never sends twice to the same inbox. */
+export async function sendPreview(env: Env, businessId: number): Promise<'sent' | 'no_email' | 'duplicate' | 'failed' | 'thin' | 'recovered'> {
   const db = env.DB;
   const r = await db.prepare(`SELECT h.*, b.name, b.city_slug, b.category, b.subtype, b.phone, b.website, b.contact_email FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE h.business_id = ?`).bind(businessId).first<any>();
+  if (r?.site_status === 'dead') return sendSiteDown(env, businessId);
   if (!r?.token) return 'failed';
   // Never send a preview that isn't built from their own content.
   if (previewProblemsFor(r).length) return 'thin';
@@ -141,7 +202,8 @@ export async function sendPreview(env: Env, businessId: number): Promise<'sent' 
   const ok = await hgsPost(db, 'hgs_preview', {
     email, first_name: r.first_name ?? '', business_name: displayName(r.name), city: r.city_slug ? CITY_NAMES[r.city_slug] : 'Broward', category: categoryLabel(r.category),
     phone: r.phone ?? '', website: r.website ?? '', preview_url: `${site}/p/${r.token}`, problem: topPitch(issues),
-    problems: issues.map((i) => ISSUES[i]?.label ?? i).join(', '), has_website: r.site_status === 'none' ? 'no' : 'yes',
+    problems: issues.map((i) => ISSUES[i]?.label ?? i).join(', '), has_website: r.site_status === 'none' ? 'no' : 'yes', kind: 'preview',
+    ...outreachCopy('preview', displayName(r.name)),
     tags: ['hgs-preview', 'broward-prospect'],
   });
   if (!ok) return 'failed';
@@ -160,7 +222,7 @@ export async function autoSettings(db: D1Database): Promise<AutoSettings> {
 /** Which prospects the autopilot may send to. One rule, shared with the admin page's "waiting to send" count. */
 const AUTO_WHERE = `b.status = 'active' AND h.skip = 0 AND h.sent_at IS NULL AND h.site_status IN ('weak', 'dead', 'none') AND h.score >= ${AUTO_MIN_SCORE}
       AND b.category NOT IN ('hotels', 'restaurants', 'food-trucks')
-      AND (h.site_status = 'weak' OR h.site_data IS NOT NULL)`;
+      AND (h.site_status IN ('weak', 'dead') OR h.site_data IS NOT NULL)`;
 /** For the admin page: how many prospects are lined up, and what the autopilot said the last time it ran. */
 export async function autoStatus(db: D1Database) {
   const [w, l] = await db.batch([
@@ -192,14 +254,22 @@ export async function hgsAutopilot(env: Env, perRun = 4) {
   const today = await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE sent_at >= datetime('now', '-14 hours')`).first<{ n: number }>();
   let room = Math.min(perRun, Math.max(0, s.per_day - (today?.n ?? 0)));
   if (!room) return { read: 0, kept: 0, note: 'daily limit reached' };
-  const { results } = await db.prepare(`SELECT h.business_id, h.email, h.site_status, b.name, b.category, b.subtype, b.website, b.contact_email, b.city_slug
+  const pick = `SELECT h.business_id, h.email, h.site_status, b.name, b.category, b.subtype, b.website, b.contact_email, b.city_slug
     FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
-    WHERE ${AUTO_WHERE} AND COALESCE(h.email, b.contact_email) IS NOT NULL
-    ORDER BY h.score DESC, b.claimed DESC, h.business_id LIMIT 40`).all<any>();
+    WHERE ${AUTO_WHERE} AND COALESCE(h.email, b.contact_email) IS NOT NULL`;
+  // Two lines: sites that are down (they get a short note), and weak sites (they get a preview). Each run splits its
+  // room between them, so neither kind crowds the other out.
+  const [down, weak] = await db.batch([
+    db.prepare(`${pick} AND h.site_status = 'dead' ORDER BY h.checked_at ASC, h.business_id LIMIT 12`),
+    db.prepare(`${pick} AND h.site_status != 'dead' ORDER BY h.score DESC, b.claimed DESC, h.business_id LIMIT 40`),
+  ]);
+  let downRoom = weak.results.length ? Math.ceil(room / 2) : room;
+  const results = [...(down.results as any[]), ...(weak.results as any[])];
   let read = 0, sent = 0;
   const notes: string[] = [];
   for (const r of results) {
     if (!room) break;
+    if (r.site_status === 'dead' && !downRoom) continue;
     const email = cleanEmail(r.email ?? r.contact_email);
     const setAside = async (why: string) => { await db.prepare(`UPDATE hgs_prospects SET skip = 2, outcome = ? WHERE business_id = ?`).bind(`auto: ${why}`, r.business_id).run(); notes.push(`${r.name}: ${why}`); };
     // Chains and corporate records ("CVS Pharmacy #2848 Attn Licensing Dept") have a head office that buys their websites.
@@ -210,6 +280,16 @@ export async function hgsAutopilot(env: Env, perRun = 4) {
     if (ms === 'none') { await setAside('email domain has no mail server'); continue; }
     if (ms === 'unknown') { notes.push(`${r.name}: couldn't check the email domain, will retry`); continue; }
     read++;
+    if (r.site_status === 'dead') {
+      // A site that is down gets a short, honest note instead of a preview (checked once more inside, right before sending).
+      const res = await sendSiteDown(env, r.business_id);
+      if (res === 'sent') { sent++; room--; downRoom--; }
+      else if (res === 'recovered') notes.push(`${r.name}: site is back up, no note sent`);
+      else if (res === 'duplicate') await setAside('that inbox already got a preview');
+      else if (res === 'no_email') await setAside('no usable email');
+      else notes.push(`${r.name}: couldn't confirm or send just now, will retry`);
+      continue;
+    }
     await buildPreview(env, r.business_id);
     const row = await db.prepare(`SELECT site_status, site_data FROM hgs_prospects WHERE business_id = ?`).bind(r.business_id).first<any>();
     const sd: SiteData | null = row?.site_data ? JSON.parse(row.site_data) : null;

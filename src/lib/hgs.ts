@@ -23,6 +23,7 @@ export async function ensureHgs(db: D1Database) {
 /** Problems we look for, the weight each adds, and how it reads in plain words to an owner. */
 export const ISSUES: Record<string, { weight: number; label: string; pitch: string }> = {
   dead: { weight: 50, label: 'Site down or parked', pitch: 'your website isn\'t loading right now, so anyone who clicks it from Google hits a dead end' },
+  parked: { weight: 0, label: 'Shows a placeholder page', pitch: 'your web address shows a placeholder page instead of your business, so anyone who clicks it from Google hits a dead end' },
   none: { weight: 40, label: 'No website', pitch: 'people searching for you can find your phone number but not a website to check you out' },
   no_mobile: { weight: 30, label: 'Not built for phones', pitch: 'your site isn\'t set up for phones, so it shows up tiny and hard to tap on mobile' },
   no_call: { weight: 15, label: 'No tap-to-call', pitch: 'there\'s no tap-to-call button, so people on their phone have to copy your number by hand' },
@@ -33,6 +34,7 @@ export const ISSUES: Record<string, { weight: number; label: string; pitch: stri
 };
 
 export function topPitch(issues: string[]) {
+  if (issues.includes('parked')) return ISSUES.parked.pitch;
   const best = [...issues].sort((a, b) => (ISSUES[b]?.weight ?? 0) - (ISSUES[a]?.weight ?? 0))[0];
   return best ? ISSUES[best]?.pitch ?? '' : '';
 }
@@ -151,7 +153,8 @@ export async function checkSite(website: string) {
     }
     if (page.ok && html.length < 400) return { status: 'blocked', issues: [] as string[], email: null, finalUrl: page.url, builder: null };
   }
-  if (!page.ok || parked) return { status: 'dead', issues: ['dead'], email: null, finalUrl: page.url, builder: null };
+  // 'parked' rides along so the owner is told what is actually there: a placeholder page, not an error.
+  if (!page.ok || parked) return { status: 'dead', issues: parked ? ['dead', 'parked'] : ['dead'], email: null, finalUrl: page.url, builder: null };
   if (/leadconnectorhq|msgsndr|gohighlevel/i.test(html)) return { status: 'on_ghl', issues: [] as string[], email: pickEmail(html, host), finalUrl: page.url, builder: 'HighLevel' };
   const issues: string[] = [];
   if (!/<meta[^>]+name=["']?viewport/i.test(html)) issues.push('no_mobile');
