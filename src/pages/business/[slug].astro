@@ -8,7 +8,7 @@ import ListingCard from '../../components/ListingCard.astro';
 import Subscribe from '../../components/Subscribe.astro';
 import CategoryIcon from '../../components/CategoryIcon.astro';
 import { categoryLabel, CITY_NAMES, titleCase, plainDisposition, plainInspectionType, isSpotless } from '../../lib/shared';
-import { mapsKey } from '../../lib/google';
+import { mapsKey, sunbizLink } from '../../lib/google';
 import { env, fmtDate, fmtPhone, telHref, mapsUrl } from '../../lib/util';
 import { parseLicenses, sortLicenses, licenseKind, licenseScope, isContractorLicense } from '../../lib/statelicense';
 import { SHARED_HOST } from '../../lib/vet';
@@ -29,7 +29,8 @@ const q = encodeURIComponent(`"${b.name}" ${cityName ?? ''} FL`);
 const webLinks = [
   { label: 'News coverage', href: `https://news.google.com/search?q=${q}` },
   { label: 'Reddit discussions', href: `https://www.reddit.com/search/?q=${q}` },
-  { label: 'Florida business registration (Sunbiz)', href: `https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResults?inquiryType=EntityName&searchTerm=${encodeURIComponent(b.license_holder ?? b.name)}` },
+  // The owner's own Sunbiz record when they've given it (a trade name search can land on a different company); otherwise a name search.
+  { label: 'Florida business registration (Sunbiz)', href: sunbizLink((b as any).sunbiz_url) ?? `https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResults?inquiryType=EntityName&searchTerm=${encodeURIComponent(b.license_holder ?? b.name)}` },
 ];
 const where = whereOf(b);
 const showStreet = where.show, street = where.street;
@@ -65,7 +66,7 @@ const gKey = await mapsKey(e);
 const showGoogle = !!gKey && !!b.claimed && !!(b as any).google_place_id && !(b as any).google_off;
 // No map for a business that asked not to be placed at an address: Google would drop a pin on it anyway.
 const mapSrc = gKey && cityName && !serving
-  ? `https://www.google.com/maps/embed/v1/place?key=${gKey}&q=${encodeURIComponent([b.name, street, cityName, 'FL', showStreet ? where.zip : null].filter(Boolean).join(', '))}`
+  ? `https://www.google.com/maps/embed/v1/place?key=${gKey}&q=${encodeURIComponent([Number((b as any).google_off ?? 0) > 0 ? null : b.name, street, cityName, 'FL', showStreet ? where.zip : null].filter(Boolean).join(', '))}`
   : null;
 // A plain-language summary built only from records on this page. Helps people, search engines and AI assistants alike.
 const latest = d.inspections[0];
@@ -91,9 +92,15 @@ const typeLabel = b.subtype ?? categoryLabel(b.category);
 const place = cityName ? `${cityName}, FL` : 'Broward County, FL';
 // People search "<restaurant> reviews". The page answers with its own reviews plus direct links to the same place on Google, Yelp and others.
 const foodTail = 'Inspections & Reviews';
+const googleOff = Number((b as any).google_off ?? 0) > 0;
+const googlePlace = b.claimed && !googleOff ? ((b as any).google_place_id as string | null) : null;
 const whereQ = encodeURIComponent([b.name, cityName, 'FL'].filter(Boolean).join(' '));
 const elsewhere = [
-  { label: 'Google reviews', href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([b.name, street, cityName, 'FL'].filter(Boolean).join(', '))}` },
+  // Google: straight to the business's own Google listing once it's matched on a verified page; a name search otherwise.
+  // When the owner has turned Google off (a search for the name can land on a different business), there's no Google link.
+  ...(googleOff ? [] : [{ label: 'Google reviews', href: googlePlace
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.name)}&query_place_id=${encodeURIComponent(googlePlace)}`
+    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([b.name, street, cityName, 'FL'].filter(Boolean).join(', '))}` }]),
   { label: 'Yelp', href: `https://www.yelp.com/search?find_desc=${encodeURIComponent(b.name)}&find_loc=${encodeURIComponent(`${cityName ?? 'Broward County'}, FL`)}` },
   ...(b.facebook ? [{ label: 'Facebook', href: b.facebook }] : []),
   ...(hasInspections ? [{ label: 'Tripadvisor', href: `https://www.tripadvisor.com/Search?q=${whereQ}` }] : []),

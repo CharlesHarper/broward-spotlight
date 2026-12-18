@@ -40,3 +40,22 @@ export async function takeOne(db: D1Database) {
   await db.prepare(`INSERT INTO import_state (key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)`).bind(`google_rating:${u.month}`).run();
   return true;
 }
+
+/**
+ * google_off on a listing: 0 = show the Google rating and link; 1 = the owner hid the rating; 2 = the owner said the
+ * Google listing we found is not their business, so nothing is looked up again and no Google link shows at all.
+ */
+export const GOOGLE_WRONG = 2;
+
+/** A direct link to a business's own record on Florida's Sunbiz site, as its owner gave it. Anything else returns null. */
+export function sunbizLink(input: string | null | undefined): string | null {
+  try {
+    const u = new URL(String(input ?? '').trim());
+    if (u.protocol !== 'https:' || u.hostname !== 'search.sunbiz.org' || !/^\/Inquiry\/CorporationSearch\/SearchResultDetail$/i.test(u.pathname)) return null;
+    const keep = new URLSearchParams();
+    for (const k of ['inquirytype', 'directionType', 'searchNameOrder', 'aggregateId', 'searchTerm', 'listNameOrder']) { const v = u.searchParams.get(k); if (v) keep.set(k, v.slice(0, 200)); }
+    if (!/^[a-z]{2,6}-[a-z0-9]{5,14}-[0-9a-f-]{36}$/i.test(keep.get('aggregateId') ?? '')) return null;
+    return `https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResultDetail?${keep.toString()}`;
+  } catch { return null; }
+}
+export const ensureSunbiz = (db: D1Database) => db.prepare(`ALTER TABLE businesses ADD COLUMN sunbiz_url TEXT`).run().catch(() => {});

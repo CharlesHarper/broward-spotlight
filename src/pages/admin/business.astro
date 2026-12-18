@@ -73,6 +73,12 @@ const msg = Astro.url.searchParams.get('msg');
       <section class="stack">
         <h2>Owner access</h2>
         {b.owner_token ? <p class="small">Owner page: <span class="record">/owner/{b.owner_token}</span></p> : <p class="small muted">No owner link yet.</p>}
+        <form method="post" action="/api/admin/action" class="panel stack">
+          <input type="hidden" name="action" value="sunbiz_set" /><input type="hidden" name="id" value={b.id} />
+          <label class="field"><span>Florida registration on Sunbiz (the business's own record page)</span><input name="sunbiz_url" type="url" value={v('sunbiz_url')} placeholder="https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResultDetail?..." />
+            <small>When set, the listing's Sunbiz link opens this record instead of searching the business name. Owners can set this themselves in their editor.</small></label>
+          <div><button class="btn btn-sm">Save Sunbiz link</button></div>
+        </form>
         <form method="post" action="/api/admin/action" class="row-actions">
           <input type="hidden" name="action" value="owner_link" /><input type="hidden" name="id" value={b.id} />
           <button class="btn btn-sm">{b.owner_token ? 'Make a new owner link and email it' : 'Mark claimed and email owner link'}</button>

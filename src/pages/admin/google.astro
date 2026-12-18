@@ -48,10 +48,14 @@ const linked = rows.filter((r) => r.pid).length;
           <thead><tr><th>Business</th><th>Google</th><th></th></tr></thead>
           <tbody>
             {rows.map((r) => (
-              <tr data-id={r.id} data-pid={r.pid ?? ''} data-name={r.name} data-query={[r.name, r.address, r.city, 'FL', r.zip].filter(Boolean).join(', ')}>
+              <tr data-id={r.id} data-pid={r.pid ?? ''} data-stop={r.off === 2 ? '1' : ''} data-name={r.name} data-query={[r.name, r.address, r.city, 'FL', r.zip].filter(Boolean).join(', ')}>
                 <td><a href={`/business/${r.slug}`} target="_blank">{r.name}</a><br /><small class="muted">{r.city ?? ''}</small></td>
-                <td><small data-cell="g">{r.pid ? (r.off ? 'Linked · hidden by owner or admin' : 'Linked · showing') : 'Not linked'}</small></td>
+                <td><small data-cell="g">{r.off === 2 ? 'Owner says the Google match was wrong · no Google link, not matched again' : r.pid ? (r.off ? 'Linked · hidden by owner or admin' : 'Linked · showing') : r.off ? 'Not linked · Google link hidden' : 'Not linked'}</small></td>
                 <td>
+                  <form method="post" action="/api/admin/google" class="row-actions">
+                    <input type="hidden" name="id" value={r.id} />
+                    <button class="btn btn-sm" name="action" value={r.off === 2 ? 'retry' : 'wrong'}>{r.off === 2 ? 'Allow matching again' : 'Wrong business on Google'}</button>
+                  </form>
                   {r.pid && (
                     <form method="post" action="/api/admin/google" class="row-actions">
                       <input type="hidden" name="id" value={r.id} />
@@ -75,7 +79,7 @@ const linked = rows.filter((r) => r.pid).length;
         if (!btn || !key || !window.BSGoogle) return;
         btn.addEventListener('click', async function () {
           btn.disabled = true;
-          var rows = [].slice.call(document.querySelectorAll('tr[data-id]')).filter(function (r) { return !r.dataset.pid; });
+          var rows = [].slice.call(document.querySelectorAll('tr[data-id]')).filter(function (r) { return !r.dataset.pid && !r.dataset.stop; });
           var done = 0, found = 0;
           for (var i = 0; i < rows.length; i++) {
             var r = rows[i], cell = r.querySelector('[data-cell=g]');

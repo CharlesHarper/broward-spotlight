@@ -27,6 +27,8 @@ const street = whereOf(b);
 const gKey = locked ? null : await mapsKey(e);
 const gPlace = (b as any).google_place_id as string | null | undefined;
 const gOff = !!(b as any).google_off;
+// The owner said the Google listing we found isn't theirs: nothing is looked up again until they ask.
+const gWrong = Number((b as any).google_off ?? 0) === 2;
 const gQuery = [b.name, b.address, b.city, 'FL', b.zip].filter(Boolean).join(', ');
 const linkSent = Astro.url.searchParams.has('sent');
 // Other listings this owner has under the same name: usually one business that the county lists once per license.
@@ -128,6 +130,8 @@ const featuredWhere = `${categoryLabel(b.category).toLowerCase()} in ${b.city_sl
       <input type="hidden" name="token" value={t} />
       <label class="field"><span>Public phone</span><input name="phone" type="tel" value={b.phone ?? ''} /></label>
       <label class="field"><span>Website</span><input name="website" type="url" value={b.website ?? ''} placeholder="https://" /></label>
+      <label class="field"><span>Your Florida registration on Sunbiz <span class="muted">(optional)</span></span><input name="sunbiz_url" type="url" value={(b as any).sunbiz_url ?? ''} placeholder="https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResultDetail?..." />
+        <small>Your listing links to Florida's business registry. By default that link searches your business name, which can bring up a different company. To send people to your own record, open it on search.sunbiz.org and paste the page's address here.</small></label>
       <label class="field"><span>Public email (optional)</span><input name="email" type="email" value={b.email ?? ''} /></label>
       <fieldset class="field stack" style="border:1px solid var(--line);border-radius:10px;padding:12px 14px">
         <legend>Your address on the listing</legend>
@@ -205,15 +209,16 @@ const featuredWhere = `${categoryLabel(b.category).toLowerCase()} in ${b.city_sl
       </div>
     </section>
     {gKey && (
-      <section class="panel stack" id="google" data-key={gKey} data-token={t} data-query={gQuery} data-name={b.name} data-place={gPlace ?? ''}>
+      <section class="panel stack" id="google" data-key={gKey} data-token={t} data-query={gQuery} data-name={b.name} data-place={gPlace ?? ''} data-stop={gWrong || (gOff && !gPlace) ? '1' : ''}>
         <h2>Your Google rating on your listing</h2>
         <p class="small muted">Verified listings can show their star rating and review count from Google Maps, with a link to read the reviews there. It comes live from Google each time; we don't copy or keep it. It's your choice whether it shows.</p>
-        <p id="g-status" class="small">{gPlace ? 'Checking Google…' : 'Looking for your business on Google…'}</p>
+        <p id="g-status" class="small">{gWrong || (gOff && !gPlace) ? "You told us the Google listing we found isn't your business. No Google rating and no Google reviews link show on your listing, and we won't look again unless you ask." : gPlace ? 'Checking Google…' : 'Looking for your business on Google…'}</p>
         <div class="row-actions">
           {gPlace && <form method="post" action="/api/owner/google"><input type="hidden" name="token" value={t} /><button class="btn btn-sm" name="action" value={gOff ? 'on' : 'off'}>{gOff ? 'Show my Google rating' : 'Don\'t show my Google rating'}</button></form>}
           {gPlace && <form method="post" action="/api/owner/google"><input type="hidden" name="token" value={t} /><button class="btn btn-sm" name="action" value="clear">That's not my business</button></form>}
+          {!gPlace && (gWrong || gOff) && <form method="post" action="/api/owner/google"><input type="hidden" name="token" value={t} /><button class="btn btn-sm" name="action" value="retry">Look for my business on Google again</button></form>}
         </div>
-        <p class="small muted">{gPlace ? (gOff ? 'Right now it is hidden on your listing.' : 'Right now it shows on your listing, next to your Broward Spotlight reviews.') : ''}</p>
+        <p class="small muted">{gPlace ? (gOff ? 'Right now the rating and the Google reviews link are hidden on your listing.' : 'Right now it shows on your listing, next to your Broward Spotlight reviews, and the Google reviews link goes straight to this Google listing.') : ''}</p>
       </section>
     )}
     <section class="panel stack" id="promote">
@@ -272,6 +277,7 @@ const featuredWhere = `${categoryLabel(b.category).toLowerCase()} in ${b.city_sl
         out.textContent = g && g.rating ? 'Google shows ' + g.rating.toFixed(1) + ' stars from ' + (g.count || 0).toLocaleString() + ' reviews.' : 'Your business is linked, but Google has no rating for it yet. Nothing shows until it does.';
       });
     };
+    if (d.stop) return;
     if (d.place) { show(d.place).catch(function () { out.textContent = 'Could not reach Google just now.'; }); return; }
     window.BSGoogle.find(d.key, d.query, d.name).then(function (hit) {
       if (!hit) { out.textContent = 'We couldn\'t find a Google listing that matches your business name, so no Google rating shows.'; return; }

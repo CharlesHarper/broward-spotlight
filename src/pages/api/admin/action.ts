@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { env, str, token, ghl, normUrl, isEmail, stopInviteReminders, grantOwnership, ensureOwnerSince, ownerSinceValue } from '../../../lib/util';
+import { ensureSunbiz, sunbizLink } from '../../../lib/google';
 import { CATEGORIES, CITY_NAMES, slugify } from '../../../lib/shared';
 import { ensureWhere } from '../../../lib/db';
 import { mergeListings } from '../../../lib/merge';
@@ -109,6 +110,14 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
       if (!b?.owner_email) return redirect(`/admin/business?id=${id}`, 303);
       await sendOwnerLink(id, b.owner_email);
       return redirect(`/admin/business?id=${id}`, 303);
+    }
+    case 'sunbiz_set': {
+      const raw = str(f.get('sunbiz_url'), 600);
+      const link = sunbizLink(raw);
+      if (raw && !link) return redirect(`/admin/business?id=${id}&msg=${encodeURIComponent('That is not a Sunbiz record page address, so nothing was changed.')}`, 303);
+      await ensureSunbiz(db);
+      await db.prepare(`UPDATE businesses SET sunbiz_url = ?, updated_at = datetime('now') WHERE id = ?`).bind(link, id).run();
+      return redirect(`/admin/business?id=${id}&msg=${encodeURIComponent(link ? 'Sunbiz link saved.' : 'Sunbiz link removed.')}`, 303);
     }
     case 'business_save': {
       const name = str(f.get('name'), 120);
