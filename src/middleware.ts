@@ -22,6 +22,21 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
     columnsReady = true;
     await ctx.locals.runtime?.env?.DB?.prepare(`ALTER TABLE businesses ADD COLUMN state_licenses TEXT`).run().catch(() => {});
     await ctx.locals.runtime?.env?.DB?.prepare(`ALTER TABLE businesses ADD COLUMN alcohol_license TEXT`).run().catch(() => {});
+    // One time only (Dec 17, 2026), asked for by the verified owner of CJ Exclusive Cleaning Services and confirmed against
+    // Florida's Sunbiz record (CJ CLEANING JOHANA LLC, document L26000045074, active): her listing's Sunbiz link opens her own
+    // record, and Google stays off for it until she asks for a new match, because a name search lands on a different company.
+    // Owners can now do both themselves in their editor, so this never needs repeating by hand.
+    const db = ctx.locals.runtime?.env?.DB;
+    try {
+      if (db && !(await db.prepare(`SELECT 1 FROM import_state WHERE key = 'fix_cj_exclusive_links'`).first())) {
+        await db.prepare(`ALTER TABLE businesses ADD COLUMN sunbiz_url TEXT`).run().catch(() => {});
+        await db.prepare(`ALTER TABLE businesses ADD COLUMN google_place_id TEXT`).run().catch(() => {});
+        await db.prepare(`ALTER TABLE businesses ADD COLUMN google_off INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
+        await db.prepare(`UPDATE businesses SET sunbiz_url = ?, google_place_id = NULL, google_off = 2, updated_at = datetime('now') WHERE slug = 'cj-exclusive-cleaning-services-plantation' AND claimed = 1`)
+          .bind('https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResultDetail?inquirytype=EntityName&directionType=Initial&searchNameOrder=CJCLEANINGJOHANA+L260000450740&aggregateId=flal-l26000045074-76d76ef5-bef4-4379-b3bf-a22f076761da&searchTerm=CJ+Cleaning+Johana+LLC&listNameOrder=CJCLEANINGJOHANA+L260000450740').run();
+        await db.prepare(`INSERT INTO import_state (key, value) VALUES ('fix_cj_exclusive_links', datetime('now')) ON CONFLICT(key) DO NOTHING`).run();
+      }
+    } catch { /* tried again on the next worker start */ }
   }
   const host = ctx.url.hostname;
   // The public address is whatever SITE_URL says. Our other hostnames forward to it.
