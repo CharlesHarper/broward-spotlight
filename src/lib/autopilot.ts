@@ -74,14 +74,14 @@ export async function applyClaim(e: E, claimId: number, b: ClaimBiz, c: { name: 
 
 // ---------------------------------------------------------------- Reviews
 
-const SPAM = /\b(viagra|cialis|porn|xxx|escorts?|onlyfans|backlinks?|online casino|sports ?betting|forex signals?|crypto (signals?|recovery)|telegram|whatsapp me|promo code|discount code|coupon code|click here|visit (my|our) (site|website|page))\b/i;
+export const SPAM = /\b(viagra|cialis|porn|xxx|escorts?|onlyfans|backlinks?|online casino|sports ?betting|forex signals?|crypto (signals?|recovery)|telegram|whatsapp me|promo code|discount code|coupon code|click here|visit (my|our) (site|website|page))\b/i;
 // A real link (not just naming a site like "found them on yelp.com").
-const LINK = /(https?:\/\/|www\.|\b[a-z0-9-]{3,}\.(com|net|org|biz|info|ru|cn|xyz|top)\/\S)/i;
-const EMAIL_IN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+export const LINK = /(https?:\/\/|www\.|\b[a-z0-9-]{3,}\.(com|net|org|biz|info|ru|cn|xyz|top)\/\S)/i;
+export const EMAIL_IN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 const PHONE_IN = /(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/;
-const THREAT = /\b(i('| a)?m going to|i('| wi)?ll|gonna|should|deserves? to|hope (you|they|he|she)) (kill|shoot|stab|rape|bomb)\b|\b(kill yourself|kys|burn (it|this place|the place) down)\b/i;
+export const THREAT = /\b(i('| a)?m going to|i('| wi)?ll|gonna|should|deserves? to|hope (you|they|he|she)) (kill|shoot|stab|rape|bomb)\b|\b(kill yourself|kys|burn (it|this place|the place) down)\b/i;
 // Slurs only: a short list, matched as whole words. Rough language about bad service is allowed.
-const HATE = /\b(n[i1]gg(er|a)s?|f[a@]gg?(ot)?s?|sp[i1]cs?|k[i1]kes?|ch[i1]nks?|wetbacks?|tr[a@]nn(y|ies)|retards?)\b/i;
+export const HATE = /\b(n[i1]gg(er|a)s?|f[a@]gg?(ot)?s?|sp[i1]cs?|k[i1]kes?|ch[i1]nks?|wetbacks?|tr[a@]nn(y|ies)|retards?)\b/i;
 
 /** Why a review can't be posted as written, in words the reviewer can act on. Null means it passes. Matches the published review policy. */
 export function screenReview(r: { body: string; name: string; email: string }, b: { website: string | null; contact_email: string | null; owner_email: string | null }): string | null {

@@ -1,4 +1,5 @@
 ---
+import { postsFor, nextPostDate, postDate, TITLE_MAX, BODY_MIN, BODY_MAX, WAIT_DAYS } from '../../lib/ownerposts';
 import Base from '../../layouts/Base.astro';
 import { env, fmtDate } from '../../lib/util';
 import type { Business, Review } from '../../lib/db';
@@ -54,6 +55,9 @@ const spotlightBooked = orders.find((o) => o.kind === 'spotlight');
 const featLink = payLink(e, 'featured');
 const spotLink = payLink(e, 'spotlight');
 const payEmail = b.owner_email ?? '';
+// Owner updates (lib/ownerposts.ts): verified owners post once a month, Featured listings once a week.
+const myPosts = locked ? [] : await postsFor(e.DB, b.id, 10).catch(() => []);
+const postWait = locked ? null : await nextPostDate(e.DB, b.id, !!liveFeatured).catch(() => null);
 const signedIn = await ownerEmail(e.DB, Astro.cookies);
 const siteUrl = e.SITE_URL.replace(/\/$/, '');
 const badgeLink = `${siteUrl}/business/${b.slug}`;
@@ -189,6 +193,32 @@ const featuredWhere = `${categoryLabel(b.category).toLowerCase()} in ${b.city_sl
       <img src={`/badge/${b.slug}.svg`} alt={`${b.name} is verified on Broward Spotlight`} width="220" height="64" />
       <textarea readonly rows="3" class="record" style="width:100%;font-size:12px" id="badge-code">{`<a href="${badgeLink}" target="_blank" rel="noopener"><img src="${badgeImg}" alt="${b.name} is verified on Broward Spotlight" width="220" height="64"></a>`}</textarea>
       <button class="btn btn-sm" type="button" id="badge-copy">Copy code</button>
+    </section>
+    <section class="panel stack" id="updates">
+      <h2>Post an update</h2>
+      {saved === 'post-removed' && <p class="notice notice-ok" role="status">That update was taken down.</p>}
+      <p class="small">Tell customers what's new: a new service or menu item, an event, a seasonal offer, or advice from your trade. Each update gets its own page under your listing that search engines can find, shows on your listing, and is shared on our Facebook and Instagram. Verified owners can post once every {WAIT_DAYS.free} days; Featured listings can post every week.</p>
+      {limited ? <p class="notice">Updates are for verified owners. Confirm your email on this listing to unlock them.</p>
+        : postWait ? <p class="notice">You can post again on {new Date(postWait + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })}.{!liveFeatured && featLink ? ' Featured listings can post every week (see Promote your listing below).' : ''}</p>
+        : (
+        <form method="post" action="/api/owner/post" class="stack">
+          <input type="hidden" name="token" value={t} />
+          <label class="field"><span>Title</span><input name="title" required minlength="10" maxlength={TITLE_MAX} placeholder="What's the news?" /></label>
+          <label class="field"><span>Your update</span><textarea name="body" required rows="10" minlength={BODY_MIN} maxlength={BODY_MAX} placeholder="Write it the way you'd tell a customer. Leave a blank line between paragraphs."></textarea></label>
+          <p class="small muted">At least {BODY_MIN} characters (about three short paragraphs). No web links or email addresses: your listing already shows them. It goes live right away.</p>
+          <button class="btn btn-primary" type="submit">Post update</button>
+        </form>
+      )}
+      {myPosts.length > 0 && (
+        <ul class="stack" style="list-style:none;padding:0">
+          {myPosts.map((mp) => (
+            <li class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap">
+              <span><a href={`/business/${b.slug}/updates/${mp.slug}`}>{mp.title}</a> <span class="small muted">· {postDate(mp.created_at)}</span></span>
+              <form method="post" action="/api/owner/post"><input type="hidden" name="token" value={t} /><input type="hidden" name="action" value="remove" /><input type="hidden" name="id" value={mp.id} /><button class="btn btn-sm" type="submit">Take down</button></form>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
     <section class="panel stack" id="get-reviews">
       <h2>Get reviews from your customers</h2>

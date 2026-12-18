@@ -7,6 +7,10 @@ export const GET: APIRoute = async ({ locals }) => {
   // Spotlight stories from the HighLevel blog, shown on this site at /post/<slug>.
   const stories = await listStories(200).catch(() => []);
   if (stories.length) urls.push('/stories', ...stories.map((st) => `/post/${st.slug}`));
+  // Updates written by verified owners, each under its listing.
+  const posts = await e.DB.prepare(`SELECT b.slug AS bslug, p.slug FROM owner_posts p JOIN businesses b ON b.id = p.business_id WHERE p.status = 'live' AND b.status = 'active' ORDER BY p.id DESC LIMIT 2000`)
+    .all<{ bslug: string; slug: string }>().catch(() => ({ results: [] as { bslug: string; slug: string }[] }));
+  urls.push(...posts.results.map((p) => `/business/${p.bslug}/updates/${p.slug}`));
   const unique = [...new Set(urls)];
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${unique.map((u) => `<url><loc>${e.SITE_URL}${u}</loc></url>`).join('')}</urlset>`;
   return new Response(xml, { headers: { 'content-type': 'application/xml', 'cache-control': 'public, max-age=3600' } });

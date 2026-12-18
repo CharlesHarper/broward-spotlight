@@ -29,7 +29,7 @@ export async function ensureSocial(db: D1Database) {
 /** Posting times each day, Eastern time (hours). */
 export const SLOTS_ET = [8.5, 11, 13, 15.5, 18, 20];
 /** Most posts of a kind in one day: keeps news from crowding out local business posts, and keeps the page from reading like a list of complaints. */
-const PER_DAY: Record<string, number> = { news: 2, case: 1, clean: 1, added: 1 };
+const PER_DAY: Record<string, number> = { news: 2, case: 1, clean: 1, added: 1, update: 2 };
 
 const sql = (d: Date) => d.toISOString().replace('T', ' ').slice(0, 19);
 const fromSql = (s: string) => new Date(s.replace(' ', 'T') + 'Z');
@@ -273,6 +273,20 @@ export async function queueSocial(db: D1Database, site: string) {
   const seenAdded = await known([...addedC.map((c) => c.guid), ...addedC.map((c) => c.guid.replace('added-', 'claimed-'))]);
   for (const c of addedC) if (!seenAdded.has(c.guid) && !seenAdded.has(c.guid.replace('added-', 'claimed-'))) add(c, 4);
 
+  // 3c2. Updates written by verified owners (lib/ownerposts.ts): the owner's own news, shared once.
+  const { results: ups } = await db.prepare(`SELECT p.id, p.slug AS pslug, p.title, p.body, b.name, b.slug, b.city_slug,
+      (SELECT ph.key FROM photos ph WHERE ph.business_id = b.id AND ph.status = 'live' ORDER BY ph.id LIMIT 1) AS photo
+    FROM owner_posts p JOIN businesses b ON b.id = p.business_id
+    WHERE p.status = 'live' AND p.created_at >= datetime('now', '-5 days') AND b.status = 'active' AND b.claimed = 1 AND b.city_slug IS NOT NULL ORDER BY p.id`).all<any>().catch(() => ({ results: [] as any[] }));
+  const upC: Candidate[] = ups.filter((u) => CITY_NAMES[u.city_slug]).map((u) => {
+    const city = CITY_NAMES[u.city_slug];
+    return { guid: `update-${u.id}`, kind: 'update', link: `${site}/business/${u.slug}/updates/${u.pslug}`, image: abs(u.photo ? `/photo/${u.photo}.jpg` : cityPhotoUrl(u.city_slug)),
+      card: { badge: 'FROM THE OWNER', tone: 'spot', headline: u.title, sub: `${u.name} · ${city}`, city: u.city_slug, photoKey: u.photo ?? undefined, detail: firstSentence(u.body, 200) } as Card,
+      title: `From ${u.name} in ${city}: ${u.title}`, description: `${firstSentence(u.body)} Read the full update:` };
+  });
+  const seenUp = await known(upC.map((c) => c.guid));
+  for (const c of upC) if (!seenUp.has(c.guid)) add(c, 3);
+
   // 3d. Thursday and Friday: what's on this weekend across Broward, one pick per city.
   const etNow = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
   if (etNow.getDay() === 4 || etNow.getDay() === 5) {
@@ -389,6 +403,14 @@ export async function factCheck(db: D1Database, posts: SocialPost[]) {
       if (why) fail.set(p.id, why);
     }
   }
+  const upIds = posts.map((p) => [p, p.guid.match(/^update-(\d+)$/)] as const).filter(([, m]) => m);
+  if (upIds.length) {
+    const ids = upIds.map(([, m]) => Number(m![1]));
+    const { results } = await db.prepare(`SELECT p.id FROM owner_posts p JOIN businesses b ON b.id = p.business_id WHERE p.status = 'live' AND b.status = 'active' AND b.claimed = 1 AND p.id IN (${ids.map(() => '?').join(',')})`)
+      .bind(...ids).all<{ id: number }>().catch(() => ({ results: [] as { id: number }[] }));
+    const live = new Set(results.map((r) => r.id));
+    for (const [p, m] of upIds) if (!live.has(Number(m![1]))) fail.set(p.id, 'the owner took the update down, or the listing is no longer verified');
+  }
   if (fail.size) {
     await db.batch([...fail].map(([id, why]) => db.prepare(`UPDATE social_queue SET hidden = 1, held = ? WHERE id = ?`).bind(`Held back automatically: ${why}`, id)));
   }
@@ -403,9 +425,9 @@ export const postTime = (s: string) => fromSql(s);
  * which goes to /links. Fewer posts a day than Facebook, no reposted TV and city headlines, and when a business we're
  * congratulating has an Instagram account on its listing, it is mentioned so the owner sees the post and can share it.
  */
-const IG_KINDS = new Set(['closure', 'reopen', 'case', 'clean', 'claim', 'added', 'weekend', 'weekly']);
+const IG_KINDS = new Set(['closure', 'reopen', 'case', 'clean', 'claim', 'added', 'weekend', 'weekly', 'update']);
 const IG_PER_DAY = 3;   // besides closures and reopenings
-const IG_LABEL: Record<string, string> = { closure: 'Ordered closed', case: 'Possible state fine', reopen: 'Back open', clean: 'Spotless inspection', claim: 'Now verified', added: 'Just added' };
+const IG_LABEL: Record<string, string> = { closure: 'Ordered closed', case: 'Possible state fine', reopen: 'Back open', clean: 'Spotless inspection', claim: 'Now verified', added: 'Just added', update: 'From the owner' };
 const hashtag = (s: string) => '#' + s.replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join('');
 /** The account name from an Instagram profile address, or null for anything that isn't a plain profile. */
 export function igHandle(url: string | null | undefined) {
@@ -446,6 +468,15 @@ export async function instagramPosts(db: D1Database) {
     const by = new Map(results.map((r) => [r.id, igHandle(r.instagram)]));
     for (const [pid, iid] of inspOf) { const h = by.get(iid); if (h) handles.set(pid, h); }
   }
+  const upOf = new Map<number, number>();
+  for (const p of keep) { const u = p.guid.match(/^update-(\d+)$/); if (u) upOf.set(p.id, Number(u[1])); }
+  if (upOf.size) {
+    const ids = [...new Set(upOf.values())];
+    const { results } = await db.prepare(`SELECT p.id, b.instagram FROM owner_posts p JOIN businesses b ON b.id = p.business_id WHERE p.id IN (${ids.map(() => '?').join(',')})`).bind(...ids)
+      .all<{ id: number; instagram: string | null }>().catch(() => ({ results: [] as { id: number; instagram: string | null }[] }));
+    const by = new Map(results.map((r) => [r.id, igHandle(r.instagram)]));
+    for (const [pid, uid] of upOf) { const h = by.get(uid); if (h) handles.set(pid, h); }
+  }
   return keep.reverse().map((p) => {
     let card: Card | null = null;
     try { card = p.card ? JSON.parse(p.card) as Card : null; } catch { card = null; }
@@ -453,9 +484,9 @@ export async function instagramPosts(db: D1Database) {
     const label = IG_LABEL[p.kind];
     const title = label ? (city ? `${label} in ${city}` : label) : (card?.headline ?? 'Broward Spotlight');
     const h = handles.get(p.id);
-    const nod = !h ? '' : p.kind === 'clean' ? ` Nice work, @${h}.` : p.kind === 'reopen' ? ` Good to see you back, @${h}.` : ` Welcome, @${h}.`;
+    const nod = !h ? '' : p.kind === 'clean' ? ` Nice work, @${h}.` : p.kind === 'reopen' ? ` Good to see you back, @${h}.` : p.kind === 'update' ? ` (@${h})` : ` Welcome, @${h}.`;
     const tags = [city ? hashtag(city) : '#Broward', pick(p.guid, ['#BrowardCounty', '#SouthFlorida', '#Broward']),
-      p.kind === 'weekend' || p.kind === 'weekly' ? '#ThingsToDo' : p.kind === 'claim' || p.kind === 'added' ? '#SupportLocal' : '#RestaurantInspections'];
+      p.kind === 'weekend' || p.kind === 'weekly' ? '#ThingsToDo' : p.kind === 'claim' || p.kind === 'added' || p.kind === 'update' ? '#SupportLocal' : '#RestaurantInspections'];
     const body = `${p.title} ${dropLeadIn(p.description)}`.replace(/\s+/g, ' ').trim();
     return { ...p, title, description: `${body}${nod}\n\nFull details: tap the link in our profile.\n\n${[...new Set(tags)].join(' ')}` };
   });

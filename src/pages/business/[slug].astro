@@ -1,4 +1,5 @@
 ---
+import { postsFor, excerpt as postExcerpt, postDate } from '../../lib/ownerposts';
 import Base from '../../layouts/Base.astro';
 import Status from '../../components/Status.astro';
 import Icon from '../../components/Icon.astro';
@@ -21,6 +22,8 @@ if (!b) return Astro.rewrite('/404');
 // Combined into another listing: send people and search engines to the one that's kept.
 if (b.slug !== Astro.params.slug) return Astro.redirect(`/business/${b.slug}${Astro.url.search}`, 301);
 const d = await businessDetail(e.DB, b);
+// Updates the verified owner has posted (lib/ownerposts.ts).
+const ownerPosts = b.claimed ? await postsFor(e.DB, b.id, 3).catch(() => []) : [];
 const msg = Astro.url.searchParams.get('sent');
 const siteHostName = (() => { try { const h = b.website ? new URL(b.website).hostname.replace(/^www\./, '') : ''; return h && !SHARED_HOST.test(h) ? h : ''; } catch { return ''; } })();
 const cityName = b.city_slug && CITY_NAMES[b.city_slug] ? CITY_NAMES[b.city_slug] : b.city;
@@ -297,6 +300,19 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=120');
             <div class="faq">
               {faq.map((f) => <details><summary>{f.q}</summary><p>{f.a}</p></details>)}
             </div>
+          </section>
+        )}
+
+        {ownerPosts.length > 0 && (
+          <section class="stack" id="updates">
+            <h2>From the owner</h2>
+            {ownerPosts.map((op) => (
+              <a class="card" href={`/business/${b.slug}/updates/${op.slug}`}>
+                <span class="small muted">{postDate(op.created_at)}</span>
+                <h3 style="font-size:18px">{op.title}</h3>
+                <p class="small">{postExcerpt(op.body)}</p>
+              </a>
+            ))}
           </section>
         )}
 

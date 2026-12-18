@@ -1,0 +1,56 @@
+---
+import Base from '../../../../layouts/Base.astro';
+import { env } from '../../../../lib/util';
+import { CITY_NAMES, categoryLabel } from '../../../../lib/shared';
+import { ensurePosts, paragraphs, excerpt, postDate, postsFor, type OwnerPost } from '../../../../lib/ownerposts';
+
+// One update written by a verified owner. It lives under the business's listing and says plainly who wrote it.
+const e = env(Astro.locals);
+const site = e.SITE_URL.replace(/\/$/, '');
+await ensurePosts(e.DB);
+const b = await e.DB.prepare(`SELECT id, slug, name, city_slug, category, claimed, status FROM businesses WHERE slug = ?`).bind(Astro.params.slug ?? '')
+  .first<{ id: number; slug: string; name: string; city_slug: string | null; category: string; claimed: number; status: string }>();
+const p = b && b.status === 'active' ? await e.DB.prepare(`SELECT * FROM owner_posts WHERE business_id = ? AND slug = ? AND status = 'live'`).bind(b.id, Astro.params.post ?? '').first<OwnerPost>() : null;
+if (!b || !p) return new Response('Not found', { status: 404 });
+const city = b.city_slug ? CITY_NAMES[b.city_slug] : null;
+const url = `${site}/business/${b.slug}/updates/${p.slug}`;
+const more = (await postsFor(e.DB, b.id, 4)).filter((x) => x.id !== p.id).slice(0, 3);
+const iso = p.created_at.replace(' ', 'T') + 'Z';
+const ld = { '@context': 'https://schema.org', '@graph': [
+  { '@type': 'BlogPosting', headline: p.title, datePublished: iso, dateModified: iso, description: excerpt(p.body, 200), mainEntityOfPage: url,
+    author: { '@type': 'Organization', name: b.name, url: `${site}/business/${b.slug}` },
+    publisher: { '@type': 'Organization', name: 'Broward Spotlight', url: site, logo: { '@type': 'ImageObject', url: `${site}/og.png` } } },
+  { '@type': 'BreadcrumbList', itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'Broward Spotlight', item: site },
+    { '@type': 'ListItem', position: 2, name: b.name, item: `${site}/business/${b.slug}` },
+    { '@type': 'ListItem', position: 3, name: p.title, item: url }] }] };
+const ldJson = JSON.stringify(ld).replace(/</g, '\\u003c');
+Astro.response.headers.set('Cache-Control', 'public, max-age=600');
+---
+<Base title={`${p.title} | ${b.name}${city ? `, ${city}` : ''}`} description={excerpt(p.body, 155)} canonical={url}>
+  <script type="application/ld+json" set:html={ldJson} />
+  <article class="wrap stack-lg" style="max-width:720px">
+    <header class="stack">
+      <p class="label"><a href={`/business/${b.slug}`}>{b.name}</a>{city && <> · <a href={`/city/${b.city_slug}`}>{city}</a></>}</p>
+      {Astro.url.searchParams.has('posted') && <p class="notice notice-ok" role="status">Your update is live. It also shows on your listing, and we'll share it on our Facebook and Instagram.</p>}
+      <h1>{p.title}</h1>
+      <p class="small muted">Posted {postDate(p.created_at)} by the owner of <a href={`/business/${b.slug}`}>{b.name}</a>{b.category && b.category !== 'other' ? `, ${categoryLabel(b.category).toLowerCase()}` : ''}{city ? ` in ${city}` : ''}. Owner updates are published as the business wrote them.</p>
+    </header>
+    <div class="stack" style="font-size:18px;line-height:1.65">
+      {paragraphs(p.body).map((para) => <p style="white-space:pre-line">{para}</p>)}
+    </div>
+    <section class="panel stack">
+      <h2 style="font-size:20px">About {b.name}</h2>
+      <p>Hours, contact details, reviews and public records for {b.name}{city ? ` in ${city}` : ''} are on its Broward Spotlight listing.</p>
+      <p><a class="btn btn-primary" href={`/business/${b.slug}`}>See the listing</a></p>
+    </section>
+    {more.length > 0 && (
+      <section class="stack">
+        <h2 style="font-size:20px">More from {b.name}</h2>
+        <ul class="stack" style="list-style:none;padding:0">
+          {more.map((m) => <li><a href={`/business/${b.slug}/updates/${m.slug}`}>{m.title}</a> <span class="small muted">· {postDate(m.created_at)}</span></li>)}
+        </ul>
+      </section>
+    )}
+  </article>
+</Base>
