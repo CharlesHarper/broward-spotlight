@@ -396,3 +396,67 @@ export async function factCheck(db: D1Database, posts: SocialPost[]) {
 }
 
 export const postTime = (s: string) => fromSql(s);
+
+/**
+ * Instagram gets its own version of each post. Instagram's spam filter flags accounts that publish a web address in every
+ * caption (links aren't even tappable there), so these captions carry no address: they point to the link in the profile,
+ * which goes to /links. Fewer posts a day than Facebook, no reposted TV and city headlines, and when a business we're
+ * congratulating has an Instagram account on its listing, it is mentioned so the owner sees the post and can share it.
+ */
+const IG_KINDS = new Set(['closure', 'reopen', 'case', 'clean', 'claim', 'added', 'weekend', 'weekly']);
+const IG_PER_DAY = 3;   // besides closures and reopenings
+const IG_LABEL: Record<string, string> = { closure: 'Ordered closed', case: 'Possible state fine', reopen: 'Back open', clean: 'Spotless inspection', claim: 'Now verified', added: 'Just added' };
+const hashtag = (s: string) => '#' + s.replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join('');
+/** The account name from an Instagram profile address, or null for anything that isn't a plain profile. */
+export function igHandle(url: string | null | undefined) {
+  const m = String(url ?? '').trim().match(/instagram\.com\/([A-Za-z0-9._]{2,30})\/?(?:[?#].*)?$/i);
+  return m && !/^(p|reel|reels|explore|stories|accounts|tv|direct)$/i.test(m[1]) ? m[1] : null;
+}
+/** Drops a caption's closing "see it here:" lead-in, which only made sense with a link after it. */
+export const dropLeadIn = (s: string) => s.replace(/(^|[.!?]\s+)[^.!?]*:\s*$/, '$1').trim();
+
+export async function instagramPosts(db: D1Database) {
+  const due = (await duePosts(db, 60)).filter((p) => IG_KINDS.has(p.kind));
+  const perDay: Record<string, number> = {};
+  const keep: SocialPost[] = [];
+  for (const p of [...due].reverse()) {   // oldest first, so the day's first posts are the ones kept
+    // Closures and reopenings are rare and are what people most want to know: they always go out.
+    if (p.kind === 'closure' || p.kind === 'reopen') { keep.push(p); continue; }
+    const d = etDate(fromSql(p.post_at));
+    perDay[d] = (perDay[d] ?? 0) + 1;
+    if (perDay[d] <= IG_PER_DAY) keep.push(p);
+  }
+  // Instagram accounts of the businesses being congratulated or welcomed (never on a closure or state-case post).
+  const bizOf = new Map<number, number>(), inspOf = new Map<number, number>();
+  for (const p of keep) {
+    const b = p.guid.match(/^(claimed|added)-(\d+)$/), i = p.guid.match(/^(clean|reopen)-(\d+)$/);
+    if (b) bizOf.set(p.id, Number(b[2]));
+    if (i) inspOf.set(p.id, Number(i[2]));
+  }
+  const handles = new Map<number, string>();
+  if (bizOf.size) {
+    const ids = [...new Set(bizOf.values())];
+    const { results } = await db.prepare(`SELECT id, instagram FROM businesses WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<{ id: number; instagram: string | null }>();
+    const by = new Map(results.map((r) => [r.id, igHandle(r.instagram)]));
+    for (const [pid, bid] of bizOf) { const h = by.get(bid); if (h) handles.set(pid, h); }
+  }
+  if (inspOf.size) {
+    const ids = [...new Set(inspOf.values())];
+    const { results } = await db.prepare(`SELECT i.id, b.instagram FROM inspections i JOIN businesses b ON b.id = i.business_id WHERE i.id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<{ id: number; instagram: string | null }>();
+    const by = new Map(results.map((r) => [r.id, igHandle(r.instagram)]));
+    for (const [pid, iid] of inspOf) { const h = by.get(iid); if (h) handles.set(pid, h); }
+  }
+  return keep.reverse().map((p) => {
+    let card: Card | null = null;
+    try { card = p.card ? JSON.parse(p.card) as Card : null; } catch { card = null; }
+    const city = card?.city ? CITY_NAMES[card.city] : null;
+    const label = IG_LABEL[p.kind];
+    const title = label ? (city ? `${label} in ${city}` : label) : (card?.headline ?? 'Broward Spotlight');
+    const h = handles.get(p.id);
+    const nod = !h ? '' : p.kind === 'clean' ? ` Nice work, @${h}.` : p.kind === 'reopen' ? ` Good to see you back, @${h}.` : ` Welcome, @${h}.`;
+    const tags = [city ? hashtag(city) : '#Broward', pick(p.guid, ['#BrowardCounty', '#SouthFlorida', '#Broward']),
+      p.kind === 'weekend' || p.kind === 'weekly' ? '#ThingsToDo' : p.kind === 'claim' || p.kind === 'added' ? '#SupportLocal' : '#RestaurantInspections'];
+    const body = `${p.title} ${dropLeadIn(p.description)}`.replace(/\s+/g, ' ').trim();
+    return { ...p, title, description: `${body}${nod}\n\nFull details: tap the link in our profile.\n\n${[...new Set(tags)].join(' ')}` };
+  });
+}

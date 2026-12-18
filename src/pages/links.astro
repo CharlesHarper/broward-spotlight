@@ -1,0 +1,35 @@
+---
+import Base from '../layouts/Base.astro';
+import { env } from '../lib/util';
+import { duePosts, postTime } from '../lib/social';
+
+// Where the link in the Instagram profile goes: every recent post, each one tappable through to the page it is about.
+const e = env(Astro.locals);
+const posts = (await duePosts(e.DB, 24)).slice(0, 18);
+const when = (s: string) => postTime(s).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' });
+const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, '') || '/';
+Astro.response.headers.set('Cache-Control', 'public, max-age=300');
+---
+<Base title="Broward Spotlight: our latest posts" description="Everything Broward Spotlight has posted lately, with a link to the full details for each." noindex>
+  <div class="wrap stack-lg" style="max-width:720px">
+    <header class="stack">
+      <p class="label">From our Instagram and Facebook</p>
+      <h1>Find what you just saw</h1>
+      <div class="row" style="flex-wrap:wrap;gap:8px">
+        <a class="btn btn-primary" href="/inspections">Restaurant inspections</a>
+        <a class="btn" href="/news">This week in Broward</a>
+        <a class="btn" href="/weekly">Free weekly email</a>
+        <a class="btn btn-spot" href="/claim">Own a business? Claim it free</a>
+      </div>
+    </header>
+    <section class="stack">
+      {posts.map((p) => (
+        <a class="card" href={path(p.link)} style="grid-template-columns:96px 1fr;align-items:center;gap:14px">
+          {p.image && <img src={path(p.image)} alt="" width="96" height="120" loading="lazy" style="width:96px;height:120px;object-fit:cover;border-radius:8px" />}
+          <span class="stack" style="gap:4px;min-width:0"><span class="small muted">{when(p.post_at)}</span><strong style="overflow-wrap:anywhere">{p.title}</strong></span>
+        </a>
+      ))}
+      {posts.length === 0 && <p class="muted">New posts show up here as they go out.</p>}
+    </section>
+  </div>
+</Base>

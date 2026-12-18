@@ -81,8 +81,8 @@ export function rss(site: string, title: string, description: string, selfPath: 
 <atom:link href="${site}${selfPath}" rel="self" type="application/rss+xml" />
 ${items.map((i) => `<item>
 <title>${esc(i.title)}</title>
-<link>${esc(i.link)}</link>
-<guid isPermaLink="false">${esc(i.guid)}</guid>
+${i.link ? `<link>${esc(i.link)}</link>
+` : ''}<guid isPermaLink="false">${esc(i.guid)}</guid>
 <pubDate>${i.pubDate}</pubDate>
 <description>${esc(i.description)}</description>${i.image ? `
 <enclosure url="${esc(i.image)}" type="image/jpeg" length="0" />
