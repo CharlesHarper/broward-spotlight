@@ -60,6 +60,10 @@ const ghlShape = (data: Record<string, unknown>) => {
 
 export async function ghl(e: Env, event: string, data: Record<string, unknown>) {
   if (!e.GHL_WEBHOOK_URL) return false;
+  // The owner sign-in email takes its subject line and the sentence about how long the link lasts from these fields,
+  // so the same HighLevel email can carry a sign-in link, a mistake report or an announcement.
+  if (event === 'owner_login') data = { subject: 'Your Broward Spotlight sign-in link', details: '',
+    note: "The link works once and expires in 30 minutes. You'll stay signed in on this device for 60 days.", ...data };
   try {
     const res = await fetch(e.GHL_WEBHOOK_URL, {
       method: 'POST',

@@ -31,7 +31,7 @@ import { sitePagePaths } from '../../src/lib/pagelist';
 import { sendFeaturedEmails } from '../../src/lib/featured';
 import { matchStateLicenses } from '../../src/lib/statelicense';
 import { matchAlcoholLicenses, ALCOHOL_MATCH_VERSION } from '../../src/lib/alcohol';
-import { sweepQueues } from '../../src/lib/autopilot';
+import { sweepQueues, announceUpdates } from '../../src/lib/autopilot';
 import { queueSocial } from '../../src/lib/social';
 import { hgsAutopilot } from '../../src/lib/hgspreview';
 
@@ -451,6 +451,9 @@ async function routine(env: Env) {
   // Nothing waits on a person: any claim, review or report still sitting in a queue is decided by the same automatic rules.
   try {
     const s = await sweepQueues(env as any);
+    // One-time note to verified owners about posting updates; a few per run, sending hours only.
+    const told = await announceUpdates(env as any).catch(() => 0);
+    if (told) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('owner-announce', datetime('now'), datetime('now'), ?, ?, ?)`).bind(told, told, `told ${told} verified owner${told === 1 ? '' : 's'} they can post updates`).run().catch(() => {});
     if (s.kept) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('autopilot', datetime('now'), datetime('now'), ?, ?, ?)`).bind(s.read, s.kept, s.note).run();
   } catch (e) { console.log('autopilot sweep failed', String(e)); }
   // Florida contractor licenses: when the state file on the site is newer than the last match (checked hourly).

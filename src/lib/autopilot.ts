@@ -10,6 +10,7 @@
 import { checkWebsite, digits10, nameKey, siteHost, vetSubmission, SHARED_HOST } from './vet';
 import { mailServer } from './hgs';
 import { loginLink } from './owner';
+import { inSendingHours } from './sendhours';
 import { ensureWhere } from './db';
 import { ghl, grantAccess, grantOwnership, stopInviteReminders } from './util';
 
@@ -148,7 +149,45 @@ async function toOwner(e: E, b: ReportBiz, what: string): Promise<boolean> {
   if (!b.owner_email || !b.owner_token) return false;
   const url = await loginLink(e.DB, e.SITE_URL, b.owner_email.toLowerCase(), 7 * 24 * 60, b.owner_token);
   return ghl(e, 'owner_login', { email: b.owner_email.toLowerCase(), name: '', business_name: b.name, owner_url: url,
+    subject: `Someone reported a possible mistake on ${b.name}'s listing`, note: SEVEN_DAY_NOTE,
     details: `A visitor to your Broward Spotlight listing reported a possible mistake (${what}). The report is at the top of your listing editor: sign in below to fix it or dismiss it.` });
+}
+const SEVEN_DAY_NOTE = 'The link works once and is good for 7 days. After that, sign in any time at browardspotlight.com/owner/login with this email address. No password needed.';
+
+/**
+ * One-time note telling verified owners they can now post updates (Charles said yes, Dec 18, 2026). It rides on the
+ * owner sign-in email with its own subject and a line on top saying what's new. Each owner gets it once, during
+ * sending hours, a few per run so they don't all leave in the same minute. Owners verified after the feature shipped
+ * aren't sent it: they see "Post an update" in their dashboard from day one.
+ */
+export async function announceUpdates(e: E, perRun = 8): Promise<number> {
+  if (!inSendingHours()) return 0;
+  const db = e.DB;
+  await db.prepare(`ALTER TABLE businesses ADD COLUMN updates_told_at TEXT`).run().catch(() => {});
+  const { results } = await db.prepare(`SELECT id, name, lower(owner_email) AS email, owner_token FROM businesses
+      WHERE claimed = 1 AND status = 'active' AND owner_email IS NOT NULL AND owner_token IS NOT NULL AND updates_told_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.business_id = businesses.id AND c.created_at >= '2026-12-18 03:30:00')
+      ORDER BY id LIMIT ?`).bind(perRun * 3).all<{ id: number; name: string; email: string; owner_token: string }>()
+    .catch(() => ({ results: [] as { id: number; name: string; email: string; owner_token: string }[] }));
+  let sent = 0;
+  const done = new Set<string>();
+  for (const b of results) {
+    if (sent >= perRun) break;
+    if (done.has(b.email)) continue;
+    done.add(b.email);
+    // Someone with several listings hears about it once.
+    const told = await db.prepare(`SELECT 1 FROM businesses WHERE lower(owner_email) = ? AND updates_told_at IS NOT NULL LIMIT 1`).bind(b.email).first();
+    if (!told) {
+      const url = await loginLink(db, e.SITE_URL, b.email, 7 * 24 * 60, b.owner_token);
+      const ok = await ghl(e, 'owner_login', { email: b.email, name: '', business_name: b.name, owner_url: url,
+        subject: `New: post updates about ${b.name} on Broward Spotlight`, note: SEVEN_DAY_NOTE,
+        details: `New on Broward Spotlight: you can now post updates about ${b.name}, such as a new service, an event, a seasonal offer or advice from your trade. Each update gets its own page under your listing that search engines can find, and we share it on our Facebook and Instagram. It's free for verified owners, once a month. Sign in below, then choose "Post an update".` });
+      if (!ok) continue;
+      sent++;
+    }
+    await db.prepare(`UPDATE businesses SET updates_told_at = datetime('now') WHERE lower(owner_email) = ? AND claimed = 1`).bind(b.email).run();
+  }
+  return sent;
 }
 
 /**
