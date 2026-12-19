@@ -1,0 +1,86 @@
+---
+import Base from '../layouts/Base.astro';
+import { env } from '../lib/util';
+import { CITY_NAMES } from '../lib/shared';
+import { eventDay, eventTitle } from '../lib/citynews';
+import { holidayEvents, lightSpots } from '../lib/lights';
+
+// Holiday lights and events across Broward: the cities' own calendars, plus displays residents share.
+const e = env(Astro.locals);
+const site = e.SITE_URL.replace(/\/$/, '');
+const [events, spots] = await Promise.all([holidayEvents(e.DB), lightSpots(e.DB).catch(() => [])]);
+const year = new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York', year: 'numeric' });
+const days = [...new Set(events.map((i) => (i.starts_at ?? '').slice(0, 10)))];
+const cities = Object.entries(CITY_NAMES).filter(([slug]) => slug !== 'unincorporated-broward').sort((a, b) => a[1].localeCompare(b[1]));
+const thanks = Astro.url.searchParams.get('thanks');
+const cityCount = new Set(events.map((i) => i.city_slug)).size;
+const ld = { '@context': 'https://schema.org', '@graph': [
+  { '@type': 'ItemList', name: `Holiday lights and events in Broward County, ${year}`, numberOfItems: events.length,
+    itemListElement: events.slice(0, 40).map((i, n) => ({ '@type': 'ListItem', position: n + 1, item: { '@type': 'Event', name: eventTitle(i.title), startDate: (i.starts_at ?? '').replace(' ', 'T'),
+      ...(i.ends_at ? { endDate: i.ends_at.replace(' ', 'T') } : {}), url: i.url, eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+      location: { '@type': 'Place', name: i.location || i.city_name || 'Broward County', address: { '@type': 'PostalAddress', addressLocality: i.city_name ?? 'Broward County', addressRegion: 'FL', addressCountry: 'US' } } } })) },
+  { '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'Broward Spotlight', item: site }, { '@type': 'ListItem', position: 2, name: 'Holiday lights', item: `${site}/holiday-lights` }] }] };
+const ldJson = JSON.stringify(ld).replace(/</g, '\\u003c');
+Astro.response.headers.set('Cache-Control', 'public, max-age=600');
+---
+<Base title={`Christmas lights and holiday events in Broward County, ${year}`} canonical={`${site}/holiday-lights`}
+  description={`Where to see holiday lights in Broward this season: ${events.length} tree lightings, light shows and holiday events from ${cityCount} city calendars, plus displays neighbors have shared.`}>
+  {events.length > 0 && <script type="application/ld+json" set:html={ldJson} />}
+  <div class="wrap stack-lg" style="max-width:900px">
+    <header class="stack">
+      <p class="label">Updated daily from city calendars · shared by neighbors</p>
+      <h1>Holiday lights and events in Broward County</h1>
+      <p class="muted" style="max-width:65ch">Tree lightings, light shows, parades and holiday markets the cities are putting on, taken from their own calendars, and home and neighborhood displays that residents have shared. Know a display worth the drive? <a href="#share">Add it below</a>.</p>
+      <nav class="chips" aria-label="Jump to"><a class="chip" href="#events">City events ({events.length})</a><a class="chip" href="#shared">Shared displays ({spots.length})</a><a class="chip" href="#share">Share one</a></nav>
+    </header>
+
+    <section class="stack" id="events">
+      <h2>On city calendars</h2>
+      {events.length === 0 && <p class="muted">No holiday events are on the city calendars right now. Check back: this page updates every day.</p>}
+      {days.map((d) => (
+        <div class="stack" style="gap:8px">
+          <h3 style="font-size:17px">{eventDay(d)}</h3>
+          {events.filter((i) => (i.starts_at ?? '').slice(0, 10) === d).map((i) => (
+            <a class="card" href={i.url} target="_blank" rel="noopener">
+              <strong style="overflow-wrap:anywhere">{eventTitle(i.title)}</strong>
+              <span class="small muted">{[i.city_name, i.time_text, i.location].filter(Boolean).join(' · ')}</span>
+            </a>
+          ))}
+        </div>
+      ))}
+      {events.length > 0 && <p class="small muted">Each event links to the city's own page. Times and places can change, so check there before you go. <a href="/news">All Broward events</a></p>}
+    </section>
+
+    <section class="stack" id="shared">
+      <h2>Displays neighbors have shared</h2>
+      {thanks === '1' && <p class="notice notice-ok" role="status">Thanks. If it passed our automatic check, your display is listed below.</p>}
+      {thanks === 'report' && <p class="notice notice-ok" role="status">Thanks for the report.</p>}
+      {spots.length === 0 && <p class="muted">Nobody has shared a display yet this season. Be the first.</p>}
+      {spots.map((s) => (
+        <div class="card">
+          <strong style="overflow-wrap:anywhere">{s.title}</strong>
+          <span class="small muted">{CITY_NAMES[s.city_slug] ?? 'Broward County'} · {s.place}</span>
+          <p class="small" style="overflow-wrap:anywhere">{s.details}</p>
+          <form method="post" action="/api/lights" style="margin:0"><input type="hidden" name="action" value="report" /><input type="hidden" name="id" value={s.id} /><button class="btn btn-sm" type="submit">Report: wrong or shouldn't be listed</button></form>
+        </div>
+      ))}
+    </section>
+
+    <section class="panel stack" id="share">
+      <h2>Share a display</h2>
+      <p class="small">Your own house, your street, or a public display you've seen. We list the street and nearest cross street only, never a house number, and it shows up right away.</p>
+      <form method="post" action="/api/lights" class="stack">
+        <input type="text" name="website_hp" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true" />
+        <input type="hidden" name="t" id="lights-t" value="" />
+        <label class="field"><span>What should we call it?</span><input name="title" required minlength="4" maxlength="80" placeholder="Candy Cane Lane, the big inflatables house…" /></label>
+        <label class="field"><span>City</span><select name="city" required><option value="">Choose a city</option>{cities.map(([slug, name]) => <option value={slug}>{name}</option>)}</select></label>
+        <label class="field"><span>Street and nearest cross street</span><input name="place" required minlength="6" maxlength="120" placeholder="SW 148th Ave near Stirling Rd" /></label>
+        <label class="field"><span>What will people see? Best time to go?</span><textarea name="details" required rows="3" minlength="20" maxlength="500" placeholder="Lights synced to music on the radio, on from 6 to 10 every night through New Year's."></textarea></label>
+        <label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" name="ok" value="1" required /><span class="small">This is my own display, or one that's open to the public, and it's fine to list it.</span></label>
+        <button class="btn btn-primary" type="submit">Add it</button>
+      </form>
+      <p class="small muted">No names, phone numbers or links, please. If something here shouldn't be listed, use the report button on it: a display that two people report comes down automatically.</p>
+    </section>
+  </div>
+  <script is:inline>document.getElementById('lights-t').value = String(Date.now());</script>
+</Base>

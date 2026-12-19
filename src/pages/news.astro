@@ -39,6 +39,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=900');
     <header class="stack">
       <p class="label">Updated daily from city websites and local newsrooms</p>
       <h1>{where} news &amp; events</h1>
+      {new Date().getUTCMonth() >= 10 && <p><a class="btn btn-spot btn-sm" href="/holiday-lights">Holiday lights and events across Broward</a></p>}
       <p class="muted" style="max-width:65ch">What's coming up and what's new in {where}: festivals, markets, public meetings, road and park closures, and city announcements. Tap any item to read the full story at its source.</p>
       <nav class="chips" aria-label="Show">
         <a class="chip" href={link('events', city)} aria-current={show === 'events' ? 'page' : undefined}>Upcoming events</a>
