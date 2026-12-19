@@ -246,6 +246,13 @@ export async function saveAutoSettings(db: D1Database, s: AutoSettings) {
  * check it, and send the good ones. Ones that fail the check are set aside with the reason.
  */
 export async function hgsAutopilot(env: Env, perRun = 4) {
+  // Charles asked for 20 a day instead of 10 (Dec 19, 2026). Applied once, and only if the limit is still the old default.
+  const raised = await env.DB.prepare(`SELECT 1 FROM import_state WHERE key = 'hgs_per_day_20'`).first().catch(() => 1);
+  if (!raised) {
+    const cur = await autoSettings(env.DB);
+    if (cur.per_day === 10) await saveAutoSettings(env.DB, { ...cur, per_day: 20 });
+    await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_per_day_20', datetime('now')) ON CONFLICT(key) DO NOTHING`).run().catch(() => {});
+  }
   const db = env.DB;
   await ensureHgs(db);
   const s = await autoSettings(db);
