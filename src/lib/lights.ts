@@ -9,7 +9,9 @@ import { LINK, EMAIL_IN, SPAM, THREAT, HATE } from './autopilot';
 import { OUTSIDE, type CityItem } from './citynews';
 
 export const HOLIDAY = /\b(lights?|lighting|light\s*up|holidays?|christmas|xmas|santa|menorah|hanukkah|chanukah|kwanzaa|winter\s*(?:fest|wonderland|festival)|tree|snow\w*|jingle|nutcracker|carol\w*|grinch|polar express|new year'?s?)\b/i;
-const NOT_HOLIDAY = /\b(street\s*lights?|traffic\s*lights?|light\s*pole|lighting\s+(?:district|project|ordinance|assessment)|tree\s+(?:trimming|removal|giveaway|board|canopy)|new year'?s? (?:closure|schedule))\b/i;
+const NOT_HOLIDAY = /\b(street\s*lights?|traffic\s*lights?|light\s*pole|lighting\s+(?:district|project|ordinance|assessment)|tree\s+(?:trimming|removal|giveaway|board|canopy)|closed|closures?|closing|offices?|city hall|observ\w+|holiday\s+(?:schedule|hours)|garbage|trash|recycling|pick-?up|collection|sanitation)\b/i;
+/** Calendar entries that are only the name of the day ("Christmas Day", "New Year's Eve"), not something to go to. */
+const BARE_DAY = /^\s*(christmas|new year'?s?|hanukkah|chanukah|kwanzaa)\s*(eve|day)?\s*$/i;
 
 export interface LightSpot { id: number; city_slug: string; title: string; place: string; details: string; created_at: string }
 
@@ -30,7 +32,7 @@ export async function holidayEvents(db: D1Database, limit = 80): Promise<(CityIt
   return results.filter((i) => {
     const text = `${i.title} ${i.summary ?? ''}`;
     if (!HOLIDAY.test(i.title) && !/\b(holiday lights?|christmas|menorah|hanukkah|tree lighting|santa)\b/i.test(i.summary ?? '')) return false;
-    if (NOT_HOLIDAY.test(text) || OUTSIDE.test(i.title)) return false;
+    if (NOT_HOLIDAY.test(i.title) || BARE_DAY.test(i.title) || OUTSIDE.test(i.title)) return false;
     const key = `${i.city_slug}|${i.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}|${(i.starts_at ?? '').slice(0, 10)}`;
     if (seen.has(key)) return false;
     seen.add(key);
