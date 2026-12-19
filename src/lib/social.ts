@@ -287,6 +287,16 @@ export async function queueSocial(db: D1Database, site: string) {
   const seenUp = await known(upC.map((c) => c.guid));
   for (const c of upC) if (!seenUp.has(c.guid)) add(c, 3);
 
+  // 3c3. December: one post inviting people to share holiday displays on /holiday-lights.
+  const etNow = etDate(new Date());
+  if (/-12-(0[1-9]|1\d|2[0-8])$/.test(etNow)) {
+    const g = `lights-${etNow.slice(0, 4)}`;
+    if (!(await known([g])).has(g)) add({ guid: g, kind: 'weekend', link: `${site}/holiday-lights`, image: abs('/og.png'),
+      card: { badge: 'HOLIDAY LIGHTS', tone: 'spot', headline: 'Know a house that goes all out?', sub: 'Broward County · this season', detail: 'Add it to the list of holiday displays worth the drive, or see what neighbors have shared.' } as Card,
+      title: 'Know a house or street in Broward that goes all out with holiday lights? Add it to the list.',
+      description: "We're collecting the holiday displays worth the drive across Broward, by street, next to the cities' own holiday events. Add one or see what neighbors have shared:" }, 3);
+  }
+
   // 3d. Thursday and Friday: what's on this weekend across Broward, one pick per city.
   const etNow = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
   if (etNow.getDay() === 4 || etNow.getDay() === 5) {
