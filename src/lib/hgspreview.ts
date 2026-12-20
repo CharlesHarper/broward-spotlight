@@ -130,9 +130,9 @@ export function outreachCopy(kind: 'preview' | 'site_down', name: string, parked
   return kind === 'preview' ? {
     preheader: 'Made you a free concept, take a look',
     offer: 'So I put together a quick concept of what your site could look like instead, built around your business:',
-    close: 'Worth a look? If you like it, I can make it live for you.',
+    close: 'Worth a look? If you like it, tap "Yes, I want this" at the top of the page and I\'ll make it live for you.',
     followup: `Just floating this back up. Here's the concept I made for ${name} again:`,
-    followup_close: 'Happy to tweak anything on it, colors, services, whatever. Want me to?',
+    followup_close: 'Happy to tweak anything on it, colors, services, whatever. If you want it live, there\'s a Yes button right at the top.',
   } : {
     preheader: parked ? 'It shows a placeholder page, wanted you to know' : "It didn't load when I checked, wanted you to know",
     offer: 'I checked again today before writing. Here is what I saw, and what I would put in its place:',

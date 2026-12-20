@@ -156,6 +156,13 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
     img { max-width: 100%; display: block; }
     .wrap { max-width: 1160px; margin: 0 auto; padding: 0 20px; }
     .ribbon { background: #0b0d10; color: #d7dde3; font-size: 13px; padding: 8px 16px; text-align: center; }
+    .yesbar { background: #12202b; color: #fff; padding: 12px 16px; display: flex; gap: 14px; align-items: center; justify-content: center; flex-wrap: wrap; font-size: 15px; text-align: center; }
+    .yesbar b { color: #ffd166; }
+    .yesbtn { background: #ffd166; color: #12202b; border: 0; border-radius: 999px; padding: 10px 20px; font-weight: 800; font-size: 15px; cursor: pointer; }
+    .yesbtn:hover { filter: brightness(1.05); }
+    .yespill { position: fixed; left: 12px; bottom: 84px; z-index: 40; box-shadow: 0 8px 24px rgba(0,0,0,.28); }
+    .yesform { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    .yesform input { border: 0; border-radius: 999px; padding: 10px 14px; font-size: 15px; min-width: 190px; }
     .ribbon a { color: #8ee6c8; }
     .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; padding: 0 24px; border-radius: 10px; font-weight: 700; text-decoration: none; border: 0; cursor: pointer; font-size: 16px; font-family: inherit; transition: transform .15s, box-shadow .15s; }
     .btn:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(0,0,0,.18); }
@@ -308,6 +315,12 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
   <div class="ribbon">Website concept made for {r.name} by <a href="#hgs">Harper Growth Systems</a>{sd ? ', using content and photos from your current site' : ''}. {live
     ? <><b style="color:#fff">It works:</b> send a request or ask the chat a question, and it lands in {inbox} like a real customer.</>
     : me ? 'Your view (me=1): requests are not emailed to the business.' : 'Try the form or the chat: on the live site, every request goes straight to your inbox.'}</div>
+
+  <div class="yesbar" id="yesbar">
+    <span><b>Like it?</b> We make it live for {r.name} with your real details and your domain: $97 a month, nothing upfront.</span>
+    <button class="yesbtn" type="button" data-yes>Yes, I want this</button>
+  </div>
+  <button class="yesbtn yespill" type="button" id="yespill" data-yes hidden>Want this site live? Yes</button>
 
   <header class="top">
     <div class="wrap">
@@ -477,7 +490,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
         <ul>{(fixes.length ? fixes : ['A faster, cleaner site built around getting the phone to ring.']).map((x) => <li>{x}</li>)}<li>Every request lands in one inbox with an instant text-back, so leads don't go cold.</li></ul>
         {live && <p>This preview already works. Send yourself a test request above, or ask the chat a question: it arrives in your inbox the same way a real customer's would.</p>}
         <p><strong>Want it live?</strong> We build it with your real services, photos and reviews, connect your domain, host it and keep it updated for $97 a month. Nothing upfront.</p>
-        <div class="actions"><a class="btn" href={`mailto:charles@tryharpergrowth.com?subject=${encodeURIComponent(`Website for ${r.name}`)}`}>Email Charles</a></div>
+        <div class="actions"><button class="yesbtn" type="button" data-yes>Yes, I want this</button> <a class="btn" href={`mailto:charles@tryharpergrowth.com?subject=${encodeURIComponent(`Website for ${r.name}`)}`}>Email Charles</a></div>
         <p class="muted" style="font-size:13px;margin-bottom:0">{sd ? `Text and photos above come from ${host ?? 'your current website'} and belong to ${r.name}. ` : ''}Not interested? No problem: just ignore this, and this preview link stops working in 60 days.</p>
       </div>
     </div>
@@ -500,6 +513,32 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
   <script is:inline define:vars={{ T: t, LIVE: live, ME: me, INBOX: inbox, BIZ: r.name, SVCS: services.slice(0, 4).map((x) => x.title), PHONE: phoneFmt ?? '', CITY: city }}>
   (function () {
     var started = Date.now();
+    // "Yes, I want this": one tap tells Charles; then we ask for the best number to reach them.
+    (function () {
+      var bar = document.getElementById('yesbar'), pill = document.getElementById('yespill');
+      var send = function (extra) {
+        var body = { t: T, me: ME, ts: started };
+        for (var k in extra) body[k] = extra[k];
+        return fetch('/api/p/yes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(function () {});
+      };
+      var thanks = function () {
+        if (pill) pill.remove();
+        bar.innerHTML = '<span><b>Got it.</b> Charles from Harper Growth Systems will reach out today. Best number to reach you?</span>' +
+          '<form class="yesform" id="yesform"><input type="tel" name="phone" placeholder="Your phone number" autocomplete="tel" aria-label="Your phone number" /><button class="yesbtn" type="submit">Send</button></form>';
+        bar.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.getElementById('yesform').addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          var v = ev.target.phone.value;
+          send({ phone: v }).then(function () { bar.innerHTML = '<span><b>Thanks.</b> Charles will call or text you today. Nothing is charged and nothing changes on your current site until you say so.</span>'; });
+        });
+      };
+      Array.prototype.forEach.call(document.querySelectorAll('[data-yes]'), function (b) {
+        b.addEventListener('click', function () { send({}).then(thanks); });
+      });
+      // The floating button shows once they've scrolled past the top bar.
+      if (pill) window.addEventListener('scroll', function () { if (document.getElementById('yespill')) pill.hidden = window.scrollY < 500; }, { passive: true });
+    })();
+
     var first = function (n) { return (n || '').trim().split(/\s+/)[0] || 'there'; };
     var digits = function (s) { return (s || '').replace(/\D/g, ''); };
     var isEmail = function (s) { return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(s || ''); };

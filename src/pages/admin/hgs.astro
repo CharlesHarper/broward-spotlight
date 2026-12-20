@@ -54,8 +54,10 @@ const triedBy = new Map(tried.map((x: any) => [x.business_id, x]));
 const auto = await autoSettings(db);
 const autoNow = await autoStatus(db).catch(() => null);
 // People who opened their preview more than once: the warmest prospects on the list. A phone call lands better than a second email.
-const warm = (await db.prepare(`SELECT b.name, b.slug, b.phone, b.city_slug, h.views, h.token, h.sent_at FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
-  WHERE h.sent_at IS NOT NULL AND h.views >= 2 AND h.sent_at >= datetime('now', '-45 days') ORDER BY h.views DESC, h.sent_at DESC LIMIT 12`).all<any>().catch(() => ({ results: [] as any[] }))).results;
+await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN wants_at TEXT`).run().catch(() => {});
+await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN wants_phone TEXT`).run().catch(() => {});
+const warm = (await db.prepare(`SELECT b.name, b.slug, b.phone, b.city_slug, h.views, h.token, h.sent_at, h.wants_at, h.wants_phone FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
+  WHERE h.sent_at IS NOT NULL AND (h.views >= 2 OR h.wants_at IS NOT NULL) AND h.sent_at >= datetime('now', '-45 days') ORDER BY (h.wants_at IS NOT NULL) DESC, h.wants_at DESC, h.views DESC, h.sent_at DESC LIMIT 15`).all<any>().catch(() => ({ results: [] as any[] }))).results;
 const telHref = (p: string) => 'tel:+1' + String(p ?? '').replace(/\D/g, '').slice(-10);
 const autoLastAt = autoNow?.last ? new Date(autoNow.last.at).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
 const sentToday = (await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE sent_at >= datetime('now', '-14 hours')`).first<{ n: number }>())?.n ?? 0;
@@ -78,12 +80,12 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
       {warm.length > 0 && (
         <section class="panel stack">
           <h2 style="font-size:20px;margin:0">Call these first</h2>
-          <p class="small muted" style="margin:0">They opened their preview more than once. Some views can be an email scanner checking the link, so the higher the count, the better the odds a person looked.</p>
+          <p class="small muted" style="margin:0">Anyone who tapped "Yes, I want this" on their preview is at the top. The rest opened their preview more than once. Some views can be an email scanner checking the link, so the higher the count, the better the odds a person looked.</p>
           <ul class="stack" style="list-style:none;padding:0;margin:0;gap:8px">
             {warm.map((w) => (
               <li class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap">
-                <span><strong>{w.name}</strong> <span class="small muted">· {CITY_NAMES[w.city_slug] ?? ''} · {w.views} views · sent {String(w.sent_at).slice(5, 10)}</span></span>
-                <span class="row" style="gap:10px">{w.phone ? <a class="btn btn-sm btn-primary" href={telHref(w.phone)}>Call {w.phone}</a> : <span class="small muted">no phone on file</span>}<a class="btn btn-sm" href={`${site}/p/${w.token}?me=1`} target="_blank">Their preview</a></span>
+                <span>{w.wants_at && <span class="badge" style="background:#ffd166;color:#12202b;font-weight:800;margin-right:6px">SAID YES</span>}<strong>{w.name}</strong> <span class="small muted">· {CITY_NAMES[w.city_slug] ?? ''} · {w.views} views · sent {String(w.sent_at).slice(5, 10)}</span></span>
+                <span class="row" style="gap:10px">{w.wants_phone && <a class="btn btn-sm btn-spot" href={telHref(w.wants_phone)}>Call {w.wants_phone} (their number)</a>}{w.phone ? <a class="btn btn-sm btn-primary" href={telHref(w.phone)}>Call {w.phone}</a> : <span class="small muted">no phone on file</span>}<a class="btn btn-sm" href={`${site}/p/${w.token}?me=1`} target="_blank">Their preview</a></span>
               </li>
             ))}
           </ul>
