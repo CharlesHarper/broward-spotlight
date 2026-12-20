@@ -524,7 +524,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
       var thanks = function () {
         if (pill) pill.remove();
         bar.innerHTML = '<span><b>Got it.</b> Charles from Harper Growth Systems will reach out today. Best number to reach you?</span>' +
-          '<form class="yesform" id="yesform"><input type="tel" name="phone" placeholder="Your phone number" autocomplete="tel" aria-label="Your phone number" /><button class="yesbtn" type="submit">Send</button></form>';
+          '<form id="yesform" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:0"><input type="tel" name="phone" placeholder="Your phone number" autocomplete="tel" aria-label="Your phone number" style="border:0;border-radius:999px;padding:10px 14px;font-size:15px;min-width:190px" /><button type="submit" style="background:#ffd166;color:#12202b;border:0;border-radius:999px;padding:10px 20px;font-weight:800;font-size:15px;cursor:pointer">Send</button></form>';
         bar.scrollIntoView({ behavior: 'smooth', block: 'start' });
         document.getElementById('yesform').addEventListener('submit', function (ev) {
           ev.preventDefault();

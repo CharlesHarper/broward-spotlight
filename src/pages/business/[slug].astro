@@ -136,6 +136,20 @@ if (b.phone) faq.push({ q: `What is the phone number for ${b.name}?`, a: `You ca
 if (b.website) faq.push({ q: `Does ${b.name} have a website?`, a: `Yes. ${b.name}'s website is ${b.website.replace(/^https?:\/\//, '').replace(/\/$/, '')}.` });
 if (b.hours) faq.push({ q: `What are ${b.name}'s hours?`, a: `${b.name} lists these hours: ${b.hours.replace(/\n+/g, '; ')}. Hours can change, so call ahead to confirm.` });
 if (latest) faq.push({ q: `When was ${b.name} last inspected?`, a: `Florida's Division of Hotels and Restaurants last inspected ${b.name} on ${fmtDate(latest.date)}. The result was "${latest.disposition}".${plainDisposition(latest.disposition) ? ` In plain words: ${plainDisposition(latest.disposition)!.long}` : ''}` });
+// "Was it shut down?" is what people type about a restaurant by name. The state's own records answer it, either way.
+if (hasInspections && !isLodging && d.inspections.length) {
+  const shut = d.inspections.filter((x) => plainDisposition(x.disposition)?.short === 'Ordered closed');
+  const oldest = d.inspections[d.inspections.length - 1];
+  const note = ' In Florida, restaurants are inspected by the state Division of Hotels and Restaurants rather than the county health department.';
+  if (shut.length) {
+    const c = shut[0];
+    const back = d.inspections.filter((x) => x.date >= c.date && plainDisposition(x.disposition)?.short === 'Fixed and allowed to reopen').pop();
+    const total = Number(c.total_violations) || 0, hp = Number(c.high_priority) || 0;
+    faq.push({ q: `Was ${b.name} shut down by the health department?`, a: `Yes. A state inspector ordered ${b.name} closed on ${fmtDate(c.date)}${total ? ` after an inspection that listed ${total} violation${total === 1 ? '' : 's'}${hp ? `, ${hp} of them high priority` : ''}` : ''}. ${back ? `It was allowed to reopen after a follow-up inspection on ${fmtDate(back.date)}.` : 'The inspections on file here do not yet show the follow-up visit that cleared it to reopen.'}${shut.length > 1 ? ` The inspections on file show ${shut.length} closure orders in all.` : ''}${note}` });
+  } else {
+    faq.push({ q: `Has ${b.name} been shut down by the health department?`, a: `No closure order appears in the state inspections on file here for ${b.name}, which go back to ${fmtDate(oldest.date)}.${note}` });
+  }
+}
 if (sinceDate) { const yrs = new Date().getUTCFullYear() - new Date(sinceDate + 'T12:00:00Z').getUTCFullYear(); const ago = yrs >= 1 ? `, about ${yrs} ${yrs === 1 ? 'year' : 'years'} ago` : ''; faq.push({ q: `How long has ${b.name} been in business?`, a: ownerSince ? `The owner says ${b.name} has been in business since ${fmtDate(ownerSince)}${ago}.${b.started_on && b.started_on !== ownerSince ? ` Broward County business tax records list a start date of ${fmtDate(b.started_on)}.` : ''}` : `Broward County business tax records list a start date of ${fmtDate(b.started_on!)}${ago}.` }); }
 // Florida state licenses (contractor, salon, barbershop, veterinary, real estate) matched to this business by name (never shown when there's no match).
 const today10 = new Date().toISOString().slice(0, 10);
