@@ -145,7 +145,12 @@ if (hasInspections && !isLodging && d.inspections.length) {
     const c = shut[0];
     const back = d.inspections.filter((x) => x.date >= c.date && plainDisposition(x.disposition)?.short === 'Fixed and allowed to reopen').pop();
     const total = Number(c.total_violations) || 0, hp = Number(c.high_priority) || 0;
-    faq.push({ q: `Was ${b.name} shut down by the health department?`, a: `Yes. A state inspector ordered ${b.name} closed on ${fmtDate(c.date)}${total ? ` after an inspection that listed ${total} violation${total === 1 ? '' : 's'}${hp ? `, ${hp} of them high priority` : ''}` : ''}. ${back ? `It was allowed to reopen after a follow-up inspection on ${fmtDate(back.date)}.` : 'The inspections on file here do not yet show the follow-up visit that cleared it to reopen.'}${shut.length > 1 ? ` The inspections on file show ${shut.length} closure orders in all.` : ''}${note}` });
+    // Only say "reopened" when the state's record says so; otherwise report the latest visit as written.
+    const later = latest && latest.date > c.date ? latest : null;
+    const after = back ? `It was allowed to reopen after a follow-up inspection on ${fmtDate(back.date)}.`
+      : later ? `Inspectors have been back since. The most recent visit on file, on ${fmtDate(later.date)}, ended with the result "${later.disposition}"${plainDisposition(later.disposition) ? ` (${plainDisposition(later.disposition)!.short.toLowerCase()})` : ''}.`
+      : 'That closure order is the most recent inspection on file here, so these records do not show whether it has reopened.';
+    faq.push({ q: `Was ${b.name} shut down by the health department?`, a: `Yes. A state inspector ordered ${b.name} closed on ${fmtDate(c.date)}${total ? ` after an inspection that listed ${total} violation${total === 1 ? '' : 's'}${hp ? `, ${hp} of them high priority` : ''}` : ''}. ${after}${shut.length > 1 ? ` The inspections on file show ${shut.length} closure orders in all.` : ''}${note}` });
   } else {
     faq.push({ q: `Has ${b.name} been shut down by the health department?`, a: `No closure order appears in the state inspections on file here for ${b.name}, which go back to ${fmtDate(oldest.date)}.${note}` });
   }
