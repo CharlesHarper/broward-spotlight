@@ -96,7 +96,7 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
         <div class="stat"><b>{(stats?.checked ?? 0).toLocaleString()}</b><span>Listings checked</span></div>
         <div class="stat"><b>{((stats?.weak ?? 0) + (stats?.dead ?? 0)).toLocaleString()}</b><span>Sites with problems</span></div>
         <div class="stat"><b>{(stats?.none ?? 0).toLocaleString()}</b><span>No website</span></div>
-        <div class="stat"><b>{stats?.sent ?? 0}</b><span>Previews sent · {stats?.viewed ?? 0} link opened · {stats?.real ?? 0} looked at by a real person · {tried.length} tried it</span></div>
+        <div class="stat"><b>{stats?.sent ?? 0}</b><span>Previews sent · {stats?.viewed ?? 0} had the link opened · {stats?.real ?? 0} looked at by a real person · {tried.length} tried it</span></div>
       </div>
       {warm.length > 0 && (
         <section class="panel stack">
