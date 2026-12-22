@@ -516,7 +516,10 @@ async function routine(env: Env) {
     const s = await queueSocial(env.DB, env.SITE_URL.replace(/\/$/, ''));
     if (s.kept) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('social-queue', datetime('now'), datetime('now'), ?, ?, ?)`).bind(s.read, s.kept, s.note).run();
   } catch (e) { console.log('social queue failed', String(e)); }
-  const county = await countySlice(env);
+  // A county run that fails is logged (it shows as FAILED in admin) and tried again next time. It must not hold up what
+  // comes after it: reading business websites and sending claim invitations stopped for days in December 2026 because it did.
+  let county: Awaited<ReturnType<typeof countySlice>> | { skipped: true };
+  try { county = await countySlice(env); } catch (e) { console.log('county import failed', String(e)); county = { skipped: true }; }
   if (!(county as { skipped?: boolean }).skipped) return county;
   const started = new Date().toISOString().replace('T', ' ').slice(0, 19);
   // OpenStreetMap: whenever the monthly extract is newer than the last one matched (checked at most once a day), or every 30 days.
