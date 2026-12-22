@@ -161,6 +161,25 @@ async function get(url: string, ms = 9000) {
   } finally { clearTimeout(t); }
 }
 
+/** The first US phone number in a page: a tap-to-call link if there is one, otherwise a South Florida number in the text, then any number. */
+export function phoneIn(html: string): string | null {
+  const fmt = (m: RegExpMatchArray | null) => (m ? `(${m[1]}) ${m[2]}-${m[3]}` : null);
+  const tel = html.match(/href=["']tel:\s*(?:\+?1)?[\s().-]*([2-9]\d{2})[\s().-]*(\d{3})[\s().-]*(\d{4})/i);
+  if (tel) return fmt(tel);
+  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ');
+  return fmt(text.match(/\(?\b(954|754|305|786|561)\)?[\s.-]{1,2}(\d{3})[\s.-](\d{4})\b/)) ?? fmt(text.match(/\(?\b([2-9]\d{2})\)?[\s.-]{1,2}(\d{3})[\s.-](\d{4})\b/));
+}
+/** The phone number a business prints on its own website (home page, then its contact page), or null. For the admin call list only. */
+export async function sitePhone(website: string): Promise<string | null> {
+  const home = await get(/^https?:/i.test(website) ? website : `https://${website}`, 6000);
+  if (!home.ok) return null;
+  const found = phoneIn(home.html);
+  if (found) return found;
+  const link = home.html.match(/href=["']([^"'#]*contact[^"'#]*)["']/i)?.[1];
+  if (!link) return null;
+  try { const c = await get(new URL(link, home.url).toString(), 6000); return c.ok ? phoneIn(c.html) : null; } catch { return null; }
+}
+
 /** True when robots.txt tells every crawler to stay off the whole site. */
 function blocksAll(txt: string) {
   let agents: string[] = []; let inRules = false; let star = false;

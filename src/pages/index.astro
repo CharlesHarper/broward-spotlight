@@ -62,6 +62,8 @@ const homeLd = {
   ],
 };
 Astro.response.headers.set('Cache-Control', 'public, max-age=300');
+// December: the front door points people (and search engines) at the holiday lights page.
+const lightsSeason = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'numeric' }).format(new Date()) === '12';
 ---
 <Base title="Broward County Business Directory" jsonld={homeLd} description="Search Broward County businesses with the facts on the record: state restaurant inspections, license status, verified owners and real customer reviews.">
   <div class="hero">
@@ -88,6 +90,12 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 
   <div class="wrap stack-lg" style="margin-top:28px">
     <Featured items={feat} />
+    {lightsSeason && (
+      <a class="panel" href="/holiday-lights" style="display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;text-decoration:none;color:inherit">
+        <span><b>Holiday lights and events in Broward</b><br /><span class="small muted">City light displays, tree lightings and displays neighbors have shared, day by day.</span></span>
+        <span class="btn btn-spot" style="white-space:nowrap">See what's on</span>
+      </a>
+    )}
 
     <section>
       <div class="section-head"><h2>Browse by category</h2><a href="/categories">All categories</a></div>
