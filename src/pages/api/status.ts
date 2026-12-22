@@ -32,6 +32,9 @@ export const GET: APIRoute = async ({ locals }) => {
       (SELECT COUNT(*) FROM reviews WHERE status = 'approved') AS reviews, (SELECT COUNT(*) FROM businesses WHERE featured_sent_at GLOB '2[0-9][0-9][0-9]-*') AS featured_emails,
       (SELECT COUNT(*) FROM businesses WHERE invited_at IS NOT NULL) AS claim_invites`),
   };
-  return Response.json({ now: new Date().toISOString(), search_engine_pings: pings.results, jobs_last_7_days: jobs.results, state_licenses: lic?.note ?? null, alcohol_licenses: alcohol ?? null, lodging, queues },
+  // Background jobs whose most recent run failed (in the last two days). Should always be empty.
+  const failing = await q(`SELECT r.kind, r.started_at, substr(r.note, 1, 200) AS note, (SELECT COUNT(*) FROM import_runs x WHERE x.kind = r.kind AND x.note LIKE 'FAILED%' AND x.started_at >= datetime('now', '-2 days')) AS failed_runs_2d
+    FROM import_runs r WHERE r.id IN (SELECT MAX(id) FROM import_runs WHERE started_at >= datetime('now', '-2 days') GROUP BY kind) AND r.note LIKE 'FAILED%'`);
+  return Response.json({ now: new Date().toISOString(), failing, search_engine_pings: pings.results, jobs_last_7_days: jobs.results, state_licenses: lic?.note ?? null, alcohol_licenses: alcohol ?? null, lodging, queues },
     { headers: { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
 };

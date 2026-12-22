@@ -48,13 +48,57 @@ const JUNK_INBOX = /^(name\d*|email|user|your|yourname|test|copyright|privacy|le
 const BIG_DOMAINS = /@(autonation|lithia|penskeautomotive|groupauto|publix|walgreens|cvs|walmart|homedepot|lowes|marriott|hilton)\./i;
 export const BIG_NAMES = /\b(Mercedes-Benz|AutoNation|Toyota|Honda|Ford|Chevrolet|Nissan|Hyundai|Kia|BMW|Lexus|Audi|Volkswagen|Subaru|Jeep|Publix|Walgreens|CVS|Walmart|Target|Home Depot|Lowe's|Marriott|Hilton|Hyatt|Wyndham|Holiday Inn|Best Western|Starbucks|McDonald's|Burger King|Wendy's|Subway|Dunkin|Chick-fil-A|Taco Bell|Domino's|Pizza Hut|Papa John's|7-Eleven|Wawa|RaceTrac|Shell|Chevron|Exxon|Mobil|Sunoco|Speedway|Circle K|Dollar General|Dollar Tree|Family Dollar|Winn-Dixie|Aldi|Costco|BJ's|Sam's Club|Bank of America|Chase|Wells Fargo|TD Bank|Truist|Citibank|PNC|AutoZone|O'Reilly|Advance Auto|Pep Boys|Jiffy Lube|Valvoline|Firestone|Goodyear|Midas|Meineke|Planet Fitness|LA Fitness|Orangetheory|Great Clips|Supercuts|Sport Clips|UPS Store|FedEx|H&R Block|Jackson Hewitt|State Farm|Allstate|GEICO|Progressive|Keller Williams|Coldwell Banker|RE\/MAX|Century 21|Sherwin-Williams|Verizon|T-Mobile|AT&T|Metro by T-Mobile|Cricket|Boost Mobile|GameStop|Petco|PetSmart|Banfield|Ulta|Sally Beauty)\b|\bAttn\b|#\s?\d{2,}/i;
 
+/** Scripts and stylesheets leave strings like "swiper@11.css" in a page. Those are file names, not inboxes. */
+const FILE_NAME = /\.(css|scss|less|js|mjs|cjs|ts|jsx|tsx|json|map|svg|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|eot|otf|html?|php|aspx?|xml|txt|pdf|mp4|webm|mp3|zip|min)$/i;
+/** Sample addresses that ship inside website templates ("123@abc.com", "you@yourcompany.com", "john.doe@..."). */
+const SAMPLE_DOMAIN = /@(abc|xyz|test|testing|sample|demo|mysite|my-site|mywebsite|yoursite|your-site|yourwebsite|yourcompany|yourbusiness|yourname|mydomain|mycompany|company|companyname|businessname|website|site|domain|address|emailaddress|youremail|foo|bar|foobar|none|placeholder|changeme)\.(com|net|org|co|io|tld)$/i;
+const SAMPLE_INBOX = /^(\d+|x{2,}|john\.?doe|jane\.?doe|someone|somebody|username|firstname|first\.last|sample|demo|example|youremail|your\.email|myemail|emailaddress|null|undefined|nobody|donotreply|do-not-reply|mailer-daemon|bounces?|unsubscribe)@/i;
+/**
+ * Addresses that belong to the company that built or hosts the site, takes its orders or bookings, or lists it,
+ * and not to the business itself. Writing to them reaches a stranger's help desk.
+ */
+const VENDOR_DOMAIN = /@([a-z0-9-]+\.)*(webador|ehungry|wix|wixsite|squarespace|weebly|shopify|myshopify|wordpress|wpengine|webflow|duda|dudaone|site123|jimdo|strikingly|secureserver|bluehost|hostgator|hostinger|namecheap|ionos|1and1|siteground|dreamhost|networksolutions|web|vistaprint|hibu|yext|thryv|yellowpages|scorpion|townsquareinteractive|toasttab|clover|squareup|square|chownow|grubhub|doordash|ubereats|uber|slicelife|menufy|bentobox|getbento|popmenu|olo|opentable|resy|yelp|tripadvisor|vagaro|mindbodyonline|booksy|styleseat|fresha|glossgenius|zocdoc|calendly|acuityscheduling|jotform|typeform|zendesk|freshdesk|intercom|hubspot|mailchimp|constantcontact|google|facebook|instagram|twitter|linkedin|tiktok|apple|microsoft|adobe|cloudflare|github|jquery|w3|schema|gravatar|fontawesome|leadconnectorhq|gohighlevel|msgsndr|zillow|realtor|carfax|cargurus|autotrader|dealerinspire|dealeron|dealersocket|homeadvisor|angi|thumbtack|houzz|nextdoor|bbb)\.(com|net|org|co|io|app)$/i;
+
 const decodeEntities = (s: string) => s.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d))).replace(/&amp;/g, '&');
 /** A usable outreach email, or null: entity-decoded, lowercased, junk and big-company inboxes dropped. */
 export function cleanEmail(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const e = decodeEntities(raw).toLowerCase().trim();
   if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(e) || BAD_EMAIL.test(e) || JUNK_INBOX.test(e) || BIG_DOMAINS.test(e)) return null;
+  if (FILE_NAME.test(e) || SAMPLE_DOMAIN.test(e) || SAMPLE_INBOX.test(e) || VENDOR_DOMAIN.test(e)) return null;
   return e;
+}
+
+const GENERIC_WORDS = new Set(['services', 'service', 'group', 'company', 'florida', 'broward', 'south', 'north', 'east', 'west', 'american', 'america', 'national', 'international', 'global', 'solutions', 'systems', 'associates', 'consulting', 'enterprises', 'properties', 'management', 'construction', 'cleaning', 'insurance', 'marine', 'design', 'designs', 'studio', 'center', 'shop', 'store', 'home', 'homes', 'care', 'auto', 'medical', 'dental', 'legal', 'realty', 'beach', 'city', 'info', 'contact', 'sales', 'support', 'office', 'admin', 'hello', 'mail', 'team']);
+/**
+ * Does this address plausibly belong to this business? Yes when it is a personal mailbox (Gmail and the like), sits at the
+ * business's own website address, or its domain shares a distinctive word with the business name or website. An address at
+ * some other company's domain usually belongs to whoever built the site, and a cold email there lands on a stranger.
+ */
+export function emailFits(email: string, website: string | null | undefined, name: string): boolean {
+  if (FREE_MAIL.test(email)) return true;
+  const domain = email.split('@')[1] ?? '';
+  const root = (h: string) => h.replace(/^www\./, '').split('.').slice(-2).join('.');
+  let host = '';
+  try { host = website ? new URL(/^https?:/i.test(website) ? website : `https://${website}`).hostname.toLowerCase() : ''; } catch { /* no usable website */ }
+  if (host && root(host) === root(domain)) return true;
+  const label = (domain.split('.').slice(-2)[0] ?? '').replace(/[^a-z0-9]/g, '');
+  if (label.length < 3) return false;
+  const squeeze = (v: string) => v.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
+  const words = name.toLowerCase().replace(/&/g, ' and ').split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !GENERIC_WORDS.has(w));
+  if (words.some((w) => label.includes(w))) return true;
+  // The whole domain name sits inside the business name ("hitmusic" in "The Hit Music Studio"), or the other way round.
+  const whole = squeeze(name);
+  if (label.length >= 5 && (whole.includes(label) || label.includes(whole))) return true;
+  // A shortened form of the name: "archall" for Architectural Alliance, "cbdhcc" for CBD Healthcare Company.
+  const short = label.replace(/(corp|inc|llc|co|fl|usa|group|hq|online|official)$/, '');
+  const inOrder = (a: string, b: string) => { let i = 0; for (const ch of b) if (ch === a[i]) i++; return i === a.length; };
+  if (short.length >= 4 && whole[0] === short[0] && inOrder(short, whole)) return true;
+  // Initials: "spg" for Seaside Properties Group.
+  const initials = name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !['the', 'of', 'and', 'llc', 'inc'].includes(w)).map((w) => w[0]).join('');
+  if (initials.length >= 3 && (label === initials || label.startsWith(initials))) return true;
+  const hostLabel = host ? (host.replace(/^www\./, '').split('.').slice(-2)[0] ?? '').replace(/[^a-z0-9]/g, '') : '';
+  return hostLabel.length >= 5 && (label.includes(hostLabel) || hostLabel.includes(label));
 }
 
 const FREE_MAIL = /@(gmail|googlemail|yahoo|ymail|rocketmail|hotmail|outlook|live|msn|aol|icloud|me|comcast|att|bellsouth|verizon|protonmail|proton)\.(com|net|me)$/;

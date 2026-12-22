@@ -35,6 +35,9 @@ const [reviews, claims, pendingBiz, leads, runs, counts, pings] = await db.batch
   db.prepare(`SELECT started_at, rows_read, rows_kept, note FROM import_runs WHERE kind = 'indexnow' ORDER BY id DESC LIMIT 8`),
 ]);
 const PINGS = pings.results as { started_at: string; rows_read: number; rows_kept: number; note: string }[];
+// A background job whose latest run failed: said plainly at the top, because one stuck job can quietly hold up others.
+const failing = (await db.prepare(`SELECT r.kind, r.started_at, substr(r.note, 1, 160) AS note FROM import_runs r
+  WHERE r.id IN (SELECT MAX(id) FROM import_runs WHERE started_at >= datetime('now', '-2 days') GROUP BY kind) AND r.note LIKE 'FAILED%'`).all<{ kind: string; started_at: string; note: string }>().catch(() => ({ results: [] }))).results;
 // "You're featured" emails: the switch and how many have gone out.
 const featuredOn = (await db.prepare(`SELECT value FROM import_state WHERE key = 'featured_email'`).first<{ value: string }>().catch(() => null))?.value === '1';
 const featuredRecent = (await db.prepare(`SELECT b.name, b.slug, b.featured_sent_at AS at, i.date, i.disposition, i.total_violations FROM businesses b
@@ -91,6 +94,7 @@ const cities = tab === 'cities' ? (await db.prepare(`SELECT c.*, (SELECT COUNT(*
     </header>
 
     {tab === 'queue' && <>
+      {failing.length > 0 && <p class="notice notice-warn" role="status"><b>A background job is failing:</b> {failing.map((f) => `${f.kind} (last tried ${f.started_at} UTC)`).join(', ')}. Nothing for you to fix by hand. Tell Claude "a background job is failing" and it will be looked at.</p>}
       <section class="stack">
         <h2>Handled automatically</h2>
         <p class="small muted">Nothing on this page needs you. Ownership claims, reviews and mistake reports are decided on the spot by the site's rules, and anything a business has to fix goes to the business. A claim, review or report listed further down is only there for a few minutes until the next automatic pass picks it up.</p>

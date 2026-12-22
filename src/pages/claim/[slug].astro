@@ -47,9 +47,17 @@ const perks = [
             <select name="role" required><option value="">Choose one</option><option>Owner</option><option>Manager</option><option>Marketing or agency</option></select>
           </label>
           <label class="field"><span>Email</span><input name="email" type="email" required autocomplete="email" />
-            <small>{site ? <>Use the email on your website or an address <b>@{site}</b> and you're verified instantly. With any other email, we check your details against the public record on the spot.</> : 'We send your private link to this address. Your details are checked against the public record on the spot, so use the name and phone number on your county business tax receipt.'}</small>
+            <small>{site ? <>Use the email on your website or an address <b>@{site}</b> and you're verified instantly. With any other email, we check your details against the public record on the spot.</>
+              : b.btr_account ? 'We send your private link to this address.'
+              : 'We send your private link to this address. Your details are checked against the public record on the spot, so use the business phone number and the owner name as they appear on your state license.'}</small>
           </label>
           <label class="field"><span>Phone</span><input name="phone" type="tel" required autocomplete="tel" /></label>
+          {b.btr_account && (
+            <label class="field"><span>Receipt # or Account # from your Broward County business tax receipt{site ? ' (optional)' : ''}</span>
+              <input name="receipt" maxlength="40" autocomplete="off" placeholder="For example 315-123456" />
+              <small>It's printed on the receipt the county issues your business each year. {site ? 'If your email can\'t be matched, this confirms you on the spot.' : 'It confirms you on the spot.'} It is used for this check only and never shown on your listing.</small>
+            </label>
+          )}
           <label class="field"><span>Anything we should know? (optional)</span><textarea name="note" maxlength="1000"></textarea></label>
           <button class="btn btn-spot" type="submit">Claim my listing</button>
           <p class="small muted">Free. No credit card. We never sell your information.</p>

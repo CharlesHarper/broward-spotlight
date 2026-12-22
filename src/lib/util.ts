@@ -104,6 +104,9 @@ export async function grantOwnership(e: Env, businessId: number, email: string, 
   const b = await e.DB.prepare(`UPDATE businesses SET claimed = 1, owner_token = ?, owner_email = ?, updated_at = datetime('now') WHERE id = ? RETURNING name, slug, contact_email`)
     .bind(t, email, businessId).first<{ name: string; slug: string; contact_email: string | null }>();
   if (!b) return null;
+  // New owners find "Post an update" in their editor from day one. The one-time announcement about it was for owners from
+  // before it existed, so a new owner is marked as already told and doesn't get a second email minutes after the first.
+  await e.DB.prepare(`UPDATE businesses SET updates_told_at = datetime('now') WHERE id = ? AND updates_told_at IS NULL`).bind(businessId).run().catch(() => {});
   const site = (p: string) => new URL(p, e.SITE_URL).toString();
   // The emailed link signs them in once (good for 7 days). After that they use Owner sign in, which emails a fresh link.
   const lt = token(32);

@@ -22,18 +22,39 @@ export async function ensureAutopilot(db: D1Database) {
   await db.prepare(`ALTER TABLE businesses ADD COLUMN auto_block TEXT`).run().catch(() => {});
   await db.prepare(`ALTER TABLE claims ADD COLUMN auto TEXT`).run().catch(() => {});
   await db.prepare(`ALTER TABLE reviews ADD COLUMN auto TEXT`).run().catch(() => {});
+  // The number on a business's county tax receipt, filled in by the county import. Private: it is only ever compared, never shown.
+  await db.prepare(`ALTER TABLE businesses ADD COLUMN btr_receipt TEXT`).run().catch(() => {});
 }
 
 // ---------------------------------------------------------------- Claims
 
 export interface ClaimBiz { id: number; name: string; slug: string; city_slug: string | null; website: string | null; phone: string | null; record_phone: string | null;
-  contact_email: string | null; license_holder: string | null; claimed: number; owner_email: string | null }
-export const CLAIM_COLS = 'id, name, slug, city_slug, website, phone, record_phone, contact_email, license_holder, claimed, owner_email';
+  contact_email: string | null; license_holder: string | null; claimed: number; owner_email: string | null; btr_account?: number | null; btr_receipt?: string | null }
+export const CLAIM_COLS = 'id, name, slug, city_slug, website, phone, record_phone, contact_email, license_holder, claimed, owner_email, btr_account, btr_receipt';
 const NO_MATCH = 'nothing given matches the public record';
+export const WRONG_NUMBER = 'the receipt number given does not match the county record';
+
+/**
+ * Does the number a claimant typed match this listing's county business tax record? Accepts the account number, a receipt
+ * number as printed ("262-256131"), or the part after the dash. Most Broward businesses come from county records with no
+ * phone, website or owner name on file, so before this their owners had nothing they could be matched on.
+ */
+export function receiptMatches(given: string | null | undefined, b: { btr_account?: number | null; btr_receipt?: string | null }): boolean {
+  const typed = String(given ?? '').replace(/\D/g, '');
+  if (typed.length < 5 || !b.btr_account) return false;
+  const receipts = String(b.btr_receipt ?? '').split(/\s+/).filter(Boolean);
+  const known = new Set<string>([String(b.btr_account)]);
+  for (const r of receipts) {
+    const all = r.replace(/\D/g, ''), tail = (r.split('-').pop() ?? '').replace(/\D/g, '');
+    if (all.length >= 6) known.add(all);
+    if (tail.length >= 5) known.add(tail);
+  }
+  return known.has(typed);
+}
 export type ClaimVerdict = { outcome: 'verified' | 'manager' | 'unconfirmed'; why: string };
 
 /** Decide a claim. Never grants anything itself. */
-export async function decideClaim(e: E, b: ClaimBiz, c: { name: string; email: string; phone: string }): Promise<ClaimVerdict> {
+export async function decideClaim(e: E, b: ClaimBiz, c: { name: string; email: string; phone: string; receipt?: string | null }): Promise<ClaimVerdict> {
   const email = c.email.toLowerCase();
   const host = siteHost(b.website);
   if (b.contact_email && b.contact_email.toLowerCase() === email) return { outcome: 'verified', why: 'the email is the one on the business website' };
@@ -45,6 +66,13 @@ export async function decideClaim(e: E, b: ClaimBiz, c: { name: string; email: s
   const { results: mine } = await e.DB.prepare(`SELECT DISTINCT b.name FROM claims c JOIN businesses b ON b.id = c.business_id WHERE lower(c.email) = ? AND c.created_at >= datetime('now', '-7 days')`)
     .bind(email).all<{ name: string }>();
   if (new Set(mine.map((m: { name: string }) => nameKey(m.name)).filter((k: string) => k !== nameKey(b.name))).size >= 3) return { outcome: 'unconfirmed', why: 'too many different businesses claimed from one email this week' };
+  // The number on the county business tax receipt: the business holds that paper, and the number isn't shown on the listing.
+  // Guessing is capped: after a handful of tries on one listing in a day, the number stops being looked at.
+  const typedNumber = String(c.receipt ?? '').replace(/\D/g, '').length >= 5;
+  if (typedNumber && b.btr_account) {
+    const tries = await e.DB.prepare(`SELECT COUNT(*) AS n FROM claims WHERE business_id = ? AND created_at >= datetime('now', '-1 day')`).bind(b.id).first<{ n: number }>().catch(() => null);
+    if ((tries?.n ?? 0) < 8 && receiptMatches(c.receipt, b)) return { outcome: 'manager', why: 'the county business tax receipt number matches the record' };
+  }
   // The business's own website, read right now: the claimant's email printed on it is proof of the inbox.
   let onSite = { up: false, name: false, phone: false, email: false };
   if (b.website && host && !SHARED_HOST.test(host)) {
@@ -61,7 +89,7 @@ export async function decideClaim(e: E, b: ClaimBiz, c: { name: string; email: s
   if (shared.length >= 2 || (person.length >= 2 && holder.has(person[person.length - 1]) && person[person.length - 1].length >= 4)) return { outcome: 'manager', why: 'the name matches the owner on the public record' };
   const biz = sq(b.name);
   if (biz.length >= 6 && (sq(email.split('@')[0]).includes(biz) || sq(email.split('@')[1].split('.')[0]).includes(biz))) return { outcome: 'manager', why: 'the email address carries the business name' };
-  return { outcome: 'unconfirmed', why: NO_MATCH };
+  return { outcome: 'unconfirmed', why: typedNumber && b.btr_account ? WRONG_NUMBER : NO_MATCH };
 }
 
 /** Carry out a verdict: grant, email the link, close the claim and any other open claim on the same listing. */
@@ -167,6 +195,7 @@ export async function announceUpdates(e: E, perRun = 8): Promise<number> {
   const { results } = await db.prepare(`SELECT id, name, lower(owner_email) AS email, owner_token FROM businesses
       WHERE claimed = 1 AND status = 'active' AND owner_email IS NOT NULL AND owner_token IS NOT NULL AND updates_told_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.business_id = businesses.id AND c.created_at >= '2026-12-18 03:30:00')
+        AND created_at < '2026-12-18 03:30:00'
       ORDER BY id LIMIT ?`).bind(perRun * 3).all<{ id: number; name: string; email: string; owner_token: string }>()
     .catch(() => ({ results: [] as { id: number; name: string; email: string; owner_token: string }[] }));
   let sent = 0;
@@ -256,7 +285,7 @@ export async function sweepQueues(e: E) {
     // A claim only reaches this pass when the on-the-spot check never answered the person (it was sent before that check
     // existed, or the check broke). They aren't on the page to read how to verify, so a clean claim that simply couldn't be
     // matched gets manage-only access: no badge, and the phone and website already on the listing stay locked.
-    if (v.outcome === 'unconfirmed' && v.why === NO_MATCH) v = { outcome: 'manager', why: 'waited without an answer, so given manage-only access (no badge, contact details locked)' };
+    if (v.outcome === 'unconfirmed' && (v.why === NO_MATCH || v.why === WRONG_NUMBER)) v = { outcome: 'manager', why: 'waited without an answer, so given manage-only access (no badge, contact details locked)' };
     await applyClaim(e, c.id, b, c, v); claims++;
   }
   // Reviews held for an email confirmation that never came are dropped after two weeks; confirmed ones go live.

@@ -354,6 +354,15 @@ const WEEKLY_DBPR = '17 11 * * 2';
 
 async function countySlice(env: Env) {
   const started = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  // One time (Dec 21, 2026): read the county records from the top again so every listing gets its receipt number on file.
+  // Owners with no website or phone on record prove a claim with that number, so it shouldn't wait for the monthly pass.
+  if (!(await env.DB.prepare(`SELECT 1 FROM import_state WHERE key = 'btr_receipts_pass'`).first())) {
+    await env.DB.batch([
+      env.DB.prepare(`DELETE FROM import_state WHERE key = 'btr_done_at'`),
+      env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('btr_offset', '0') ON CONFLICT(key) DO UPDATE SET value = '0'`),
+      env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('btr_receipts_pass', datetime('now')) ON CONFLICT(key) DO NOTHING`),
+    ]);
+  }
   const peek = await env.DB.prepare(`SELECT value FROM import_state WHERE key = 'btr_done_at'`).first<{ value: string }>();
   if (peek && Date.now() - Date.parse(peek.value) < 30 * 864e5) return { skipped: true };
   return logRun(env.DB, 'county-business-tax', started, () => importCountySlice(env));

@@ -4,7 +4,7 @@
  * (importer, weekday mornings).
  */
 import { CITY_NAMES, categoryLabel } from './shared';
-import { ensureHgs, hgsPost, hgsWebhook, topPitch, ISSUES, cleanEmail, BIG_NAMES, mailServer, checkSite, scoreOf } from './hgs';
+import { ensureHgs, hgsPost, hgsWebhook, topPitch, ISSUES, cleanEmail, emailFits, BIG_NAMES, mailServer, checkSite, scoreOf } from './hgs';
 import { grabSite, type SiteData, type Service } from './sitegrab';
 import { subcatOf } from './subcats';
 
@@ -222,7 +222,8 @@ export async function autoSettings(db: D1Database): Promise<AutoSettings> {
 /** Which prospects the autopilot may send to. One rule, shared with the admin page's "waiting to send" count. */
 const AUTO_WHERE = `b.status = 'active' AND h.skip = 0 AND h.sent_at IS NULL AND h.site_status IN ('weak', 'dead', 'none') AND h.score >= ${AUTO_MIN_SCORE}
       AND b.category NOT IN ('hotels', 'restaurants', 'food-trucks')
-      AND (h.site_status IN ('weak', 'dead') OR h.site_data IS NOT NULL)`;
+      AND (h.site_status IN ('weak', 'dead') OR h.site_data IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM leads l WHERE l.kind = 'correction' AND json_extract(l.payload, '$.slug') = b.slug AND l.created_at >= datetime('now', '-60 days'))`;
 /** For the admin page: how many prospects are lined up, and what the autopilot said the last time it ran. */
 export async function autoStatus(db: D1Database) {
   const [w, l, f] = await db.batch([
@@ -264,7 +265,7 @@ export async function hgsAutopilot(env: Env, perRun = 4) {
   const today = await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE sent_at >= datetime('now', '-14 hours')`).first<{ n: number }>();
   let room = Math.min(perRun, Math.max(0, s.per_day - (today?.n ?? 0)));
   if (!room) return { read: 0, kept: 0, note: 'daily limit reached' };
-  const pick = `SELECT h.business_id, h.email, h.site_status, b.name, b.category, b.subtype, b.website, b.contact_email, b.city_slug
+  const pick = `SELECT h.business_id, h.email, h.site_status, b.name, b.category, b.subtype, b.website, b.contact_email, b.city_slug, b.claimed
     FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
     WHERE ${AUTO_WHERE} AND COALESCE(h.email, b.contact_email) IS NOT NULL`;
   // Two lines: sites that are down (they get a short note), and weak sites (they get a preview). Each run splits its
@@ -285,6 +286,9 @@ export async function hgsAutopilot(env: Env, perRun = 4) {
     // Chains and corporate records ("CVS Pharmacy #2848 Attn Licensing Dept") have a head office that buys their websites.
     if (BIG_NAMES.test(r.name)) { await setAside('big brand or chain'); continue; }
     if (!email) { await setAside('no usable email'); continue; }
+    // An address at some other company's domain usually belongs to whoever built or hosts the site, not the business.
+    // (A verified owner's address was proven when they claimed the listing, so it is taken as theirs.)
+    if (!r.claimed && !emailFits(email, r.website, r.name)) { await setAside("the email on file looks like another company's address"); continue; }
     // A dead mail domain means a bounce, and bounces hurt the sending address. Check before doing any work.
     const ms = await mailServer(email);
     if (ms === 'none') { await setAside('email domain has no mail server'); continue; }
