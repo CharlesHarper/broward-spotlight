@@ -5,11 +5,13 @@ import { CATEGORIES, CITY_NAMES, categoryLabel } from '../../lib/shared';
 import { ensureHgs, hgsWebhook, ISSUES, cleanEmail, BIG_NAMES, sitePhone } from '../../lib/hgs';
 import { ensurePreviewLeads, leadEmailOn } from '../../lib/previewlive';
 import { autoSettings, autoStatus, AUTO_MIN_SCORE, previewProblems, previewServices, tradeDefaults } from '../../lib/hgspreview';
+import { ensureActivity, activityOf, describeActivity, engagement } from '../../lib/previewact';
 
 // Harper Growth Systems prospects found from Broward Spotlight listings.
 const e = env(Astro.locals);
 const db = e.DB;
 await ensureHgs(db);
+await ensureActivity(db);
 const u = Astro.url.searchParams;
 const view = u.get('view') ?? 'new';
 const cat = u.get('category') ?? '';
@@ -42,7 +44,7 @@ const rows = rawRows.filter((r) => {
   return true;
 });
 const stats = await db.prepare(`SELECT COUNT(*) AS checked, SUM(site_status = 'weak') AS weak, SUM(site_status = 'dead') AS dead, SUM(site_status = 'none') AS none,
-  SUM(sent_at IS NOT NULL) AS sent, SUM(views > 0) AS viewed, SUM(email IS NOT NULL) AS emails FROM hgs_prospects`).first<any>();
+  SUM(sent_at IS NOT NULL) AS sent, SUM(views > 0) AS viewed, SUM(COALESCE(act_visits, 0) > 0) AS real, SUM(email IS NOT NULL) AS emails FROM hgs_prospects`).first<any>();
 const hook = await hgsWebhook(db);
 // Owners who tried their own preview's form or chat: the warmest prospects there are.
 await ensurePreviewLeads(db);
@@ -53,12 +55,19 @@ const leadOn = await leadEmailOn(db);
 const triedBy = new Map(tried.map((x: any) => [x.business_id, x]));
 const auto = await autoSettings(db);
 const autoNow = await autoStatus(db).catch(() => null);
-// People who opened their preview more than once: the warmest prospects on the list. A phone call lands better than a second email.
+// The warmest prospects: said yes, then anyone a real person looked at (see lib/previewact.ts), then previews whose link was
+// opened more than once. A phone call lands better than a second email.
 await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN wants_at TEXT`).run().catch(() => {});
 await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN wants_phone TEXT`).run().catch(() => {});
 await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN site_phone TEXT`).run().catch(() => {});
-const warm = (await db.prepare(`SELECT h.business_id, b.name, b.slug, b.phone, b.website, b.city_slug, h.views, h.token, h.sent_at, h.wants_at, h.wants_phone, h.site_phone, h.final_url FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
-  WHERE h.sent_at IS NOT NULL AND (h.views >= 2 OR h.wants_at IS NOT NULL) AND h.sent_at >= datetime('now', '-45 days') ORDER BY (h.wants_at IS NOT NULL) DESC, h.wants_at DESC, h.views DESC, h.sent_at DESC LIMIT 15`).all<any>().catch(() => ({ results: [] as any[] }))).results;
+const warmRows = (await db.prepare(`SELECT h.business_id, b.name, b.slug, b.phone, b.website, b.city_slug, h.views, h.token, h.sent_at, h.wants_at, h.wants_phone, h.site_phone, h.final_url,
+    h.act_visits, h.act_secs, h.act_depth, h.act_taps, h.act_sections, h.act_device, h.act_last_at FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
+  WHERE h.sent_at IS NOT NULL AND (h.views >= 2 OR h.wants_at IS NOT NULL OR COALESCE(h.act_visits, 0) > 0) AND h.sent_at >= datetime('now', '-45 days')
+  ORDER BY (h.wants_at IS NOT NULL) DESC, (COALESCE(h.act_visits, 0) > 0) DESC, h.wants_at DESC, COALESCE(h.act_secs, 0) DESC, h.views DESC, h.sent_at DESC LIMIT 30`).all<any>().catch(() => ({ results: [] as any[] }))).results;
+// Said yes first, then by how much a real person did on the page, then by raw link opens.
+const warm = warmRows.map((w) => ({ ...w, act: activityOf(w) }))
+  .sort((a, b) => Number(!!b.wants_at) - Number(!!a.wants_at) || engagement(b.act) - engagement(a.act) || b.views - a.views).slice(0, 15);
+const whenEt = (at: string | null) => (at ? new Date(at.replace(' ', 'T') + 'Z').toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 // A warm prospect with no phone on its listing: read the number off its own website (a few per page load, looked up once each).
 {
   let looked = 0;
@@ -87,16 +96,18 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
         <div class="stat"><b>{(stats?.checked ?? 0).toLocaleString()}</b><span>Listings checked</span></div>
         <div class="stat"><b>{((stats?.weak ?? 0) + (stats?.dead ?? 0)).toLocaleString()}</b><span>Sites with problems</span></div>
         <div class="stat"><b>{(stats?.none ?? 0).toLocaleString()}</b><span>No website</span></div>
-        <div class="stat"><b>{stats?.sent ?? 0}</b><span>Previews sent · {stats?.viewed ?? 0} opened · {tried.length} tried it</span></div>
+        <div class="stat"><b>{stats?.sent ?? 0}</b><span>Previews sent · {stats?.viewed ?? 0} link opened · {stats?.real ?? 0} looked at by a real person · {tried.length} tried it</span></div>
       </div>
       {warm.length > 0 && (
         <section class="panel stack">
           <h2 style="font-size:20px;margin:0">Call these first</h2>
-          <p class="small muted" style="margin:0">Anyone who tapped "Yes, I want this" on their preview is at the top. The rest opened their preview more than once. Some views can be an email scanner checking the link, so the higher the count, the better the odds a person looked.</p>
+          <p class="small muted" style="margin:0">Anyone who tapped "Yes, I want this" on their preview is at the top. Next are previews a real person looked at: the page stayed on screen and was touched or scrolled, so you see how long they stayed, how far they read and what they tapped. Last are previews with link opens only. An email scanner checking the link also counts as a link open, so those are weaker. Real visits are recorded from Dec 22, 2026 on; anything opened before that shows as link opens only.</p>
           <ul class="stack" style="list-style:none;padding:0;margin:0;gap:8px">
             {warm.map((w) => (
               <li class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap">
-                <span>{w.wants_at && <span class="badge" style="background:#ffd166;color:#12202b;font-weight:800;margin-right:6px">SAID YES</span>}<strong>{w.name}</strong> <span class="small muted">· {CITY_NAMES[w.city_slug] ?? ''} · {w.views} views · sent {String(w.sent_at).slice(5, 10)}</span></span>
+                <span>{w.wants_at && <span class="badge" style="background:#ffd166;color:#12202b;font-weight:800;margin-right:6px">SAID YES</span>}<strong>{w.name}</strong> <span class="small muted">· {CITY_NAMES[w.city_slug] ?? ''} · sent {String(w.sent_at).slice(5, 10)}</span>
+                  {w.act && <><br /><span class="small"><b>{describeActivity(w.act).join(' · ')}</b>{w.act.last_at ? ` · last visit ${whenEt(w.act.last_at)}` : ''}</span></>}
+                  <br /><span class="small muted">{w.views} link open{w.views === 1 ? '' : 's'} (some are email scanners){!w.act && ' · no real visit recorded'}</span></span>
                 <span class="row" style="gap:10px">{w.wants_phone && <a class="btn btn-sm btn-spot" href={telHref(w.wants_phone)}>Call {w.wants_phone} (their number)</a>}{w.phone ? <a class="btn btn-sm btn-primary" href={telHref(w.phone)}>Call {w.phone}</a> : w.site_phone ? <a class="btn btn-sm btn-primary" href={telHref(w.site_phone)}>Call {w.site_phone} (from their website)</a> : <span class="small muted">no phone on file</span>}<a class="btn btn-sm" href={`${site}/p/${w.token}?me=1`} target="_blank">Their preview</a></span>
               </li>
             ))}
@@ -168,7 +179,7 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
                 <td><small>{issues.map((i) => ISSUES[i]?.label ?? i).join(', ')}</small><br /><small class="muted">score {r.score}{r.outcome ? ` · ${r.outcome}` : ''}</small></td>
                 <td><small>{email ?? '—'}</small></td>
                 <td>{pickable ? <input name={`first_${r.business_id}`} maxlength="40" placeholder="optional" value={r.first_name ?? ''} style="width:110px" /> : (r.first_name ?? '')}</td>
-                {view !== 'new' && <td><small>{r.token ? <a href={`${site}/p/${r.token}?me=1`} target="_blank">open</a> : ''}{r.views ? ` · ${r.views} views` : ''}{triedBy.get(r.business_id) ? <b style="color:#1E6E46"> · tried it {triedBy.get(r.business_id).n}×</b> : ''}
+                {view !== 'new' && <td><small>{r.token ? <a href={`${site}/p/${r.token}?me=1`} target="_blank">open</a> : ''}{r.views ? ` · ${r.views} link open${r.views === 1 ? '' : 's'}` : ''}{activityOf(r) ? <b> · real visit: {describeActivity(activityOf(r)!, false).slice(0, 2).join(', ')}</b> : ''}{triedBy.get(r.business_id) ? <b style="color:#1E6E46"> · tried it {triedBy.get(r.business_id).n}×</b> : ''}
                   {view === 'ready' && (() => { const sd = r.site_data ? JSON.parse(r.site_data) : null; const city = r.city_slug && r.city_slug !== 'unincorporated-broward' ? CITY_NAMES[r.city_slug] : 'Broward County';
                     const p = previewProblems({ site_status: r.site_status, website: r.website }, sd, previewServices(sd, tradeDefaults(r.category, r.subtype, r.name), city, r.name));
                     return <><br />{p.length ? <span style="color:#9E3127">Not ready: {p.join('; ')}</span> : <span style="color:#1E6E46">Passes the check</span>}</>; })()}</small></td>}

@@ -7,6 +7,7 @@ import { subcatOf } from '../../lib/subcats';
 import type { SiteData } from '../../lib/sitegrab';
 import { previewServices, tradeDefaults, previewProblemsFor, displayName } from '../../lib/hgspreview';
 import { liveFor, maskEmail, leadEmailOn } from '../../lib/previewlive';
+import { trackerScript } from '../../lib/previewact';
 
 // A concept website for one prospect, made by Harper Growth Systems. Clearly labeled as a preview. The form and the chat work:
 // once the preview was sent to the business, a request lands in their own inbox (see lib/previewlive.ts).
@@ -650,5 +651,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
     document.getElementById('chat-in').addEventListener('submit', function (ev) { ev.preventDefault(); var v = input.value; input.value = ''; handle(v, false); });
   })();
   </script>
+  {/* What a real visitor does here (time on the page, how far they read, what they tap). Never loaded on Charles's own view or before the preview is sent. See lib/previewact.ts. */}
+  {!me && r.sent_at && <script is:inline set:html={trackerScript(t)}></script>}
 </body>
 </html>
