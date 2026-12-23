@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { env } from '../../../lib/util';
 import { previewByToken } from '../../../lib/previewlive';
 import { recordActivity } from '../../../lib/previewact';
+import { networkOf } from '../../../lib/visitor';
 
 /**
  * Updates from a preview website about what a real visitor is doing on it (see lib/previewact.ts): time on the page, how far
@@ -15,7 +16,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     const t = /"t"\s*:\s*"([a-f0-9]{20})"/.exec(raw)?.[1] ?? '';
     const e = env(locals);
     const r = t ? await previewByToken(e.DB, t) : null;
-    if (r) await recordActivity(e, r, raw, request.headers.get('user-agent') ?? '');
+    if (r) await recordActivity(e, r, raw, request.headers.get('user-agent') ?? '', networkOf(request, locals));
   } catch (err) { console.log('preview activity failed', String(err)); }
   return done();
 };

@@ -3,6 +3,7 @@ import { env, str, token } from '../../../lib/util';
 import { CITY_NAMES, categoryLabel } from '../../../lib/shared';
 import { ensureHgs, hgsPost, topPitch, ISSUES, cleanEmail } from '../../../lib/hgs';
 import { buildPreview, sendPreview, saveAutoSettings } from '../../../lib/hgspreview';
+import { ensureFollowups, followSettings, saveFollowSettings } from '../../../lib/followups';
 
 const SAMPLE = { email: 'sample.prospect@example.com', first_name: 'Sam', business_name: 'Sample Plumbing Co', city: 'Davie', category: 'Home services', phone: '9545550100',
   website: 'sampleplumbing.example', preview_url: 'https://browardspotlight.com/p/sample', problem: 'there\'s no tap-to-call button, so people on their phone have to copy your number by hand',
@@ -10,7 +11,10 @@ const SAMPLE = { email: 'sample.prospect@example.com', first_name: 'Sam', busine
   // Fields of a request sent from a preview's form or chat (event hgs_preview_lead), so HighLevel can offer them in emails.
   subject: 'New website request from Jane Rivera: Water heater repair', lead_name: 'Jane Rivera', lead_phone: '(954) 555-0177', lead_email: 'jane@example.com',
   lead_service: 'Water heater repair', lead_message: 'No hot water since this morning. Can someone come out today?', lead_source: 'the request form on your website',
-  lead_phone_link: 'tel:+19545550177', tested: 1 };
+  lead_phone_link: 'tel:+19545550177', tested: 1,
+  // Fields of a tailored follow-up (event hgs_followup, see lib/followups.ts).
+  greeting: 'Hi Sam,', preheader: 'Worth 20 seconds of your time?', p1: 'Floating this back up in case it got buried. There\'s no tap-to-call button, so people on their phone have to copy your number by hand. So I built a quick concept of a new site for Sample Plumbing Co, using your own services and photos:',
+  p2: '', close: 'Worth 20 seconds of your time?', step: 1, state: 'unseen', kind: 'preview', variant: 'unseen-1', followup_by: 'site' };
 
 export const POST: APIRoute = async ({ request, locals, redirect }) => {
   const e = env(locals);
@@ -38,6 +42,28 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     const on = f.get('on') === '1';
     await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_lead_email', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(on ? '1' : '0').run();
     return back(on ? 'Preview requests now email the owner.' : 'Preview requests are saved but not emailed.');
+  }
+  if (action === 'followups') {
+    await ensureFollowups(db);
+    const cur = await followSettings(db);
+    if (!cur.ready) return back('Follow-ups can\'t be switched on yet: the email step for them isn\'t in the HighLevel HGS workflow.', 'sent');
+    const on = f.get('on') === '1';
+    const per = Math.max(1, Math.min(60, Number(str(f.get('per_day'))) || cur.per_day));
+    await saveFollowSettings(db, { on, per_day: per });
+    return back(on ? `Follow-ups on: up to ${per} a day, weekdays 10 to 4.` : 'Follow-ups off. Nothing more will be sent on its own.', 'sent');
+  }
+  // Set once, after the "hgs_followup" email step exists in the HGS workflow in HighLevel. Without it the switch stays locked.
+  if (action === 'followups_ready') {
+    const yes = str(f.get('confirm')) === 'highlevel-step-added';
+    await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_followups_ready', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(yes ? '1' : '0').run();
+    if (!yes) await saveFollowSettings(db, { on: false, per_day: (await followSettings(db)).per_day });
+    return back(yes ? 'Follow-ups can now be switched on.' : 'Follow-ups locked and off.', 'sent');
+  }
+  if (action === 'fu_stop' || action === 'fu_resume') {
+    await ensureFollowups(db);
+    const id = Number(str(f.get('id')));
+    if (id) await db.prepare(`UPDATE hgs_prospects SET fu_stop = ? WHERE business_id = ?`).bind(action === 'fu_stop' ? 'stopped by Charles' : null, id).run();
+    return back(action === 'fu_stop' ? 'No more follow-ups for that business.' : 'Follow-ups resumed for that business.', 'sent');
   }
   if (action === 'sample') { const ok = await hgsPost(db, 'hgs_sample', SAMPLE); return back(ok ? 'Sample sent to HighLevel.' : 'Couldn\'t reach HighLevel. Check the webhook URL.'); }
   // Each preview reads the business's website, so keep batches small.

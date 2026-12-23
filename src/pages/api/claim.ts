@@ -27,5 +27,9 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
   const row = await e.DB.prepare(`INSERT INTO claims (business_id, name, role, email, phone, note, domain_match, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending') RETURNING id`)
     .bind(b.id, name, role, email, phone, note, domainMatch).first<{ id: number }>();
   if (row) await applyClaim(e, row.id, b, { name, email }, v);
+  // Couldn't be confirmed, and this listing can be confirmed with the county receipt number: straight back to the form with
+  // that one field asked for, instead of a notice on the listing and a link to find. (Nothing personal goes in the address.)
+  if (v.outcome === 'unconfirmed' && b.btr_account && !/another person already manages|can't receive mail|too many/.test(v.why))
+    return redirect(`/claim/${slug}?need=${v.why === WRONG_NUMBER ? 'recheck' : 'number'}`, 303);
   return redirect(`/business/${slug}?sent=${v.outcome === 'verified' ? 'claim-verified' : v.outcome === 'manager' ? 'claim-link' : v.why === WRONG_NUMBER ? 'claim-number' : 'claim-how'}`, 303);
 };

@@ -5,6 +5,7 @@
  */
 import { CITY_NAMES, categoryLabel } from './shared';
 import { ensureHgs, hgsPost, hgsWebhook, topPitch, ISSUES, cleanEmail, emailFits, BIG_NAMES, mailServer, checkSite, scoreOf } from './hgs';
+import { siteFollowsUp, ensureFollowups } from './followups';
 import { grabSite, type SiteData, type Service } from './sitegrab';
 import { subcatOf } from './subcats';
 
@@ -143,11 +144,18 @@ export function outreachCopy(kind: 'preview' | 'site_down', name: string, parked
 }
 
 /**
+ * When the tailored follow-ups (lib/followups.ts) are switched on, the first email tells HighLevel not to send its own
+ * fixed follow-up three days later: `followup_by` says who follows up, and the fixed follow-up text is left empty.
+ */
+const NO_BUILT_IN_FOLLOWUP = { followup: '', followup_close: '', followup_by: 'site' };
+
+/**
  * Sends the "your website is down" note. The site has already failed two nightly checks 12+ hours apart; it is checked
  * once more right here, and nothing is sent unless it is still down. The link opens a plain note, not a preview.
  */
 export async function sendSiteDown(env: Env, businessId: number): Promise<'sent' | 'no_email' | 'duplicate' | 'failed' | 'recovered'> {
   const db = env.DB;
+  await ensureFollowups(db);
   const r = await db.prepare(`SELECT h.*, b.name, b.city_slug, b.category, b.phone, b.website, b.contact_email FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE h.business_id = ?`).bind(businessId).first<any>();
   if (!r || !r.website || r.site_status !== 'dead') return 'failed';
   const now = await checkSite(r.final_url ?? r.website);
@@ -170,21 +178,23 @@ export async function sendSiteDown(env: Env, businessId: number): Promise<'sent'
   if (!token) return 'failed';
   const site = env.SITE_URL.replace(/\/$/, '');
   const name = displayName(r.name);
+  const own = await siteFollowsUp(db);
   const ok = await hgsPost(db, 'hgs_preview', {
     email, first_name: r.first_name ?? '', business_name: name, city: r.city_slug ? CITY_NAMES[r.city_slug] : 'Broward', category: categoryLabel(r.category),
     phone: r.phone ?? '', website: r.website ?? '', preview_url: `${site}/p/${token}`, problem: topPitch(now.issues),
     problems: now.issues.map((i) => ISSUES[i]?.label ?? i).join(', '), has_website: 'yes', kind: 'site_down',
-    ...outreachCopy('site_down', name, now.issues.includes('parked')),
+    ...outreachCopy('site_down', name, now.issues.includes('parked')), ...(own ? NO_BUILT_IN_FOLLOWUP : {}),
     tags: ['hgs-preview', 'hgs-site-down', 'broward-prospect'],
   });
   if (!ok) return 'failed';
-  await db.prepare(`UPDATE hgs_prospects SET sent_at = datetime('now'), email = ?, picked_at = COALESCE(picked_at, datetime('now')) WHERE business_id = ?`).bind(email, businessId).run();
+  await db.prepare(`UPDATE hgs_prospects SET sent_at = datetime('now'), email = ?, picked_at = COALESCE(picked_at, datetime('now')), sent_kind = 'site_down', fu_hl = ? WHERE business_id = ?`).bind(email, own ? 0 : 1, businessId).run();
   return 'sent';
 }
 
 /** Sends a built preview through HighLevel (or, for a site that is down, the note about that). Never sends twice to the same inbox. */
 export async function sendPreview(env: Env, businessId: number): Promise<'sent' | 'no_email' | 'duplicate' | 'failed' | 'thin' | 'recovered'> {
   const db = env.DB;
+  await ensureFollowups(db);
   const r = await db.prepare(`SELECT h.*, b.name, b.city_slug, b.category, b.subtype, b.phone, b.website, b.contact_email FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE h.business_id = ?`).bind(businessId).first<any>();
   if (r?.site_status === 'dead') return sendSiteDown(env, businessId);
   if (!r?.token) return 'failed';
@@ -199,15 +209,16 @@ export async function sendPreview(env: Env, businessId: number): Promise<'sent' 
   if (already) return 'duplicate';
   const issues: string[] = JSON.parse(r.issues ?? '[]');
   const site = env.SITE_URL.replace(/\/$/, '');
+  const own = await siteFollowsUp(db);
   const ok = await hgsPost(db, 'hgs_preview', {
     email, first_name: r.first_name ?? '', business_name: displayName(r.name), city: r.city_slug ? CITY_NAMES[r.city_slug] : 'Broward', category: categoryLabel(r.category),
     phone: r.phone ?? '', website: r.website ?? '', preview_url: `${site}/p/${r.token}`, problem: topPitch(issues),
     problems: issues.map((i) => ISSUES[i]?.label ?? i).join(', '), has_website: r.site_status === 'none' ? 'no' : 'yes', kind: 'preview',
-    ...outreachCopy('preview', displayName(r.name)),
+    ...outreachCopy('preview', displayName(r.name)), ...(own ? NO_BUILT_IN_FOLLOWUP : {}),
     tags: ['hgs-preview', 'broward-prospect'],
   });
   if (!ok) return 'failed';
-  await db.prepare(`UPDATE hgs_prospects SET sent_at = datetime('now'), email = ? WHERE business_id = ?`).bind(email, businessId).run();
+  await db.prepare(`UPDATE hgs_prospects SET sent_at = datetime('now'), email = ?, sent_kind = 'preview', fu_hl = ? WHERE business_id = ?`).bind(email, own ? 0 : 1, businessId).run();
   return 'sent';
 }
 

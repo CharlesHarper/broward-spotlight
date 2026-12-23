@@ -13,6 +13,8 @@ if (b0.slug !== Astro.params.slug) return Astro.redirect(`/claim/${b0.slug}`, 30
 const b = (await db.prepare(`SELECT b.*, ${CARD_EXTRAS} FROM businesses b WHERE b.id = ?`).bind(b0.id).first<Business>())!;
 let site: string | null = null;
 try { site = b.website ? new URL(b.website).hostname.replace(/^www\./, '') : null; } catch {}
+// Sent back here by the claim check: nothing could be matched ("number"), or the receipt number didn't match ("recheck").
+const need = b.btr_account && !b.claimed ? Astro.url.searchParams.get('need') : null;
 const perks = [
   ['phone', 'Your phone, website and hours', 'Shown on your listing so customers can reach you in one tap.'],
   ['check', 'The Owner verified check', 'Customers see the listing is run by the real business.'],
@@ -40,6 +42,8 @@ const perks = [
         </section>
         <form method="post" action="/api/claim" class="panel stack" id="claim-form">
           <h2>Your details</h2>
+          {need === 'number' && <p class="notice notice-warn" role="status"><b>One more thing and you're in.</b> We couldn't match your email or phone to {b.name} automatically, so nothing was changed. Fill this in once more and add the <b>Receipt # or Account #</b> from your Broward County business tax receipt. That confirms you on the spot.{site && <> An email address at <b>@{site}</b> works too.</>}</p>}
+          {need === 'recheck' && <p class="notice notice-warn" role="status"><b>That number didn't match.</b> It isn't the one the county has on file for {b.name}, so nothing was changed. Check the Receipt # or Account # on this year's Broward County business tax receipt and try once more.</p>}
           <input type="hidden" name="slug" value={b.slug} />
           <BotFields />
           <label class="field"><span>Your name</span><input name="name" required maxlength="80" autocomplete="name" /></label>
@@ -53,8 +57,8 @@ const perks = [
           </label>
           <label class="field"><span>Phone</span><input name="phone" type="tel" required autocomplete="tel" /></label>
           {b.btr_account && (
-            <label class="field"><span>Receipt # or Account # from your Broward County business tax receipt{site ? ' (optional)' : ''}</span>
-              <input name="receipt" maxlength="40" autocomplete="off" placeholder="For example 315-123456" />
+            <label class="field"><span>Receipt # or Account # from your Broward County business tax receipt{site && !need ? ' (optional)' : ''}</span>
+              <input name="receipt" maxlength="40" autocomplete="off" placeholder="For example 315-123456" required={!!need && !site} style={need ? 'border-color:var(--spot,#e0a100);box-shadow:0 0 0 3px rgba(224,161,0,.25)' : undefined} />
               <small>It's printed on the receipt the county issues your business each year. {site ? 'If your email can\'t be matched, this confirms you on the spot.' : 'It confirms you on the spot.'} It is used for this check only and never shown on your listing.</small>
             </label>
           )}

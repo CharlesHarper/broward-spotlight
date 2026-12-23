@@ -1,15 +1,21 @@
 // What a real person does on their preview website.
 //
 // A link "open" says very little: email security scanners fetch every link in a message, so a preview can show dozens of
-// opens with no person behind them. This records what only a person does: the page stays on screen for a few seconds AND
-// there is real input (a touch, a key, mouse movement, the scroll wheel). From then on it keeps, per visit, how long the page
-// was actually being looked at, how far down they got, which parts they reached, and what they tapped.
+// opens with no person behind them. This records, per visit, how long the page was actually being looked at, how far down
+// they got, which parts they reached, and what they tapped. A visit only starts being recorded after real input (a touch, a
+// key, mouse movement, the scroll wheel) and a few seconds on screen.
+//
+// That alone is not enough: the better scanners open the link in a real browser and move the mouse (see lib/visitor.ts).
+// So every recorded visit is then judged person or scanner, and only people count toward the numbers, the call list, the
+// alert to Charles and the follow-up emails. Scanner visits are kept, marked, and shown as ignored.
 //
 // Privacy: no cookies, no IP addresses, no device fingerprint, nothing personal. A visit is a random id kept in the tab's
-// own session storage, which is gone when the tab closes. Charles's own views (?me=1) never load the script.
+// own session storage, which is gone when the tab closes; the only thing kept about the connection is the name of the
+// network it came in on (a carrier or company name). Charles's own views (?me=1) never load the script.
 import { ghl } from './util';
 import { CITY_NAMES } from './shared';
 import type { PreviewRow } from './previewlive';
+import { scannerReason, type Net, type NetKind, type VisitFacts } from './visitor';
 
 export const ACT_SECTIONS = ['services', 'about', 'work', 'reviews', 'contact', 'offer'] as const;
 export const ACT_TAPS = ['yes', 'email', 'call', 'form_sent', 'chat_msg', 'form', 'chat', 'quote', 'service', 'photos', 'menu', 'link'] as const;
@@ -26,12 +32,19 @@ export async function ensureActivity(db: D1Database) {
   await db.prepare(`CREATE TABLE IF NOT EXISTS hgs_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, business_id INTEGER NOT NULL, vid TEXT NOT NULL,
     started_at TEXT NOT NULL DEFAULT (datetime('now')), last_at TEXT NOT NULL DEFAULT (datetime('now')), secs INTEGER NOT NULL DEFAULT 0, depth INTEGER NOT NULL DEFAULT 0,
     sections TEXT, taps TEXT, device TEXT, hits INTEGER NOT NULL DEFAULT 1, UNIQUE (business_id, vid))`).run();
-  for (const col of ['act_visits INTEGER', 'act_secs INTEGER', 'act_depth INTEGER', 'act_taps TEXT', 'act_sections TEXT', 'act_device TEXT', 'act_last_at TEXT', 'act_alert_at TEXT'])
+  for (const col of ['act_visits INTEGER', 'act_secs INTEGER', 'act_depth INTEGER', 'act_taps TEXT', 'act_sections TEXT', 'act_device TEXT', 'act_last_at TEXT', 'act_alert_at TEXT', 'act_scans INTEGER', 'act_scan_opens INTEGER'])
     await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN ${col}`).run().catch(() => {});
+  // Person or scanner: the network a visit came in on, its first real input, and (when it is a scanner) why.
+  for (const col of ['net TEXT', 'net_kind TEXT', 'sig TEXT', 'scan TEXT'])
+    await db.prepare(`ALTER TABLE hgs_activity ADD COLUMN ${col}`).run().catch(() => {});
   ready.add(db);
 }
 
-export interface Activity { visits: number; secs: number; depth: number; taps: Taps; sections: string[]; device: string | null; last_at: string | null }
+/**
+ * `visits` and everything after it describe people only. `scans` is how many scanner visits were set aside, and `scanOpens`
+ * how many of those were also counted as link opens (scanners on security networks never are; see the preview page).
+ */
+export interface Activity { visits: number; secs: number; depth: number; taps: Taps; sections: string[]; device: string | null; last_at: string | null; scans?: number; scanOpens?: number }
 
 const parse = <T>(s: unknown, fallback: T): T => { try { const v = JSON.parse(String(s ?? '')); return v && typeof v === 'object' ? v : fallback; } catch { return fallback; } };
 
@@ -39,7 +52,52 @@ const parse = <T>(s: unknown, fallback: T): T => { try { const v = JSON.parse(St
 export function activityOf(row: Record<string, any>): Activity | null {
   if (!row || !(Number(row.act_visits) > 0)) return null;
   return { visits: Number(row.act_visits), secs: Number(row.act_secs) || 0, depth: Number(row.act_depth) || 0, taps: parse<Taps>(row.act_taps, {}),
-    sections: parse<string[]>(row.act_sections, []), device: row.act_device ?? null, last_at: row.act_last_at ?? null };
+    sections: parse<string[]>(row.act_sections, []), device: row.act_device ?? null, last_at: row.act_last_at ?? null, scans: Number(row.act_scans) || 0 };
+}
+
+const ms = (t: string | null | undefined) => (t ? Date.parse(String(t).replace(' ', 'T') + 'Z') : NaN);
+
+/**
+ * Judges every visit to one preview (person or scanner), saves the verdicts, and rebuilds the prospect's summary from the
+ * people only. Run after every update, because a verdict can change as a visit goes on: someone who clicks two minutes
+ * after the email arrives looks like a scanner for the first half minute and like a person after that.
+ */
+export async function summarize(db: D1Database, businessId: number, sentAt: string | null): Promise<Activity> {
+  const { results } = await db.prepare(`SELECT id, started_at, secs, depth, sections, taps, device, last_at, net_kind, sig, scan FROM hgs_activity WHERE business_id = ? ORDER BY last_at DESC, id DESC`).bind(businessId).all<any>();
+  const sent = ms(sentAt);
+  const facts: VisitFacts[] = results.map((v: any) => ({ afterSend: Number.isFinite(sent) ? Math.round((ms(v.started_at) - sent) / 1000) : null, secs: v.secs, depth: v.depth,
+    device: v.device, sig: v.sig, netKind: (v.net_kind ?? null) as NetKind | null, startedMs: ms(v.started_at) }));
+  const sum: Activity = { visits: 0, secs: 0, depth: 0, taps: {}, sections: [], device: null, last_at: null, scans: 0, scanOpens: 0 };
+  const changed: D1PreparedStatement[] = [];
+  results.forEach((v: any, i: number) => {
+    const why = scannerReason(facts[i], facts);
+    if ((v.scan ?? null) !== why) changed.push(db.prepare(`UPDATE hgs_activity SET scan = ? WHERE id = ?`).bind(why, v.id));
+    if (why) { sum.scans!++; if (why !== 'net' && why !== 'relay') sum.scanOpens!++; return; }
+    sum.visits++; sum.secs += v.secs; sum.depth = Math.max(sum.depth, v.depth);
+    if (!sum.last_at) { sum.last_at = v.last_at; sum.device = v.device; }
+    for (const x of parse<string[]>(v.sections, [])) if (!sum.sections.includes(x)) sum.sections.push(x);
+    const t = parse<Taps>(v.taps, {});
+    for (const k of ACT_TAPS) if (t[k]) sum.taps[k] = Math.min(MAX_TAPS * 5, (sum.taps[k] ?? 0) + t[k]!);
+  });
+  if (changed.length) await db.batch(changed);
+  await db.prepare(`UPDATE hgs_prospects SET act_visits = ?, act_secs = ?, act_depth = ?, act_taps = ?, act_sections = ?, act_device = ?, act_last_at = ?, act_scans = ?, act_scan_opens = ? WHERE business_id = ?`)
+    .bind(sum.visits, sum.secs, sum.depth, JSON.stringify(sum.taps), JSON.stringify(sum.sections), sum.device, sum.last_at, sum.scans, sum.scanOpens, businessId).run();
+  return sum;
+}
+
+/**
+ * One time (Dec 23, 2026): the visits recorded before scanners were told apart from people are judged again, and an alert
+ * that went out for a scanner is cleared so the first real visitor still triggers one.
+ */
+export async function rejudgeOnce(db: D1Database) {
+  if (await db.prepare(`SELECT 1 FROM import_state WHERE key = 'hgs_act_rejudged_1'`).first().catch(() => 1)) return;
+  await ensureActivity(db);
+  const { results } = await db.prepare(`SELECT DISTINCT a.business_id, h.sent_at FROM hgs_activity a JOIN hgs_prospects h ON h.business_id = a.business_id`).all<{ business_id: number; sent_at: string | null }>();
+  for (const r of results) {
+    const sum = await summarize(db, r.business_id, r.sent_at);
+    if (!sum.visits || !clearInterest(sum)) await db.prepare(`UPDATE hgs_prospects SET act_alert_at = NULL WHERE business_id = ?`).bind(r.business_id).run();
+  }
+  await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_act_rejudged_1', datetime('now')) ON CONFLICT(key) DO NOTHING`).run();
 }
 
 const TAP_WORDS: Record<(typeof ACT_TAPS)[number], string> = {
@@ -79,7 +137,7 @@ const int = (v: unknown, max: number) => Math.max(0, Math.min(max, Math.floor(Nu
  *   counted  the update was saved as (part of) a real visit
  *   alerted  this update is the one that told Charles
  */
-export async function recordActivity(e: Env, r: PreviewRow, raw: string, ua: string): Promise<{ ok: boolean; counted: boolean; alerted: boolean; why?: string }> {
+export async function recordActivity(e: Env, r: PreviewRow, raw: string, ua: string, net?: Net): Promise<{ ok: boolean; counted: boolean; alerted: boolean; why?: string }> {
   const no = (why: string) => ({ ok: true, counted: false, alerted: false, why });
   if (raw.length > MAX_BODY) return no('too big');
   const j = parse<Record<string, any>>(raw, {});
@@ -99,6 +157,7 @@ export async function recordActivity(e: Env, r: PreviewRow, raw: string, ua: str
   const taps: Taps = {};
   for (const k of ACT_TAPS) { const n = int(j.taps?.[k], MAX_TAPS); if (n) taps[k] = n; }
   const device = j.w === 'p' ? 'p' : 'c';
+  const sig = ['t', 'm', 'k', 'w'].includes(j.g) ? String(j.g) : null;
 
   const db = e.DB;
   await ensureActivity(db);
@@ -114,41 +173,33 @@ export async function recordActivity(e: Env, r: PreviewRow, raw: string, ua: str
   } else {
     const n = await db.prepare(`SELECT COUNT(*) AS n FROM hgs_activity WHERE business_id = ?`).bind(r.business_id).first<{ n: number }>();
     if ((n?.n ?? 0) >= MAX_VISITS) return no('prospect is full');
-    await db.prepare(`INSERT INTO hgs_activity (business_id, vid, secs, depth, sections, taps, device) VALUES (?, ?, ?, ?, ?, ?, ?)
+    await db.prepare(`INSERT INTO hgs_activity (business_id, vid, secs, depth, sections, taps, device, net, net_kind, sig) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(business_id, vid) DO UPDATE SET secs = MAX(secs, excluded.secs), depth = MAX(depth, excluded.depth), hits = hits + 1, last_at = datetime('now')`)
-      .bind(r.business_id, vid, secs, depth, JSON.stringify(sections), JSON.stringify(taps), device).run();
+      .bind(r.business_id, vid, secs, depth, JSON.stringify(sections), JSON.stringify(taps), device, net?.org || null, net?.kind ?? null, sig).run();
   }
 
-  // The prospect's running summary, rebuilt from its visits (there are at most MAX_VISITS of them).
-  const { results } = await db.prepare(`SELECT secs, depth, sections, taps, device, last_at FROM hgs_activity WHERE business_id = ? ORDER BY last_at DESC, id DESC`).bind(r.business_id).all<any>();
-  const sum: Activity = { visits: results.length, secs: 0, depth: 0, taps: {}, sections: [], device: results[0]?.device ?? device, last_at: results[0]?.last_at ?? null };
-  for (const v of results) {
-    sum.secs += v.secs; sum.depth = Math.max(sum.depth, v.depth);
-    for (const x of parse<string[]>(v.sections, [])) if (!sum.sections.includes(x)) sum.sections.push(x);
-    const t = parse<Taps>(v.taps, {});
-    for (const k of ACT_TAPS) if (t[k]) sum.taps[k] = Math.min(MAX_TAPS * 5, (sum.taps[k] ?? 0) + t[k]!);
-  }
-  await db.prepare(`UPDATE hgs_prospects SET act_visits = ?, act_secs = ?, act_depth = ?, act_taps = ?, act_sections = ?, act_device = ?, act_last_at = ? WHERE business_id = ?`)
-    .bind(sum.visits, sum.secs, sum.depth, JSON.stringify(sum.taps), JSON.stringify(sum.sections), sum.device, sum.last_at, r.business_id).run();
+  // Person or scanner, for this visit and its neighbours, and the prospect's summary rebuilt from the people only.
+  const sum = await summarize(db, r.business_id, r.sent_at);
+  const mine = await db.prepare(`SELECT scan FROM hgs_activity WHERE business_id = ? AND vid = ?`).bind(r.business_id, vid).first<{ scan: string | null }>();
 
   // Tell Charles once per prospect, the moment a real person shows clear interest. Claiming the alert first (one UPDATE that
   // only one request can win) keeps two updates landing together from both sending it.
   let alerted = false;
-  if (clearInterest(sum)) {
+  if (sum.visits > 0 && clearInterest(sum)) {
     const won = await db.prepare(`UPDATE hgs_prospects SET act_alert_at = datetime('now') WHERE business_id = ? AND act_alert_at IS NULL`).bind(r.business_id).run();
     if ((won.meta?.changes ?? 0) === 1) {
       const site = e.SITE_URL.replace(/\/$/, '');
       const city = r.city_slug && CITY_NAMES[r.city_slug] ? CITY_NAMES[r.city_slug] : 'Broward County';
       const best = r.wants_phone || r.phone || r.site_phone || '';
       alerted = await ghl(e, 'hgs_preview_interest', { name: r.name, email: (r.email ?? '').toLowerCase(), phone: best, business_name: r.name,
-        interest: `Someone is looking at the preview website for ${r.name}: ${describeActivity(sum, false).join(', ')}. Counted as a person because the page stayed on screen and was touched or scrolled, which email link scanners don't normally do. Good time to call.`,
+        interest: `Someone is looking at the preview website for ${r.name}: ${describeActivity(sum, false).join(', ')}. Counted as a person, not an email scanner: it did not come from a security or hosting network, it was not one of several opening at once, and it stayed longer than a scanner does. Good time to call.`,
         target: `${city} · best number: ${best || 'none on file'} · preview: ${site}/p/${r.token}?me=1`,
         tags: ['hgs-interest', 'hgs-real-visit'] });
       // HighLevel didn't take it: free the alert so the next update tries again.
       if (!alerted) await db.prepare(`UPDATE hgs_prospects SET act_alert_at = NULL WHERE business_id = ?`).bind(r.business_id).run().catch(() => {});
     }
   }
-  return { ok: true, counted: true, alerted };
+  return { ok: true, counted: !mine?.scan, alerted, why: mine?.scan ? `scanner: ${mine.scan}` : undefined };
 }
 
 /**
@@ -175,19 +226,23 @@ export function trackerScript(token: string): string {
     if(d>100)d=100;
     if(d>st.d){st.d=d;dirty=true;}
   }
-  function active(){
+  function active(g){
     lastActive=Date.now();
-    if(!human){human=true;st.s+=Math.min(pre,30);dirty=true;depth();}
+    if(!human){human=true;if(!st.g)st.g=(typeof g==='string'&&g)||'m';st.s+=Math.min(pre,30);dirty=true;depth();}
   }
-  function moved(){if(++moves>=4)active();}
+  function kind(ev){return ev&&ev.pointerType==='touch'?'t':'m';}
+  function moved(ev){if(++moves>=4)active(kind(ev));}
   var opt={passive:true};
   window.addEventListener('pointermove',moved,opt);
   window.addEventListener('mousemove',moved,opt);
-  ['pointerdown','touchstart','keydown','wheel'].forEach(function(n){window.addEventListener(n,active,opt);});
+  window.addEventListener('pointerdown',function(ev){active(kind(ev));},opt);
+  window.addEventListener('touchstart',function(){active('t');},opt);
+  window.addEventListener('keydown',function(){active('k');},opt);
+  window.addEventListener('wheel',function(){active('w');},opt);
   window.addEventListener('scroll',function(){depth();if(human)lastActive=Date.now();},opt);
   function send(leaving){
     if(!human||st.s<3||!dirty||sends>=80)return;
-    var body=JSON.stringify({t:T,v:st.v,ts:st.t0,h:1,s:st.s,d:st.d,sec:st.sec,taps:st.taps,w:(window.innerWidth||0)<=760?'p':'c'});
+    var body=JSON.stringify({t:T,v:st.v,ts:st.t0,h:1,s:st.s,d:st.d,sec:st.sec,taps:st.taps,g:st.g||'',w:(window.innerWidth||0)<=760?'p':'c'});
     sends++;sentAt=Date.now();dirty=false;save();
     try{if(leaving&&navigator.sendBeacon){navigator.sendBeacon('/api/p/act',body);return;}}catch(e){}
     try{fetch('/api/p/act',{method:'POST',headers:{'content-type':'text/plain'},body:body,keepalive:true})['catch'](function(){});}catch(e){}

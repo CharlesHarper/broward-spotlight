@@ -8,7 +8,7 @@
 //   Reports      fixed automatically when the fix is safe (home address, an auto-matched website or phone that's wrong),
 //                otherwise handed to the owner in their editor with a sign-in link
 import { checkWebsite, digits10, nameKey, siteHost, vetSubmission, SHARED_HOST } from './vet';
-import { mailServer } from './hgs';
+import { mailServer, FREE_MAIL } from './hgs';
 import { loginLink } from './owner';
 import { inSendingHours } from './sendhours';
 import { ensureWhere } from './db';
@@ -51,9 +51,27 @@ export function receiptMatches(given: string | null | undefined, b: { btr_accoun
   }
   return known.has(typed);
 }
-export type ClaimVerdict = { outcome: 'verified' | 'manager' | 'unconfirmed'; why: string };
+export type ClaimVerdict = { outcome: 'verified' | 'manager' | 'unconfirmed'; why: string; words?: { subject?: string; details?: string } };
 
 /** Decide a claim. Never grants anything itself. */
+const NAME_FILLER = new Set(['the', 'and', 'for', 'inc', 'llc', 'corp', 'ltd', 'company', 'services', 'service', 'group', 'florida', 'broward', 'south', 'north', 'miami', 'lauderdale', 'usa']);
+/**
+ * Does the email address carry most of the business name? "info@top-car.miami" for Top Car Performance, or
+ * "kissesgrooming@gmail.com" for Kisses Dog Grooming. At a domain of its own, two of the name's own words in the domain are
+ * enough. In a free mailbox anyone can open (Gmail and the like) the part before the @ has to hold more of the name.
+ * Either way the words found must be at least half of the name's own words. This only ever gives manage-only access.
+ */
+export function emailCarriesName(email: string, name: string): boolean {
+  const [local = '', domain = ''] = email.toLowerCase().split('@');
+  const words = [...new Set(nameKey(name).split(' ').filter((w) => w.length >= 3 && !NAME_FILLER.has(w)))];
+  if (words.length < 2) return false;
+  const free = FREE_MAIL.test(email.toLowerCase());
+  const hay = sq(free ? local : domain.split('.').slice(-2)[0] ?? '');
+  const hits = words.filter((w) => hay.includes(w));
+  const letters = hits.reduce((n, w) => n + w.length, 0);
+  return hits.length >= 2 && hits.length * 2 >= words.length && letters >= (free ? 10 : 6);
+}
+
 export async function decideClaim(e: E, b: ClaimBiz, c: { name: string; email: string; phone: string; receipt?: string | null }): Promise<ClaimVerdict> {
   const email = c.email.toLowerCase();
   const host = siteHost(b.website);
@@ -89,6 +107,7 @@ export async function decideClaim(e: E, b: ClaimBiz, c: { name: string; email: s
   if (shared.length >= 2 || (person.length >= 2 && holder.has(person[person.length - 1]) && person[person.length - 1].length >= 4)) return { outcome: 'manager', why: 'the name matches the owner on the public record' };
   const biz = sq(b.name);
   if (biz.length >= 6 && (sq(email.split('@')[0]).includes(biz) || sq(email.split('@')[1].split('.')[0]).includes(biz))) return { outcome: 'manager', why: 'the email address carries the business name' };
+  if (emailCarriesName(email, b.name)) return { outcome: 'manager', why: 'the email address carries most of the business name' };
   return { outcome: 'unconfirmed', why: typedNumber && b.btr_account ? WRONG_NUMBER : NO_MATCH };
 }
 
@@ -96,7 +115,7 @@ export async function decideClaim(e: E, b: ClaimBiz, c: { name: string; email: s
 export async function applyClaim(e: E, claimId: number, b: ClaimBiz, c: { name: string; email: string }, v: ClaimVerdict) {
   await ensureAutopilot(e.DB);
   if (v.outcome === 'verified') await grantOwnership(e, b.id, c.email.toLowerCase(), c.name);
-  else if (v.outcome === 'manager') { await grantAccess(e, b.id, c.email.toLowerCase(), c.name); await stopInviteReminders(e, b.id); }
+  else if (v.outcome === 'manager') { await grantAccess(e, b.id, c.email.toLowerCase(), c.name, v.words); await stopInviteReminders(e, b.id); }
   await e.DB.prepare(`UPDATE claims SET status = ?, auto = ? WHERE id = ?`).bind(v.outcome === 'unconfirmed' ? 'rejected' : 'approved', `${v.outcome}: ${v.why}`, claimId).run();
   if (v.outcome !== 'unconfirmed') await e.DB.prepare(`UPDATE claims SET status = 'rejected', auto = COALESCE(auto, 'closed: another claim on this listing was accepted') WHERE business_id = ? AND status = 'pending' AND id != ?`).bind(b.id, claimId).run();
 }
@@ -276,6 +295,28 @@ export async function sweepQueues(e: E) {
   if (!(await db.prepare(`SELECT 1 FROM import_state WHERE key = 'autopilot_legacy_claims'`).first())) {
     await db.prepare(`UPDATE claims SET status = 'pending', auto = NULL WHERE status = 'rejected' AND auto = ?1 AND created_at < '2026-12-12 16:24:00' AND created_at > '2026-12-12 14:00:00'`).bind(`unconfirmed: ${NO_MATCH}`).run();
     await db.prepare(`INSERT INTO import_state (key, value) VALUES ('autopilot_legacy_claims', datetime('now')) ON CONFLICT(key) DO NOTHING`).run();
+  }
+  // One time (Dec 23, 2026): claims turned away in the last 14 days are looked at again under the rule added that day (an
+  // email address that carries most of the business name). Only for listings nobody has got into since, newest claim per
+  // listing. Anyone it now confirms gets the usual sign-in link with a line saying their claim was looked at again. A claim
+  // it still can't confirm is left exactly as it was. Waits for daytime, so the email doesn't land at night.
+  if (inSendingHours() && !(await db.prepare(`SELECT 1 FROM import_state WHERE key = 'claims_rejudged_1'`).first())) {
+    const { results: old } = await db.prepare(`SELECT c.id, c.business_id, c.name, c.email, c.phone FROM claims c JOIN businesses b ON b.id = c.business_id
+      WHERE c.status = 'rejected' AND c.auto = ?1 AND c.created_at >= datetime('now', '-14 days') AND b.claimed = 0 AND COALESCE(b.owner_email, '') = '' AND b.status = 'active'
+      ORDER BY c.id DESC LIMIT 20`).bind(`unconfirmed: ${NO_MATCH}`).all<{ id: number; business_id: number; name: string; email: string; phone: string }>();
+    const seen = new Set<number>();
+    for (const c of old) {
+      if (seen.has(c.business_id)) continue;
+      seen.add(c.business_id);
+      const b = await db.prepare(`SELECT ${CLAIM_COLS} FROM businesses WHERE id = ?`).bind(c.business_id).first<ClaimBiz>();
+      if (!b || b.claimed || b.owner_email) continue;
+      const v = await decideClaim(e, b, c).catch(() => null);
+      if (!v || v.outcome === 'unconfirmed') continue;
+      await applyClaim(e, c.id, b, c, { ...v, words: { subject: `Your claim for ${b.name} on Broward Spotlight is confirmed`,
+        details: `We looked again at your claim for ${b.name} and could confirm it from your email address, so there is nothing more you need to send us.` } });
+      claims++;
+    }
+    await db.prepare(`INSERT INTO import_state (key, value) VALUES ('claims_rejudged_1', datetime('now')) ON CONFLICT(key) DO NOTHING`).run();
   }
   const { results: C } = await db.prepare(`SELECT c.id, c.business_id, c.name, c.email, c.phone FROM claims c WHERE c.status = 'pending' ORDER BY c.id LIMIT 20`).all<{ id: number; business_id: number; name: string; email: string; phone: string }>();
   for (const c of C) {

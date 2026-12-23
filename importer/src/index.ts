@@ -34,6 +34,7 @@ import { matchAlcoholLicenses, ALCOHOL_MATCH_VERSION } from '../../src/lib/alcoh
 import { sweepQueues, announceUpdates } from '../../src/lib/autopilot';
 import { queueSocial } from '../../src/lib/social';
 import { hgsAutopilot } from '../../src/lib/hgspreview';
+import { runFollowups } from '../../src/lib/followups';
 
 const BATCH = 80;
 const UA = 'BrowardSpotlightImporter/1.0 (+https://browardspotlight.com/how-it-works)';
@@ -507,6 +508,11 @@ async function routine(env: Env) {
     const a = await hgsAutopilot(env, 4);
     if (a.read) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('hgs-autopilot', datetime('now'), datetime('now'), ?, ?, ?)`).bind(a.read, a.kept, a.note.slice(0, 500)).run();
   } catch (e) { console.log('hgs autopilot failed', String(e)); }
+  // Follow-ups to preview recipients, written for what each one did with their preview (only when switched on in admin).
+  try {
+    const f = await runFollowups(env, 5);
+    if (f.read) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('hgs-followups', datetime('now'), datetime('now'), ?, ?, ?)`).bind(f.read, f.kept, f.note.slice(0, 400)).run();
+  } catch (e) { console.log('hgs follow-ups failed', String(e)); }
   // Listings people added that couldn't be confirmed at the time: look again once a day.
   try {
     const v = await recheckUnverified(env.DB);

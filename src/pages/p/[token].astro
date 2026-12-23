@@ -8,6 +8,7 @@ import type { SiteData } from '../../lib/sitegrab';
 import { previewServices, tradeDefaults, previewProblemsFor, displayName } from '../../lib/hgspreview';
 import { liveFor, maskEmail, leadEmailOn } from '../../lib/previewlive';
 import { trackerScript } from '../../lib/previewact';
+import { networkOf, openIsScanner } from '../../lib/visitor';
 
 // A concept website for one prospect, made by Harper Growth Systems. Clearly labeled as a preview. The form and the chat work:
 // once the preview was sent to the business, a request lands in their own inbox (see lib/previewlive.ts).
@@ -20,13 +21,19 @@ const r = /^[a-f0-9]{20}$/.test(t) ? await db.prepare(`SELECT h.*, b.name, b.cit
   FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE h.token = ?`).bind(t).first<any>() : null;
 if (!r || (r.picked_at && Date.parse(r.picked_at.replace(' ', 'T') + 'Z') < Date.now() - 60 * 864e5)) return new Response('This preview link has expired.', { status: 404 });
 
-// Count real visits. Link scanners and our own admin checks don't count.
+// Count link opens. Our own admin checks don't count, and neither do opens by a mail system checking the link: those come
+// from security and hosting networks (see lib/visitor.ts), are tallied on their own, and never set off the "they opened it" alert.
 const ua = Astro.request.headers.get('user-agent') ?? '';
 const bot = /bot|crawl|spider|preview|scanner|proofpoint|mimecast|barracuda|safelinks|headless|curl|python|go-http/i.test(ua);
 if (!bot && r.sent_at && Astro.url.searchParams.get('me') !== '1') {
-  const due = !r.viewed_at || Date.parse(r.viewed_at.replace(' ', 'T') + 'Z') < Date.now() - 6 * 3600e3;
-  await db.prepare(`UPDATE hgs_prospects SET views = views + 1, viewed_at = datetime('now') WHERE business_id = ?`).bind(r.business_id).run();
-  if (due) await hgsPost(db, 'hgs_preview_viewed', { email: r.email ?? '', business_name: r.name, preview_url: Astro.url.toString().split('?')[0], views: r.views + 1 });
+  if (openIsScanner(networkOf(Astro.request, Astro.locals), ua)) {
+    await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN scan_opens INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
+    await db.prepare(`UPDATE hgs_prospects SET scan_opens = COALESCE(scan_opens, 0) + 1 WHERE business_id = ?`).bind(r.business_id).run().catch(() => {});
+  } else {
+    const due = !r.viewed_at || Date.parse(r.viewed_at.replace(' ', 'T') + 'Z') < Date.now() - 6 * 3600e3;
+    await db.prepare(`UPDATE hgs_prospects SET views = views + 1, viewed_at = datetime('now') WHERE business_id = ?`).bind(r.business_id).run();
+    if (due) await hgsPost(db, 'hgs_preview_viewed', { email: r.email ?? '', business_name: r.name, preview_url: Astro.url.toString().split('?')[0], views: r.views + 1 });
+  }
 }
 
 // Not enough of their own content to build something that looks like theirs: show a plain note instead of a template.

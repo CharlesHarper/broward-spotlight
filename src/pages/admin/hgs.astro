@@ -5,13 +5,15 @@ import { CATEGORIES, CITY_NAMES, categoryLabel } from '../../lib/shared';
 import { ensureHgs, hgsWebhook, ISSUES, cleanEmail, BIG_NAMES, sitePhone } from '../../lib/hgs';
 import { ensurePreviewLeads, leadEmailOn } from '../../lib/previewlive';
 import { autoSettings, autoStatus, AUTO_MIN_SCORE, previewProblems, previewServices, tradeDefaults } from '../../lib/hgspreview';
-import { ensureActivity, activityOf, describeActivity, engagement } from '../../lib/previewact';
+import { ensureActivity, activityOf, describeActivity, engagement, rejudgeOnce } from '../../lib/previewact';
+import { ensureFollowups, followSettings, planFollowups, STATE_WORDS, FOLLOW_DAYS } from '../../lib/followups';
 
 // Harper Growth Systems prospects found from Broward Spotlight listings.
 const e = env(Astro.locals);
 const db = e.DB;
 await ensureHgs(db);
 await ensureActivity(db);
+await rejudgeOnce(db).catch(() => {});
 const u = Astro.url.searchParams;
 const view = u.get('view') ?? 'new';
 const cat = u.get('category') ?? '';
@@ -44,7 +46,7 @@ const rows = rawRows.filter((r) => {
   return true;
 });
 const stats = await db.prepare(`SELECT COUNT(*) AS checked, SUM(site_status = 'weak') AS weak, SUM(site_status = 'dead') AS dead, SUM(site_status = 'none') AS none,
-  SUM(sent_at IS NOT NULL) AS sent, SUM(views > 0) AS viewed, SUM(COALESCE(act_visits, 0) > 0) AS real, SUM(email IS NOT NULL) AS emails FROM hgs_prospects`).first<any>();
+  SUM(sent_at IS NOT NULL) AS sent, SUM(views - COALESCE(act_scan_opens, 0) > 0) AS viewed, SUM(COALESCE(act_visits, 0) > 0) AS real, SUM(email IS NOT NULL) AS emails FROM hgs_prospects`).first<any>();
 const hook = await hgsWebhook(db);
 // Owners who tried their own preview's form or chat: the warmest prospects there are.
 await ensurePreviewLeads(db);
@@ -53,6 +55,14 @@ const tried = (await db.prepare(`SELECT l.business_id, b.name, h.token, h.email,
   WHERE h.sent_at IS NOT NULL GROUP BY l.business_id ORDER BY last DESC LIMIT 30`).all<any>()).results;
 const leadOn = await leadEmailOn(db);
 const triedBy = new Map(tried.map((x: any) => [x.business_id, x]));
+// Follow-ups: the switch, who is due, and what each one would be sent (nothing is sent from this page).
+await ensureFollowups(db);
+const fu = await followSettings(db);
+const fuPlan = await planFollowups(db).catch(() => []);
+const fuDue = fuPlan.filter((x) => x.due);
+const fuToday = (await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE fu_last_at >= datetime('now', '-14 hours')`).first<{ n: number }>().catch(() => null))?.n ?? 0;
+const fuStopped = (await db.prepare(`SELECT h.business_id, b.name, h.fu_stop FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE h.fu_stop IS NOT NULL AND h.sent_at >= datetime('now', '-30 days') ORDER BY h.sent_at DESC LIMIT 12`).all<any>().catch(() => ({ results: [] as any[] }))).results;
+const fuStates = fuPlan.reduce((m, x) => { m[x.state] = (m[x.state] ?? 0) + 1; return m; }, {} as Record<string, number>);
 const auto = await autoSettings(db);
 const autoNow = await autoStatus(db).catch(() => null);
 // The warmest prospects: said yes, then anyone a real person looked at (see lib/previewact.ts), then previews whose link was
@@ -61,12 +71,14 @@ await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN wants_at TEXT`).run().cat
 await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN wants_phone TEXT`).run().catch(() => {});
 await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN site_phone TEXT`).run().catch(() => {});
 const warmRows = (await db.prepare(`SELECT h.business_id, b.name, b.slug, b.phone, b.website, b.city_slug, h.views, h.token, h.sent_at, h.wants_at, h.wants_phone, h.site_phone, h.final_url,
-    h.act_visits, h.act_secs, h.act_depth, h.act_taps, h.act_sections, h.act_device, h.act_last_at FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
-  WHERE h.sent_at IS NOT NULL AND (h.views >= 2 OR h.wants_at IS NOT NULL OR COALESCE(h.act_visits, 0) > 0) AND h.sent_at >= datetime('now', '-45 days')
+    h.act_visits, h.act_secs, h.act_depth, h.act_taps, h.act_sections, h.act_device, h.act_last_at, COALESCE(h.act_scans, 0) AS act_scans, COALESCE(h.act_scan_opens, 0) AS act_scan_opens
+    FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
+  WHERE h.sent_at IS NOT NULL AND (h.views - COALESCE(h.act_scan_opens, 0) >= 2 OR h.wants_at IS NOT NULL OR COALESCE(h.act_visits, 0) > 0) AND h.sent_at >= datetime('now', '-45 days')
   ORDER BY (h.wants_at IS NOT NULL) DESC, (COALESCE(h.act_visits, 0) > 0) DESC, h.wants_at DESC, COALESCE(h.act_secs, 0) DESC, h.views DESC, h.sent_at DESC LIMIT 30`).all<any>().catch(() => ({ results: [] as any[] }))).results;
 // Said yes first, then by how much a real person did on the page, then by raw link opens.
-const warm = warmRows.map((w) => ({ ...w, act: activityOf(w) }))
-  .sort((a, b) => Number(!!b.wants_at) - Number(!!a.wants_at) || engagement(b.act) - engagement(a.act) || b.views - a.views).slice(0, 15);
+// Link opens that were a mail system checking the link are taken off before ranking: they say nothing about the owner.
+const warm = warmRows.map((w) => ({ ...w, act: activityOf(w), opens: Math.max(0, w.views - w.act_scan_opens) }))
+  .sort((a, b) => Number(!!b.wants_at) - Number(!!a.wants_at) || engagement(b.act) - engagement(a.act) || b.opens - a.opens).slice(0, 15);
 const whenEt = (at: string | null) => (at ? new Date(at.replace(' ', 'T') + 'Z').toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 // A warm prospect with no phone on its listing: read the number off its own website (a few per page load, looked up once each).
 {
@@ -96,18 +108,18 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
         <div class="stat"><b>{(stats?.checked ?? 0).toLocaleString()}</b><span>Listings checked</span></div>
         <div class="stat"><b>{((stats?.weak ?? 0) + (stats?.dead ?? 0)).toLocaleString()}</b><span>Sites with problems</span></div>
         <div class="stat"><b>{(stats?.none ?? 0).toLocaleString()}</b><span>No website</span></div>
-        <div class="stat"><b>{stats?.sent ?? 0}</b><span>Previews sent · {stats?.viewed ?? 0} had the link opened · {stats?.real ?? 0} looked at by a real person · {tried.length} tried it</span></div>
+        <div class="stat"><b>{stats?.sent ?? 0}</b><span>Previews sent · {stats?.viewed ?? 0} had the link opened (known scanners left out) · {stats?.real ?? 0} looked at by a real person · {tried.length} tried it</span></div>
       </div>
       {warm.length > 0 && (
         <section class="panel stack">
           <h2 style="font-size:20px;margin:0">Call these first</h2>
-          <p class="small muted" style="margin:0">Anyone who tapped "Yes, I want this" on their preview is at the top. Next are previews a real person looked at: the page stayed on screen and was touched or scrolled, so you see how long they stayed, how far they read and what they tapped. Last are previews with link opens only. An email scanner checking the link also counts as a link open, so those are weaker. Real visits are recorded from Dec 22, 2026 on; anything opened before that shows as link opens only.</p>
+          <p class="small muted" style="margin:0">Anyone who tapped "Yes, I want this" on their preview is at the top. Next are previews a real person looked at, with how long they stayed, how far they read and what they tapped. Last are previews with link opens only. Company mail systems open every link in an email to check it, in a real browser, within a minute or two of it arriving. Those are recognised (by the network they come from, by several opening at the same moment, and by how fast they "read") and left out of everything here. Visits are recorded from Dec 22, 2026 on; link opens from before that can't be sorted into people and scanners.</p>
           <ul class="stack" style="list-style:none;padding:0;margin:0;gap:8px">
             {warm.map((w) => (
               <li class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap">
                 <span>{w.wants_at && <span class="badge" style="background:#ffd166;color:#12202b;font-weight:800;margin-right:6px">SAID YES</span>}<strong>{w.name}</strong> <span class="small muted">· {CITY_NAMES[w.city_slug] ?? ''} · sent {String(w.sent_at).slice(5, 10)}</span>
                   {w.act && <><br /><span class="small"><b>{describeActivity(w.act).join(' · ')}</b>{w.act.last_at ? ` · last visit ${whenEt(w.act.last_at)}` : ''}</span></>}
-                  <br /><span class="small muted">{w.views} link open{w.views === 1 ? '' : 's'} (some are email scanners){!w.act && ' · no real visit recorded'}</span></span>
+                  <br /><span class="small muted">{w.opens} link open{w.opens === 1 ? '' : 's'}{String(w.sent_at) < '2026-12-22' ? ' (from before scanners could be told apart)' : ''}{w.act_scans > 0 && ` · ${w.act_scans} scanner visit${w.act_scans === 1 ? '' : 's'} ignored`}{!w.act && ' · no real visit recorded'}</span></span>
                 <span class="row" style="gap:10px">{w.wants_phone && <a class="btn btn-sm btn-spot" href={telHref(w.wants_phone)}>Call {w.wants_phone} (their number)</a>}{w.phone ? <a class="btn btn-sm btn-primary" href={telHref(w.phone)}>Call {w.phone}</a> : w.site_phone ? <a class="btn btn-sm btn-primary" href={telHref(w.site_phone)}>Call {w.site_phone} (from their website)</a> : <span class="small muted">no phone on file</span>}<a class="btn btn-sm" href={`${site}/p/${w.token}?me=1`} target="_blank">Their preview</a></span>
               </li>
             ))}
@@ -142,6 +154,42 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
             <button class="btn btn-sm" name="on" value={auto.on ? '0' : '1'}>{auto.on ? 'Turn autopilot off' : 'Turn autopilot on'}</button>
           </div>
         </form>
+      )}
+      {hook && (
+        <section class="panel stack" id="followups">
+          <h2 style="font-size:20px;margin:0">Follow-ups, written for what each business did</h2>
+          <p style="margin:0"><strong>Follow-ups are {fu.on ? 'ON' : 'OFF'}.</strong> {fu.on ? `Sent today: ${fuToday} of ${fu.per_day}. ` : fu.ready ? 'Nothing goes out until you turn them on. ' : 'They can\'t be turned on yet: the email step for them has to be added to the HGS workflow in HighLevel first. Until then HighLevel keeps sending its one fixed follow-up, three days after the first email. '}{fuDue.length} due now, {fuPlan.length} in line over the next two weeks.</p>
+          <p class="small muted" style="margin:0">Up to three, on days {FOLLOW_DAYS.join(', ')} after the first email, weekdays 10 to 4, never two within three days. Each is picked when it goes out, from what a real person did on the preview (email scanners don't count): nobody looked, a quick look, read it properly, tapped Email, or tested the form or chat. The third is a plain last note. A "your site is down" note gets its own three, and the site is checked again right before each. They stop for anyone who taps Yes, replies or unsubscribes in HighLevel, whose site comes back up, or that you stop here.</p>
+          {fuPlan.length > 0 && <p class="small" style="margin:0">In line right now: {(Object.keys(STATE_WORDS) as (keyof typeof STATE_WORDS)[]).filter((k) => fuStates[k]).map((k) => `${fuStates[k]} ${STATE_WORDS[k]}`).join(' · ')}.</p>}
+          {fuPlan.length > 0 && (
+            <details>
+              <summary class="small"><b>See what the next {Math.min(fuPlan.length, 12)} would get</b></summary>
+              <ul class="stack" style="list-style:none;padding:0;margin:8px 0 0;gap:10px">
+                {fuPlan.slice(0, 12).map((x) => (
+                  <li>
+                    <span class="small"><strong>{x.name}</strong> · {x.city} · follow-up {x.step} of 3 · {STATE_WORDS[x.state]}{x.kind === 'site_down' ? ' · site was down' : ''} · {x.due ? 'due now' : `due ${whenEt(new Date(x.dueAt).toISOString().replace('T', ' ').slice(0, 19))}`}</span>
+                    <br /><span class="small"><b>Subject:</b> {x.subject}</span>
+                    <br /><span class="small muted">{x.body}</span>
+                    <form method="post" action="/api/admin/hgs" style="display:inline"><input type="hidden" name="action" value="fu_stop" /><input type="hidden" name="id" value={x.business_id} /> <button class="btn btn-sm" type="submit">Stop follow-ups for this one</button></form>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {fuStopped.length > 0 && (
+            <details>
+              <summary class="small">Stopped ({fuStopped.length})</summary>
+              <ul class="small" style="margin:8px 0 0;padding-left:18px">{fuStopped.map((x: any) => <li>{x.name}: {x.fu_stop} <form method="post" action="/api/admin/hgs" style="display:inline"><input type="hidden" name="action" value="fu_resume" /><input type="hidden" name="id" value={x.business_id} /><button class="btn btn-sm" type="submit">Resume</button></form></li>)}</ul>
+            </details>
+          )}
+          {fu.ready && (
+            <form method="post" action="/api/admin/hgs" class="row-actions">
+              <input type="hidden" name="action" value="followups" />
+              <label class="small">Per day <input name="per_day" type="number" min="1" max="60" value={fu.per_day} style="width:70px" /></label>
+              <button class="btn btn-sm" name="on" value={fu.on ? '0' : '1'}>{fu.on ? 'Turn follow-ups off' : 'Turn follow-ups on'}</button>
+            </form>
+          )}
+        </section>
       )}
       {!hook && (
         <form method="post" action="/api/admin/hgs" class="panel stack">

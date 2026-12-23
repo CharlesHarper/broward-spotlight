@@ -101,7 +101,7 @@ export function emailFits(email: string, website: string | null | undefined, nam
   return hostLabel.length >= 5 && (label.includes(hostLabel) || hostLabel.includes(label));
 }
 
-const FREE_MAIL = /@(gmail|googlemail|yahoo|ymail|rocketmail|hotmail|outlook|live|msn|aol|icloud|me|comcast|att|bellsouth|verizon|protonmail|proton)\.(com|net|me)$/;
+export const FREE_MAIL = /@(gmail|googlemail|yahoo|ymail|rocketmail|hotmail|outlook|live|msn|aol|icloud|me|comcast|att|bellsouth|verizon|protonmail|proton)\.(com|net|me)$/;
 /**
  * Does this address's domain accept mail? Asks public DNS for its mail (MX) records, so dead domains don't bounce.
  * 'none' = the domain doesn't exist or publishes no mail server; 'unknown' = the lookup itself failed (don't send, don't write it off).
