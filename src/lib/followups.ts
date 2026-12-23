@@ -16,9 +16,11 @@
 // before each: if it is back up, nothing more is sent.
 //
 // Nothing is sent to anyone who said yes, whose listing is closed, whose follow-ups were stopped in admin, or more than
-// 30 days after the first email. A reply, a bounce, an unsubscribe or a spam complaint stops them too: HighLevel reports
-// each one to /api/hgs/stop (its workflow "HGS - Stop follow-ups"), and also refuses the send itself for anyone tagged
-// "hgs-stop". Nothing goes out on Christmas Eve, Christmas Day, New Year's Day, July 4 or Thanksgiving.
+// 30 days after the first email. A reply or a bounce stops them too: HighLevel reports each one to /api/hgs/stop (its
+// workflows "HGS - Stop follow-ups (replied)" and "(bounced)"), tags the contact "hgs-stop", and its outreach workflow
+// refuses the follow-up event for anyone with that tag. An unsubscribe or spam complaint is enforced by HighLevel itself,
+// which won't email that contact again. Nothing goes out on Christmas Eve, Christmas Day, New Year's Day, July 4 or
+// Thanksgiving.
 //
 // Voice (Charles's rules for HGS outreach): short, one useful point, a lowercase subject tied to their site, one easy
 // question at the end, no sign-off, no urgency, no guarantees, nothing invented.
