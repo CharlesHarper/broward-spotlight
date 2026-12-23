@@ -4,7 +4,7 @@
  * (importer, weekday mornings).
  */
 import { CITY_NAMES, categoryLabel } from './shared';
-import { ensureHgs, hgsPost, hgsWebhook, topPitch, ISSUES, cleanEmail, emailFits, BIG_NAMES, mailServer, checkSite, scoreOf } from './hgs';
+import { ensureHgs, hgsPost, hgsWebhook, topPitch, ISSUES, cleanEmail, emailFits, BIG_NAMES, mailServer, checkSite, scoreOf, quietDay } from './hgs';
 import { siteFollowsUp, ensureFollowups } from './followups';
 import { grabSite, type SiteData, type Service } from './sitegrab';
 import { subcatOf } from './subcats';
@@ -273,6 +273,7 @@ export async function hgsAutopilot(env: Env, perRun = 4) {
   const et = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hour12: false }).formatToParts(now);
   const hour = Number(et.find((p) => p.type === 'hour')?.value), day = et.find((p) => p.type === 'weekday')?.value ?? '';
   if (['Sat', 'Sun'].includes(day) || hour < 9 || hour >= 12) return { read: 0, kept: 0, note: 'outside sending hours' };
+  if (quietDay(now)) return { read: 0, kept: 0, note: 'autopilot holiday: nothing sent today' };
   const today = await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE sent_at >= datetime('now', '-14 hours')`).first<{ n: number }>();
   let room = Math.min(perRun, Math.max(0, s.per_day - (today?.n ?? 0)));
   if (!room) return { read: 0, kept: 0, note: 'daily limit reached' };

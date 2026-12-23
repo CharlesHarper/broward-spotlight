@@ -45,8 +45,9 @@ const rows = rawRows.filter((r) => {
   if (k) seenKey.add(k);
   return true;
 });
+await ensureFollowups(db);
 const stats = await db.prepare(`SELECT COUNT(*) AS checked, SUM(site_status = 'weak') AS weak, SUM(site_status = 'dead') AS dead, SUM(site_status = 'none') AS none,
-  SUM(sent_at IS NOT NULL) AS sent, SUM(views - COALESCE(act_scan_opens, 0) > 0) AS viewed, SUM(COALESCE(act_visits, 0) > 0) AS real, SUM(email IS NOT NULL) AS emails FROM hgs_prospects`).first<any>();
+  SUM(sent_at IS NOT NULL) AS sent, SUM(replied_at IS NOT NULL) AS replied, SUM(bounced_at IS NOT NULL) AS bounced, SUM(views - COALESCE(act_scan_opens, 0) > 0) AS viewed, SUM(COALESCE(act_visits, 0) > 0) AS real, SUM(email IS NOT NULL) AS emails FROM hgs_prospects`).first<any>();
 const hook = await hgsWebhook(db);
 // Owners who tried their own preview's form or chat: the warmest prospects there are.
 await ensurePreviewLeads(db);
@@ -70,15 +71,15 @@ const autoNow = await autoStatus(db).catch(() => null);
 await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN wants_at TEXT`).run().catch(() => {});
 await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN wants_phone TEXT`).run().catch(() => {});
 await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN site_phone TEXT`).run().catch(() => {});
-const warmRows = (await db.prepare(`SELECT h.business_id, b.name, b.slug, b.phone, b.website, b.city_slug, h.views, h.token, h.sent_at, h.wants_at, h.wants_phone, h.site_phone, h.final_url,
+const warmRows = (await db.prepare(`SELECT h.business_id, b.name, b.slug, b.phone, b.website, b.city_slug, h.views, h.token, h.sent_at, h.wants_at, h.wants_phone, h.site_phone, h.final_url, h.replied_at,
     h.act_visits, h.act_secs, h.act_depth, h.act_taps, h.act_sections, h.act_device, h.act_last_at, COALESCE(h.act_scans, 0) AS act_scans, COALESCE(h.act_scan_opens, 0) AS act_scan_opens
     FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
-  WHERE h.sent_at IS NOT NULL AND (h.views - COALESCE(h.act_scan_opens, 0) >= 2 OR h.wants_at IS NOT NULL OR COALESCE(h.act_visits, 0) > 0) AND h.sent_at >= datetime('now', '-45 days')
-  ORDER BY (h.wants_at IS NOT NULL) DESC, (COALESCE(h.act_visits, 0) > 0) DESC, h.wants_at DESC, COALESCE(h.act_secs, 0) DESC, h.views DESC, h.sent_at DESC LIMIT 30`).all<any>().catch(() => ({ results: [] as any[] }))).results;
+  WHERE h.sent_at IS NOT NULL AND (h.views - COALESCE(h.act_scan_opens, 0) >= 2 OR h.wants_at IS NOT NULL OR h.replied_at IS NOT NULL OR COALESCE(h.act_visits, 0) > 0) AND h.sent_at >= datetime('now', '-45 days')
+  ORDER BY (h.wants_at IS NOT NULL) DESC, (h.replied_at IS NOT NULL) DESC, (COALESCE(h.act_visits, 0) > 0) DESC, h.wants_at DESC, COALESCE(h.act_secs, 0) DESC, h.views DESC, h.sent_at DESC LIMIT 30`).all<any>().catch(() => ({ results: [] as any[] }))).results;
 // Said yes first, then by how much a real person did on the page, then by raw link opens.
 // Link opens that were a mail system checking the link are taken off before ranking: they say nothing about the owner.
 const warm = warmRows.map((w) => ({ ...w, act: activityOf(w), opens: Math.max(0, w.views - w.act_scan_opens) }))
-  .sort((a, b) => Number(!!b.wants_at) - Number(!!a.wants_at) || engagement(b.act) - engagement(a.act) || b.opens - a.opens).slice(0, 15);
+  .sort((a, b) => Number(!!b.wants_at) - Number(!!a.wants_at) || Number(!!b.replied_at) - Number(!!a.replied_at) || engagement(b.act) - engagement(a.act) || b.opens - a.opens).slice(0, 15);
 const whenEt = (at: string | null) => (at ? new Date(at.replace(' ', 'T') + 'Z').toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 // A warm prospect with no phone on its listing: read the number off its own website (a few per page load, looked up once each).
 {
@@ -108,16 +109,16 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
         <div class="stat"><b>{(stats?.checked ?? 0).toLocaleString()}</b><span>Listings checked</span></div>
         <div class="stat"><b>{((stats?.weak ?? 0) + (stats?.dead ?? 0)).toLocaleString()}</b><span>Sites with problems</span></div>
         <div class="stat"><b>{(stats?.none ?? 0).toLocaleString()}</b><span>No website</span></div>
-        <div class="stat"><b>{stats?.sent ?? 0}</b><span>Previews sent · {stats?.viewed ?? 0} had the link opened (known scanners left out) · {stats?.real ?? 0} looked at by a real person · {tried.length} tried it</span></div>
+        <div class="stat"><b>{stats?.sent ?? 0}</b><span>Previews sent · {stats?.viewed ?? 0} had the link opened (known scanners left out) · {stats?.real ?? 0} looked at by a real person · {tried.length} tried it · {stats?.replied ?? 0} replied · {stats?.bounced ?? 0} bounced</span></div>
       </div>
       {warm.length > 0 && (
         <section class="panel stack">
           <h2 style="font-size:20px;margin:0">Call these first</h2>
-          <p class="small muted" style="margin:0">Anyone who tapped "Yes, I want this" on their preview is at the top. Next are previews a real person looked at, with how long they stayed, how far they read and what they tapped. Last are previews with link opens only. Company mail systems open every link in an email to check it, in a real browser, within a minute or two of it arriving. Those are recognised (by the network they come from, by several opening at the same moment, and by how fast they "read") and left out of everything here. Visits are recorded from Dec 22, 2026 on; link opens from before that can't be sorted into people and scanners.</p>
+          <p class="small muted" style="margin:0">Anyone who tapped "Yes, I want this" on their preview is at the top, then anyone who replied to an email (the reply itself is in HighLevel, under Conversations). Next are previews a real person looked at, with how long they stayed, how far they read and what they tapped. Last are previews with link opens only. Company mail systems open every link in an email to check it, in a real browser, within a minute or two of it arriving. Those are recognised (by the network they come from, by several opening at the same moment, and by how fast they "read") and left out of everything here. Visits are recorded from Dec 22, 2026 on; link opens from before that can't be sorted into people and scanners.</p>
           <ul class="stack" style="list-style:none;padding:0;margin:0;gap:8px">
             {warm.map((w) => (
               <li class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap">
-                <span>{w.wants_at && <span class="badge" style="background:#ffd166;color:#12202b;font-weight:800;margin-right:6px">SAID YES</span>}<strong>{w.name}</strong> <span class="small muted">· {CITY_NAMES[w.city_slug] ?? ''} · sent {String(w.sent_at).slice(5, 10)}</span>
+                <span>{w.wants_at && <span class="badge" style="background:#ffd166;color:#12202b;font-weight:800;margin-right:6px">SAID YES</span>}{w.replied_at && <span class="badge" style="background:#bde0fe;color:#12202b;font-weight:800;margin-right:6px">REPLIED {whenEt(w.replied_at)}</span>}<strong>{w.name}</strong> <span class="small muted">· {CITY_NAMES[w.city_slug] ?? ''} · sent {String(w.sent_at).slice(5, 10)}</span>
                   {w.act && <><br /><span class="small"><b>{describeActivity(w.act).join(' · ')}</b>{w.act.last_at ? ` · last visit ${whenEt(w.act.last_at)}` : ''}</span></>}
                   <br /><span class="small muted">{w.opens} link open{w.opens === 1 ? '' : 's'}{String(w.sent_at) < '2026-12-22' ? ' (from before scanners could be told apart)' : ''}{w.act_scans > 0 && ` · ${w.act_scans} scanner visit${w.act_scans === 1 ? '' : 's'} ignored`}{!w.act && ' · no real visit recorded'}</span></span>
                 <span class="row" style="gap:10px">{w.wants_phone && <a class="btn btn-sm btn-spot" href={telHref(w.wants_phone)}>Call {w.wants_phone} (their number)</a>}{w.phone ? <a class="btn btn-sm btn-primary" href={telHref(w.phone)}>Call {w.phone}</a> : w.site_phone ? <a class="btn btn-sm btn-primary" href={telHref(w.site_phone)}>Call {w.site_phone} (from their website)</a> : <span class="small muted">no phone on file</span>}<a class="btn btn-sm" href={`${site}/p/${w.token}?me=1`} target="_blank">Their preview</a></span>
@@ -159,7 +160,7 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
         <section class="panel stack" id="followups">
           <h2 style="font-size:20px;margin:0">Follow-ups, written for what each business did</h2>
           <p style="margin:0"><strong>Follow-ups are {fu.on ? 'ON' : 'OFF'}.</strong> {fu.on ? `Sent today: ${fuToday} of ${fu.per_day}. ` : fu.ready ? 'Nothing goes out until you turn them on. ' : 'They can\'t be turned on yet: the email step for them has to be added to the HGS workflow in HighLevel first. Until then HighLevel keeps sending its one fixed follow-up, three days after the first email. '}{fuDue.length} due now, {fuPlan.length} in line over the next two weeks.</p>
-          <p class="small muted" style="margin:0">Up to three, on days {FOLLOW_DAYS.join(', ')} after the first email, weekdays 10 to 4, never two within three days. Each is picked when it goes out, from what a real person did on the preview (email scanners don't count): nobody looked, a quick look, read it properly, tapped Email, or tested the form or chat. The third is a plain last note. A "your site is down" note gets its own three, and the site is checked again right before each. They stop for anyone who taps Yes, replies or unsubscribes in HighLevel, whose site comes back up, or that you stop here.</p>
+          <p class="small muted" style="margin:0">Up to three, on days {FOLLOW_DAYS.join(', ')} after the first email, weekdays 10 to 4, never two within three days, and none on Christmas Eve, Christmas Day, New Year's Day, July 4 or Thanksgiving. The first is the short one HighLevel already sends on day 3 to anyone who hasn't replied. The second and third are written here when they go out, from what a real person did on the preview (email scanners don't count): nobody looked, a quick look, read it properly, tapped Email, or tested the form or chat. The third is a plain last note. A "your site is down" note gets the same, and the site is checked again right before each. They stop for anyone who taps Yes, replies, unsubscribes or whose email bounced (HighLevel reports those here), whose site comes back up, or that you stop here.</p>
           {fuPlan.length > 0 && <p class="small" style="margin:0">In line right now: {(Object.keys(STATE_WORDS) as (keyof typeof STATE_WORDS)[]).filter((k) => fuStates[k]).map((k) => `${fuStates[k]} ${STATE_WORDS[k]}`).join(' · ')}.</p>}
           {fuPlan.length > 0 && (
             <details>

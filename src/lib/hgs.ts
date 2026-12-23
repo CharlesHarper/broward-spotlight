@@ -51,7 +51,7 @@ export const BIG_NAMES = /\b(Mercedes-Benz|AutoNation|Toyota|Honda|Ford|Chevrole
 /** Scripts and stylesheets leave strings like "swiper@11.css" in a page. Those are file names, not inboxes. */
 const FILE_NAME = /\.(css|scss|less|js|mjs|cjs|ts|jsx|tsx|json|map|svg|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|eot|otf|html?|php|aspx?|xml|txt|pdf|mp4|webm|mp3|zip|min)$/i;
 /** Sample addresses that ship inside website templates ("123@abc.com", "you@yourcompany.com", "john.doe@..."). */
-const SAMPLE_DOMAIN = /@(abc|xyz|test|testing|sample|demo|mysite|my-site|mywebsite|yoursite|your-site|yourwebsite|yourcompany|yourbusiness|yourname|mydomain|mycompany|company|companyname|businessname|website|site|domain|address|emailaddress|youremail|foo|bar|foobar|none|placeholder|changeme)\.(com|net|org|co|io|tld)$/i;
+const SAMPLE_DOMAIN = /@(abc|xyz|business|biz|test|testing|sample|demo|mysite|my-site|mywebsite|yoursite|your-site|yourwebsite|yourcompany|yourbusiness|yourname|mydomain|mycompany|company|companyname|businessname|website|site|domain|address|emailaddress|youremail|foo|bar|foobar|none|placeholder|changeme)\.(com|net|org|co|io|tld)$/i;
 const SAMPLE_INBOX = /^(\d+|x{2,}|john\.?doe|jane\.?doe|someone|somebody|username|firstname|first\.last|sample|demo|example|youremail|your\.email|myemail|emailaddress|null|undefined|nobody|donotreply|do-not-reply|mailer-daemon|bounces?|unsubscribe)@/i;
 /**
  * Addresses that belong to the company that built or hosts the site, takes its orders or bookings, or lists it,
@@ -101,6 +101,14 @@ export function emailFits(email: string, website: string | null | undefined, nam
   return hostLabel.length >= 5 && (label.includes(hostLabel) || hostLabel.includes(label));
 }
 
+/** Days nobody wants a sales email: Christmas Eve, Christmas Day, New Year's Day, July 4 and Thanksgiving (Eastern date). */
+export function quietDay(now = new Date()): boolean {
+  const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'numeric', day: 'numeric', weekday: 'short' }).formatToParts(now);
+  const m = Number(p.find((x) => x.type === 'month')?.value), d = Number(p.find((x) => x.type === 'day')?.value), wd = p.find((x) => x.type === 'weekday')?.value;
+  if ((m === 12 && (d === 24 || d === 25)) || (m === 1 && d === 1) || (m === 7 && d === 4)) return true;
+  return m === 11 && wd === 'Thu' && d >= 22 && d <= 28;
+}
+
 export const FREE_MAIL = /@(gmail|googlemail|yahoo|ymail|rocketmail|hotmail|outlook|live|msn|aol|icloud|me|comcast|att|bellsouth|verizon|protonmail|proton)\.(com|net|me)$/;
 /**
  * Does this address's domain accept mail? Asks public DNS for its mail (MX) records, so dead domains don't bounce.
@@ -140,7 +148,16 @@ function cfEmails(html: string): string[] {
   return out;
 }
 
-function pickEmail(rawHtml: string, host: string): string | null {
+/**
+ * The page as a visitor gets it. Scripts, stylesheets and comments carry other people's addresses (a theme's author, a
+ * font's designer, a plugin's support desk), and writing to those bounces or reaches a stranger. Structured data stays:
+ * that is where a business lists its own email.
+ */
+export const visibleHtml = (html: string) => html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+  .replace(/<script\b(?![^>]*application\/ld\+json)[\s\S]*?<\/script>/gi, ' ').replace(/<svg\b[\s\S]*?<\/svg>/gi, ' ');
+
+function pickEmail(fullHtml: string, host: string): string | null {
+  const rawHtml = visibleHtml(fullHtml);
   const html = decodeEntities(rawHtml) + ' ' + cfEmails(rawHtml).join(' ');
   const mailtos = [...html.matchAll(/mailto:([^"'?>\s]+)/gi)].map((m) => { try { return decodeURIComponent(m[1]); } catch { return m[1]; } });
   const found = [...mailtos, ...(html.match(EMAIL_RE) ?? [])].map((x) => cleanEmail(x)).filter((x): x is string => Boolean(x) && x!.length < 80);

@@ -1,8 +1,10 @@
 // Follow-up emails after a preview (or a "your site is down" note), written for what that business actually did with it.
 //
 // Up to three, on days 3, 7 and 14 after the first email, never closer together than three days, weekdays only.
-// Each one is chosen at the moment it goes out, from what a real person did on the preview (see lib/previewact.ts and
-// lib/visitor.ts; email scanners are never counted):
+// The first is HighLevel's own: its workflow waits three days for a reply and then sends the short follow-up whose
+// wording went along with the first email. The second and third come from here, and each is chosen at the moment it
+// goes out, from what a real person did on the preview (see lib/previewact.ts and lib/visitor.ts; email scanners are
+// never counted):
 //
 //   unseen    no sign that anyone looked            -> assume it got buried: lead with the one problem, keep it short
 //   glanced   opened it, left quickly               -> point at the one part worth a second look
@@ -14,11 +16,13 @@
 // before each: if it is back up, nothing more is sent.
 //
 // Nothing is sent to anyone who said yes, whose listing is closed, whose follow-ups were stopped in admin, or more than
-// 30 days after the first email. Replies and unsubscribes are honoured inside HighLevel, which does the actual sending.
+// 30 days after the first email. A reply, a bounce, an unsubscribe or a spam complaint stops them too: HighLevel reports
+// each one to /api/hgs/stop (its workflow "HGS - Stop follow-ups"), and also refuses the send itself for anyone tagged
+// "hgs-stop". Nothing goes out on Christmas Eve, Christmas Day, New Year's Day, July 4 or Thanksgiving.
 //
 // Voice (Charles's rules for HGS outreach): short, one useful point, a lowercase subject tied to their site, one easy
 // question at the end, no sign-off, no urgency, no guarantees, nothing invented.
-import { hgsPost, hgsWebhook, cleanEmail, checkSite, scoreOf, ISSUES } from './hgs';
+import { hgsPost, hgsWebhook, cleanEmail, checkSite, scoreOf, ISSUES, quietDay } from './hgs';
 import { displayName, previewProblemsFor } from './hgspreview';
 import { activityOf, ensureActivity } from './previewact';
 import { ensurePreviewLeads, leadEmailOn } from './previewlive';
@@ -39,7 +43,7 @@ export const STATE_WORDS: Record<FollowState, string> = {
 const ready = new WeakSet<object>();
 export async function ensureFollowups(db: D1Database) {
   if (ready.has(db)) return;
-  for (const col of ['fu_count INTEGER NOT NULL DEFAULT 0', 'fu_last_at TEXT', 'fu_log TEXT', 'fu_stop TEXT', 'fu_hl INTEGER', 'sent_kind TEXT', 'wants_at TEXT', 'wants_phone TEXT'])
+  for (const col of ['fu_count INTEGER NOT NULL DEFAULT 0', 'fu_last_at TEXT', 'fu_log TEXT', 'fu_stop TEXT', 'fu_hl INTEGER', 'sent_kind TEXT', 'wants_at TEXT', 'wants_phone TEXT', 'replied_at TEXT', 'bounced_at TEXT'])
     await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN ${col}`).run().catch(() => {});
   await ensureActivity(db);
   await ensurePreviewLeads(db);
@@ -64,8 +68,30 @@ export async function followSettings(db: D1Database): Promise<FollowSettings> {
 export async function saveFollowSettings(db: D1Database, s: { on: boolean; per_day: number }) {
   await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_followups', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(JSON.stringify(s)).run();
 }
-/** Whether a first email sent right now should leave its follow-ups to this file (true) or to HighLevel's built-in one (false). */
-export const siteFollowsUp = async (db: D1Database) => (await followSettings(db)).on;
+/**
+ * Whether a first email should ask HighLevel to skip its built-in follow-up (true) or leave it in place (false).
+ * It stays in place: HighLevel's workflow sends that one on day 3 to anyone who hasn't replied, and can't be told to
+ * skip it per email. So follow-up 1 is HighLevel's, and this file sends the second and third.
+ */
+export const siteFollowsUp = async (_db: D1Database) => false;
+
+/** What HighLevel can report about an inbox, and the words shown in admin for each. */
+export const STOP_WORDS: Record<string, string> = { replied: 'they replied', bounced: 'the email bounced', unsubscribed: 'they unsubscribed', complained: 'they marked it as spam' };
+/**
+ * HighLevel says this inbox replied, bounced, unsubscribed or complained: no more follow-ups to it. A reply and a bounce are
+ * also dated, so admin can show them. Only ever switches follow-ups off. Returns how many prospects it matched.
+ */
+export async function stopByEmail(db: D1Database, rawEmail: unknown, reason: string): Promise<number> {
+  await ensureFollowups(db);
+  const email = String(rawEmail ?? '').toLowerCase().trim();
+  if (email.length > 120 || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email)) return 0;
+  const why = STOP_WORDS[reason] ?? 'HighLevel said to stop';
+  const r = await db.prepare(`UPDATE hgs_prospects SET fu_stop = COALESCE(fu_stop, ?1),
+      replied_at = CASE WHEN ?2 = 'replied' THEN COALESCE(replied_at, datetime('now')) ELSE replied_at END,
+      bounced_at = CASE WHEN ?2 = 'bounced' THEN COALESCE(bounced_at, datetime('now')) ELSE bounced_at END
+    WHERE sent_at IS NOT NULL AND lower(email) = ?3`).bind(why, reason, email).run();
+  return r.meta?.changes ?? 0;
+}
 
 /** What the business did with its preview, from people only. */
 export function followState(r: Record<string, any>): FollowState {
@@ -218,6 +244,7 @@ export async function runFollowups(env: Env, perRun = 5, now = new Date()): Prom
   await ensureFollowups(db);
   const s = await followSettings(db);
   if (!s.on || !(await hgsWebhook(db))) return { read: 0, kept: 0, note: 'follow-ups off' };
+  if (quietDay(now)) return { read: 0, kept: 0, note: 'holiday: no follow-ups today' };
   if (!inFollowupHours(now)) return { read: 0, kept: 0, note: 'outside follow-up hours' };
   const today = await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE fu_last_at >= datetime('now', '-14 hours')`).first<{ n: number }>();
   let room = Math.min(perRun, Math.max(0, s.per_day - (today?.n ?? 0)));
