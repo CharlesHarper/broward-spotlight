@@ -20,5 +20,8 @@ export const GET: APIRoute = async ({ locals }) => {
     return { id: r.id, name: r.name, sent: String(r.sent_at).slice(0, 10), kind: r.sent_kind ?? (r.site_status === 'dead' ? 'site_down?' : 'preview?'), site: r.site_status, at, inbox: String(r.email ?? '').split('@')[0].slice(0, 12),
       stop: r.fu_stop, fu: Number(r.fu_count ?? 0), hl: r.fu_hl, bounced: !!r.bounced_at, replied: !!r.replied_at };
   });
-  return Response.json({ n: rows.length, rows });
+  // The latest message HighLevel sent to /api/hgs/stop (field names only).
+  let lastStop: unknown = null;
+  try { const v = await db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_stop_last'`).first<{ value: string }>(); lastStop = v ? JSON.parse(v.value) : null; } catch { /* none yet */ }
+  return Response.json({ n: rows.length, last_stop_message: lastStop, rows });
 };
