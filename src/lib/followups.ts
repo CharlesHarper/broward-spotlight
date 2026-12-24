@@ -123,7 +123,12 @@ const lowerFirst = (s: string) => (s ? s[0].toLowerCase() + s.slice(1) : s);
  * Two or three wordings for each slot, so thirty businesses a day don't all get the same sentences. The pick depends only
  * on the business, so the same business always gets the same one.
  */
-function pick<T>(seed: number, slot: number, options: T[]): T { return options[Math.abs(Math.trunc(seed) + slot * 7) % options.length]; }
+function pick<T>(seed: number, slot: number, options: T[]): T {
+  // Listing numbers run in batches (a whole import can be all even), so mix the bits before choosing.
+  let h = (Math.trunc(seed) + slot * 7919) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); h = (h ^ (h >>> 16)) >>> 0;
+  return options[h % options.length];
+}
 
 export interface FollowCopy { subject: string; preheader: string; p1: string; p2: string; close: string; variant: string; list?: string[] }
 export interface CopyInput { step: number; state: FollowState; kind: FollowKind; name: string; host: string | null; issues: string[]; hasPhone: boolean; leadOn: boolean; parked?: boolean; seed?: number }
