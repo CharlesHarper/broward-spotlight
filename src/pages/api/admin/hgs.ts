@@ -5,16 +5,22 @@ import { ensureHgs, hgsPost, topPitch, ISSUES, cleanEmail } from '../../../lib/h
 import { buildPreview, sendPreview, saveAutoSettings } from '../../../lib/hgspreview';
 import { ensureFollowups, followSettings, saveFollowSettings } from '../../../lib/followups';
 
+// One of every field any event sends, so HighLevel's trigger can offer them all when a step or condition is built.
 const SAMPLE = { email: 'sample.prospect@example.com', first_name: 'Sam', business_name: 'Sample Plumbing Co', city: 'Davie', category: 'Home services', phone: '9545550100',
   website: 'sampleplumbing.example', preview_url: 'https://browardspotlight.com/p/sample', problem: 'there\'s no tap-to-call button, so people on their phone have to copy your number by hand',
   problems: 'No tap-to-call, No quote or booking button', has_website: 'yes', views: 1, tags: ['hgs-preview'],
+  // The first email (event hgs_preview).
+  offer: 'So I put together a quick concept of what your site could look like instead, built around your business:', followup: '', followup_close: '',
+  // Who sends the follow-ups: "site" (lib/followups.ts) or "highlevel" (the workflow's own fixed one, three days later).
+  followup_by: 'site',
   // Fields of a request sent from a preview's form or chat (event hgs_preview_lead), so HighLevel can offer them in emails.
-  subject: 'New website request from Jane Rivera: Water heater repair', lead_name: 'Jane Rivera', lead_phone: '(954) 555-0177', lead_email: 'jane@example.com',
+  lead_name: 'Jane Rivera', lead_phone: '(954) 555-0177', lead_email: 'jane@example.com',
   lead_service: 'Water heater repair', lead_message: 'No hot water since this morning. Can someone come out today?', lead_source: 'the request form on your website',
   lead_phone_link: 'tel:+19545550177', tested: 1,
-  // Fields of a tailored follow-up (event hgs_followup, see lib/followups.ts).
-  greeting: 'Hi Sam,', preheader: 'Worth 20 seconds of your time?', p1: 'Floating this back up in case it got buried. There\'s no tap-to-call button, so people on their phone have to copy your number by hand. So I built a quick concept of a new site for Sample Plumbing Co, using your own services and photos:',
-  p2: '', close: 'Worth 20 seconds of your time?', step: 1, state: 'unseen', kind: 'preview', variant: 'unseen-1', followup_by: 'site' };
+  // Fields of a follow-up (events hgs_followup and hgs_followup_list, see lib/followups.ts).
+  subject: 'should I stop?', greeting: 'Hey Sam,', preheader: '', p1: "Last one from me, promise. Haven't heard back, so I'm guessing it's one of three:",
+  l1: '1. Not interested', l2: '2. Slammed right now, try me in a few months', l3: "3. These went to spam and I've been talking to myself",
+  p2: "Reply with a number and I'll take it from there. The site's still up if you're curious:", close: 'Worth a minute?', step: 3, state: 'unseen', kind: 'preview', variant: 'last-123a' };
 
 export const POST: APIRoute = async ({ request, locals, redirect }) => {
   const e = env(locals);
@@ -58,6 +64,22 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_followups_ready', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(yes ? '1' : '0').run();
     if (!yes) await saveFollowSettings(db, { on: false, per_day: (await followSettings(db)).per_day });
     return back(yes ? 'Follow-ups can now be switched on.' : 'Follow-ups locked and off.', 'sent');
+  }
+  // Set once, after the HGS workflow in HighLevel (a) only sends its own three-day follow-up when followup_by is
+  // "highlevel", (b) has the "Last note" email for event hgs_followup_list, and (c) has no canned line under the tailored
+  // follow-up. From then on every follow-up comes from the site. Anyone whose three days weren't up yet when HighLevel
+  // stopped sending its own gets that first follow-up from the site instead.
+  if (action === 'followups_v2') {
+    await ensureFollowups(db);
+    const yes = str(f.get('confirm')) === 'highlevel-v2-done';
+    await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_fu_v2', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(yes ? '1' : '0').run();
+    let moved = 0;
+    if (yes) {
+      const r = await db.prepare(`UPDATE hgs_prospects SET fu_hl = 0 WHERE sent_at IS NOT NULL AND (fu_hl IS NULL OR fu_hl = 1) AND COALESCE(fu_count, 0) = 0
+        AND sent_at > datetime('now', '-4320 minutes')`).run();
+      moved = r.meta?.changes ?? 0;
+    }
+    return back(yes ? `The site now sends every follow-up. ${moved} recent prospect${moved === 1 ? '' : 's'} will get the first one from here instead of HighLevel.` : 'Back to HighLevel sending its own three-day follow-up for new first emails.', 'sent');
   }
   if (action === 'fu_stop' || action === 'fu_resume') {
     await ensureFollowups(db);

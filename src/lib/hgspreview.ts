@@ -132,8 +132,8 @@ export function outreachCopy(kind: 'preview' | 'site_down', name: string, parked
     preheader: 'Made you a free concept, take a look',
     offer: 'So I put together a quick concept of what your site could look like instead, built around your business:',
     close: 'Worth a look? If you like it, tap "Yes, I want this" at the top of the page and I\'ll make it live for you.',
-    followup: `Just floating this back up. Here's the concept I made for ${name} again:`,
-    followup_close: 'Happy to tweak anything on it, colors, services, whatever. If you want it live, there\'s a Yes button right at the top.',
+    followup: `Bumping this in case it got buried. Here's that site I mocked up for ${name}:`,
+    followup_close: "Easy to change anything on it. Colors, services, whatever. Anything you'd want different?",
   } : {
     preheader: parked ? 'It shows a placeholder page, wanted you to know' : "It didn't load when I checked, wanted you to know",
     offer: 'I checked again today before writing. Here is what I saw, and what I would put in its place:',
@@ -144,8 +144,9 @@ export function outreachCopy(kind: 'preview' | 'site_down', name: string, parked
 }
 
 /**
- * When the tailored follow-ups (lib/followups.ts) are switched on, the first email tells HighLevel not to send its own
- * fixed follow-up three days later: `followup_by` says who follows up, and the fixed follow-up text is left empty.
+ * Once every follow-up comes from lib/followups.ts (see siteFollowsUp), the first email tells HighLevel so: `followup_by`
+ * says who follows up, and the fixed follow-up text is left empty. HighLevel's workflow only sends its own three-day
+ * follow-up when followup_by is "highlevel".
  */
 const NO_BUILT_IN_FOLLOWUP = { followup: '', followup_close: '', followup_by: 'site' };
 

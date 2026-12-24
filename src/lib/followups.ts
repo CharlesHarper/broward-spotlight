@@ -1,10 +1,9 @@
 // Follow-up emails after a preview (or a "your site is down" note), written for what that business actually did with it.
 //
 // Up to three, on days 3, 7 and 14 after the first email, never closer together than three days, weekdays only.
-// The first is HighLevel's own: its workflow waits three days for a reply and then sends the short follow-up whose
-// wording went along with the first email. The second and third come from here, and each is chosen at the moment it
-// goes out, from what a real person did on the preview (see lib/previewact.ts and lib/visitor.ts; email scanners are
-// never counted):
+// All three come from here (for first emails sent before Dec 21, 2026, HighLevel's own workflow sent the first one:
+// see fu_hl). Each is chosen at the moment it goes out, from what a real person did on the preview (see
+// lib/previewact.ts and lib/visitor.ts; email scanners are never counted):
 //
 //   unseen    no sign that anyone looked            -> assume it got buried: lead with the one problem, keep it short
 //   glanced   opened it, left quickly               -> point at the one part worth a second look
@@ -12,8 +11,8 @@
 //   reached   tapped Email on the preview           -> make sure their message got through
 //   tried     sent a test through the form or chat  -> they have seen it work; ask if they want it live
 //
-// The third is always a plain last note. A "site is down" note gets its own three, and the site is checked again right
-// before each: if it is back up, nothing more is sent.
+// The third is always the last note: "should I stop?" with three numbered answers, or a shorter sign-off. A "site is
+// down" note gets its own three, and the site is checked again right before each: if it is back up, nothing more is sent.
 //
 // Nothing is sent to anyone who said yes, whose listing is closed, whose follow-ups were stopped in admin, or more than
 // 30 days after the first email. A reply or a bounce stops them too: HighLevel reports each one to /api/hgs/stop (its
@@ -52,30 +51,34 @@ export async function ensureFollowups(db: D1Database) {
   ready.add(db);
 }
 
-export interface FollowSettings { on: boolean; per_day: number; ready: boolean }
+export interface FollowSettings { on: boolean; per_day: number; ready: boolean; v2: boolean }
 /**
  * `ready` means the HGS workflow in HighLevel has the email step for the "hgs_followup" event. Until it does, the switch
  * can't be turned on: an event the workflow doesn't know could be handled as something else.
  */
 export async function followSettings(db: D1Database): Promise<FollowSettings> {
-  const [a, b] = await db.batch([
+  const [a, b, c] = await db.batch([
     db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_followups'`),
     db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_followups_ready'`),
-  ]).catch(() => [{ results: [] }, { results: [] }] as any);
+    db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_fu_v2'`),
+  ]).catch(() => [{ results: [] }, { results: [] }, { results: [] }] as any);
   let s = { on: false, per_day: 30 };
   try { const v = (a.results[0] as { value?: string } | undefined)?.value; if (v) s = { ...s, ...JSON.parse(v) }; } catch { /* keep the defaults */ }
   const ready = (b.results[0] as { value?: string } | undefined)?.value === '1';
-  return { on: !!s.on && ready, per_day: Math.max(1, Math.min(60, Number(s.per_day) || 30)), ready };
+  // v2 (Dec 24, 2026): the HGS workflow in HighLevel no longer sends its own day-3 follow-up (unless a first email asks
+  // it to with followup_by = "highlevel"), and has the "Last note" email with separate lines for the three answers.
+  const v2 = (c?.results?.[0] as { value?: string } | undefined)?.value === '1';
+  return { on: !!s.on && ready, per_day: Math.max(1, Math.min(60, Number(s.per_day) || 30)), ready, v2 };
 }
 export async function saveFollowSettings(db: D1Database, s: { on: boolean; per_day: number }) {
   await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_followups', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(JSON.stringify(s)).run();
 }
 /**
- * Whether a first email should ask HighLevel to skip its built-in follow-up (true) or leave it in place (false).
- * It stays in place: HighLevel's workflow sends that one on day 3 to anyone who hasn't replied, and can't be told to
- * skip it per email. So follow-up 1 is HighLevel's, and this file sends the second and third.
+ * Whether a first email tells HighLevel to leave every follow-up to this file (true), or HighLevel still sends its own
+ * fixed one three days later (false). True once the HighLevel workflow has been changed to allow it (v2): then all three
+ * follow-ups come from here, on weekdays, never on a holiday, in the wording above.
  */
-export const siteFollowsUp = async (_db: D1Database) => false;
+export const siteFollowsUp = async (db: D1Database) => (await followSettings(db)).v2;
 
 /** What HighLevel can report about an inbox, and the words shown in admin for each. */
 export const STOP_WORDS: Record<string, string> = { replied: 'they replied', bounced: 'the email bounced', unsubscribed: 'they unsubscribed', complained: 'they marked it as spam' };
@@ -106,71 +109,114 @@ export function followState(r: Record<string, any>): FollowState {
   return 'unseen';
 }
 
-const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
-/** What the concept does about each problem, as a clause ("... is the part worth seeing: your number is one tap to call"). */
-const FIX: Record<string, string> = {
-  no_mobile: 'it is built for phones first, so it reads properly on a small screen', no_call: 'your number is one tap to call',
-  no_quote: 'there is a clear quote button right at the top', no_form: 'there is a request form, so after-hours inquiries still reach you',
-  old_copyright: 'it looks current', no_https: 'it loads securely, with no browser warning', none: 'people who search for you get a real site to look at',
+/** What the concept does about each problem, as a sentence a person would type. */
+const FIXED: Record<string, (name: string) => string> = {
+  no_mobile: (n) => `The one I built for ${n} is made for phones first, so it reads fine on a small screen.`,
+  no_call: (n) => `On the one I built for ${n}, your number is one tap to call.`,
+  no_quote: (n) => `The one I built for ${n} has a quote button right at the top.`,
+  no_form: (n) => `The one I built for ${n} has a request form, so after-hours inquiries still reach you.`,
+  old_copyright: (n) => `The one I built for ${n} looks current.`,
+  no_https: (n) => `The one I built for ${n} loads securely, no browser warning.`,
 };
-const SUBJECT: Record<string, string> = {
-  no_mobile: 'your site on a phone', no_call: 'calling you from your site', no_quote: 'a quote button for your site', no_form: 'after-hours requests',
-  old_copyright: 'your site looks out of date', no_https: 'the "not secure" warning on your site',
-};
+const lowerFirst = (s: string) => (s ? s[0].toLowerCase() + s.slice(1) : s);
+/**
+ * Two or three wordings for each slot, so thirty businesses a day don't all get the same sentences. The pick depends only
+ * on the business, so the same business always gets the same one.
+ */
+function pick<T>(seed: number, slot: number, options: T[]): T { return options[Math.abs(Math.trunc(seed) + slot * 7) % options.length]; }
 
-export interface FollowCopy { subject: string; preheader: string; p1: string; p2: string; close: string; variant: string }
-export interface CopyInput { step: number; state: FollowState; kind: FollowKind; name: string; host: string | null; issues: string[]; hasPhone: boolean; leadOn: boolean; parked?: boolean }
+export interface FollowCopy { subject: string; preheader: string; p1: string; p2: string; close: string; variant: string; list?: string[] }
+export interface CopyInput { step: number; state: FollowState; kind: FollowKind; name: string; host: string | null; issues: string[]; hasPhone: boolean; leadOn: boolean; parked?: boolean; seed?: number }
 
-/** The words of one follow-up. Pure: same input, same email. Every claim in it comes from something on file. */
+/**
+ * The words of one follow-up. Pure: same input, same email. Every claim in it comes from something on file.
+ * Written the way Charles would type a quick note to another owner (wording he approved Dec 24, 2026): the first two
+ * arrive as replies to his first email, and the last is a short "should I stop?" with three numbered answers (`list`),
+ * or for one business in three a shorter sign-off.
+ */
 export function followCopy(i: CopyInput): FollowCopy {
   const { step, name } = i;
-  const make = (variant: string, subject: string, p1: string, close: string, p2 = ''): FollowCopy => ({ variant, subject, preheader: close, p1, p2, close });
+  const seed = i.seed ?? 0;
+  const re = `Re: quick idea for ${name}`;
+  const make = (variant: string, subject: string, p1: string, close: string): FollowCopy => ({ variant, subject, preheader: close, p1, p2: '', close });
   if (i.kind === 'site_down') {
     const host = i.host ?? `the website for ${name}`;
-    const now = i.parked ? 'shows a placeholder page instead of your business' : "isn't loading";
-    if (step === 1) return make('down-1', `${host} still ${i.parked ? 'shows a placeholder' : "isn't loading"}`,
-      `Checked again today and ${host} still ${now}, so anyone who clicks it from Google hits a dead end. What I saw, and what I'd put in its place:`, 'Is the website something you still want up?');
-    if (step === 2) return make('down-2', `${host}, checked again`,
-      `Looked at ${host} again today and it still ${now}. If the old site is gone for good, I can get a working one live on the same address, with your services and phone number up top:`, 'Want me to?');
-    return make('down-3', `last note about ${host}`, `Last note from me. When I checked today, ${host} ${i.parked ? 'still showed a placeholder page' : "still wasn't loading"}. What I saw, and what I'd build, is here:`, 'Should I leave this with you?');
+    const now = i.parked ? 'showing a placeholder page instead of your business' : 'not loading';
+    if (step === 1) return make('down-1', re, pick(seed, 1, [
+      `Checked ${host} again just now and it's still ${now}, so anybody who clicks it from Google hits a dead end. Here's what I saw, and what I'd put up instead:`,
+      `Just looked at ${host} again and it's still ${now}. Anyone who finds you on Google and clicks through gets nothing. Here's what I saw, and what I'd put in its place:`,
+    ]), 'Is the site something you still want up?');
+    if (step === 2) return make('down-2', re, pick(seed, 2, [
+      `Me again. When I looked a minute ago ${host} was still ${now}. If the old site's gone for good, I can get a working one up on the same address, with your services and phone number right up top:`,
+      `Quick follow-up. I checked ${host} again just now and it's still ${now}. If the old site isn't coming back, I can put a working one on the same address, services and phone number up top:`,
+    ]), 'Want me to?');
+    return make('down-3', `last one about ${host}`,
+      `Last one from me. When I checked just now ${host} was still ${now}, so I wanted to flag it one more time. If you've already got somebody on it, ignore me. If not, here's what I'd put up:`, 'Should I leave it with you?');
   }
   // The problems worth naming, biggest first. "No tap-to-call" is only raised when the concept can actually show their number.
-  const ranked = i.issues.filter((k) => FIX[k] && ISSUES[k] && k !== 'none' && (k !== 'no_call' || i.hasPhone)).sort((a, b) => ISSUES[b].weight - ISSUES[a].weight);
+  const ranked = i.issues.filter((k) => FIXED[k] && ISSUES[k] && k !== 'none' && (k !== 'no_call' || i.hasPhone)).sort((a, b) => ISSUES[b].weight - ISSUES[a].weight);
   const [i1, i2] = ranked;
-  const last = (variant: string, p1: string, close: string) => make(variant, `last note on the ${name} site`, p1, close);
-  const state = step === 1 ? i.state : (i.state === 'tried' || i.state === 'reached' ? 'read' : i.state);
 
-  if (state === 'tried') return make('tried-1', `your test on the ${name} concept`,
-    `The request form or chat on the ${name} concept got a test, so you have seen how a customer's message would reach your inbox on the live version. It is still here:`, 'Want me to make it live?');
-  if (state === 'reached') return make('reached-1', 'did your message come through?',
-    `If you tried to reach me from the ${name} concept and it didn't go through, a reply to this email gets me directly. The concept is still here:`, 'What can I answer for you?');
-
-  if (state === 'read') {
-    if (step === 1) return make('read-1', `getting the ${name} site live`,
-      `If you had time to go through the concept for ${name}, here is what saying yes looks like: I build it out with your real details, connect your domain, host it and keep it updated. $97 a month, nothing upfront. It is still here:`, 'Any questions I can answer?');
-    if (step === 2) return make('read-2', `changes to the ${name} concept`,
-      `Anything on the ${name} concept you'd want different? Colors, wording, which services sit up top: all easy to change before it goes live.`, 'What would you change first?');
-    return last('read-3', `Last note from me. The concept for ${name} is still here, and the Yes button at the top is all it takes to get started:`, 'Is it a no for now, or should I check back later?');
+  // The last note is the same whatever they did: nobody has answered, and it asks them to.
+  if (step >= 3) {
+    const v = pick(seed, 3, ['a', 'b', 'short']);
+    if (v === 'short') return make('last-short', 'ok, last one',
+      `Last one, promise. I'll quit filling up your inbox after this. The site I mocked up for ${name} is still here if you ever get curious:`, "If it's a no, just say so and I'll go bug somebody else.");
+    return v === 'a'
+      ? { variant: 'last-123a', subject: 'should I stop?', preheader: '', close: '',
+          p1: "Last one from me, promise. Haven't heard back, so I'm guessing it's one of three:",
+          list: ['1. Not interested', '2. Slammed right now, try me in a few months', "3. These went to spam and I've been talking to myself"],
+          p2: "Reply with a number and I'll take it from there. The site's still up if you're curious:" }
+      : { variant: 'last-123b', subject: '1, 2 or 3?', preheader: '', close: '',
+          p1: "Last note, then I'll leave you alone. I haven't heard back, so I figure it's one of these:",
+          list: ['1. Not for us', '2. Busy, check back in a few months', "3. My emails are in your spam folder and I'm talking to myself"],
+          p2: `Just reply with the number. The site I mocked up for ${name} is still here in the meantime:` };
   }
 
-  if (state === 'glanced') {
-    if (step === 1) return i1
-      ? make('glanced-1', 'the part worth seeing', `If you got a quick look at the concept for ${name}, here is the part worth a second one: ${FIX[i1]}. Your current site is missing that.`, "Is that something you'd want live?")
-      : make('glanced-1b', `the concept for ${name}`, `If you got a quick look at the concept for ${name}, it is worth a second one: it is built from your own services and photos, not a template.`, "Is that something you'd want live?");
-    if (step === 2) return i.leadOn
-      ? make('glanced-2', 'try the form on your concept', `Easy to miss on the ${name} concept: the request form and the chat really work. Send a test and it lands in your own inbox, the way a customer's would:`, 'Want to try it?')
-      : make('glanced-2b', `the concept for ${name}`, `Easy to miss on the ${name} concept: it is built from your own services and photos, not a template:`, "Anything you'd change?");
-    return last('glanced-3', `Last note from me on this. The concept I built for ${name} is still here if you want another look:`, 'Should I check back in a few months, or leave it?');
+  if (step === 1) {
+    if (i.state === 'tried') return make('tried-1', re,
+      `Saw a test come through on the ${name} mockup, so you've seen how a customer's request would reach you on the live version. It's still up:`, 'Want me to make it live?');
+    if (i.state === 'reached') return make('reached-1', re,
+      `If you tried to email me from the ${name} mockup and it didn't go through, replying here gets me directly. It's still up:`, 'What can I answer for you?');
+    if (i.state === 'read') return make('read-1', re,
+      `If you got a chance to go through the ${name} mockup, here's how it works if you want it: I finish it with your real info, hook up your domain, host it and keep it updated. $97 a month, nothing upfront. Still here:`, 'Any questions I can answer?');
+    if (i.state === 'glanced') return i1
+      ? make('glanced-1', re, `In case you only skimmed the mockup I sent: ${lowerFirst(FIXED[i1](name))} Your current site doesn't do that. Here it is again:`, "Is that something you'd want live?")
+      : make('glanced-1b', re, `In case you only skimmed the mockup I sent for ${name}: it's built from your own services and photos, not a template. Here it is again:`, "Anything you'd change?");
+    const [p1, close] = pick(seed, 4, [
+      [`Bumping this in case it got buried. Here's that site I mocked up for ${name}:`, "Easy to change anything on it. Colors, services, whatever. Anything you'd want different?"],
+      [`Floating this back up in case it slid down your inbox. Here's the site I mocked up for ${name}:`, 'Worth 20 seconds?'],
+      [`Not sure my first note made it to you, so here's the site I mocked up for ${name} again:`, 'If something on it looks off, I can change it. Want me to?'],
+    ]);
+    return make('unseen-1', re, p1, close);
   }
 
-  // unseen
-  if (step === 1) return i1
-    ? make('unseen-1', SUBJECT[i1] ?? `the concept for ${name}`, `Floating this back up in case it got buried. ${cap(ISSUES[i1].pitch)}. So I built a quick concept of a new site for ${name}, using your own services and photos:`, 'Worth 20 seconds of your time?')
-    : make('unseen-1b', `the concept for ${name}`, `Floating this back up in case it got buried. I built a quick concept of a new site for ${name}, using your own services and photos:`, 'Worth 20 seconds of your time?');
-  if (step === 2) return i2
-    ? make('unseen-2', SUBJECT[i2] ?? `the concept for ${name}`, `One more thing I noticed on your current site: ${ISSUES[i2].pitch}. On the concept I built for ${name}, ${FIX[i2]}:`, 'Want me to change anything on it?')
-    : make('unseen-2b', `the concept for ${name}`, `Second try, in case the first two missed you. Here is the concept I built for ${name}, using your own services and photos:`, 'Want me to change anything on it?');
-  return last('unseen-3', `Last note from me on this. The concept I built for ${name} is still here if you ever want a look:`, 'Should I check back in a few months, or leave it?');
+  // Second follow-up. By now "tested it" and "tapped Email" have had their own note, so they get the "what would you change" one.
+  const state = i.state === 'tried' || i.state === 'reached' ? 'read' : i.state;
+  if (state === 'read') return make('read-2', re, pick(seed, 5, [
+    `Quick one. Anything on the ${name} mockup you'd want different? Colors, wording, which services go up top, all easy to change before it goes live:`,
+    `Quick question on the ${name} mockup: anything you'd change? Colors, wording, which services sit up top. All easy before it goes live:`,
+  ]), "What's the first thing you'd fix?");
+  if (state === 'glanced') return i.leadOn
+    ? make('glanced-2', re, `One thing that's easy to miss on the ${name} mockup: the form and the chat actually work. Send yourself a test and it lands in your inbox like a customer's would:`, 'Want to try it?')
+    : make('glanced-2b', re, `One thing that's easy to miss on the ${name} mockup: it's built from your own services and photos, not a template:`, "Anything you'd change?");
+  const ask = pick(seed, 7, ['Worth a minute?', 'Want to take a look?']);
+  return i2
+    ? make('unseen-2', re, pick(seed, 6, [
+        `Me again. One thing I didn't mention: ${ISSUES[i2].pitch}. ${FIXED[i2](name)} Here it is if you never got to it:`,
+        `Quick follow-up. Something else I noticed on your current site: ${ISSUES[i2].pitch}. ${FIXED[i2](name)} Take a look:`,
+      ]), ask)
+    : make('unseen-2b', re, pick(seed, 6, [
+        `Me again. Still have that site I mocked up for ${name}, built from your own services and photos. Here it is if you never got to it:`,
+        `Quick follow-up. The site I mocked up for ${name} is still sitting here, built from your own services and photos:`,
+      ]), ask);
+}
+
+/** The numbered last note as one paragraph, for when the email it goes into has no separate lines for the three answers. */
+export function inlineList(c: FollowCopy): string {
+  if (!c.list?.length) return c.p1;
+  const items = c.list.map((x) => x.replace(/^(\d+)\.\s+(.)/, (_, n, ch) => `${n}) ${ch.toLowerCase()}`));
+  return `${c.p1} ${items.slice(0, -1).join(', ')}, or ${items[items.length - 1]}. ${c.p2}`;
 }
 
 const ms = (t: string | null | undefined) => (t ? Date.parse(String(t).replace(' ', 'T') + 'Z') : NaN);
@@ -209,7 +255,7 @@ function kindOnFile(r: Record<string, any>): FollowKind | null {
 
 function copyFor(r: Record<string, any>, step: number, kind: FollowKind, leadOn: boolean, issues: string[]) {
   const state = followState(r);
-  return { state, copy: followCopy({ step, state, kind, name: displayName(r.name), host: hostOf(r.final_url ?? r.website), issues, hasPhone: !!(r.phone || r.site_phone), leadOn, parked: issues.includes('parked') }) };
+  return { state, copy: followCopy({ step, state, kind, name: displayName(r.name), host: hostOf(r.final_url ?? r.website), issues, hasPhone: !!(r.phone || r.site_phone), leadOn, parked: issues.includes('parked'), seed: Number(r.business_id) || 0 }) };
 }
 
 export interface PlannedFollowup { business_id: number; name: string; city: string; sent_at: string; step: number; state: FollowState; kind: FollowKind; subject: string; body: string; due: boolean; dueAt: number }
@@ -228,7 +274,7 @@ export async function planFollowups(db: D1Database, limit = 200): Promise<Planne
     try { issues = JSON.parse(r.issues ?? '[]'); } catch { /* none */ }
     const { state, copy } = copyFor(r, n.step, kind, leadOn, issues);
     out.push({ business_id: r.business_id, name: displayName(r.name), city: CITY_NAMES[r.city_slug] ?? 'Broward County', sent_at: r.sent_at, step: n.step, state, kind, subject: copy.subject,
-      body: `${copy.p1} [link] ${copy.p2 ? copy.p2 + ' ' : ''}${copy.close}`, due: n.due, dueAt: n.dueAt });
+      body: copy.list ? `${copy.p1} / ${copy.list.join(' / ')} / ${copy.p2} [link]` : `${copy.p1} [link] ${copy.close}`, due: n.due, dueAt: n.dueAt });
   }
   return out.sort((a, b) => Number(b.due) - Number(a.due) || a.dueAt - b.dueAt);
 }
@@ -252,7 +298,7 @@ export async function runFollowups(env: Env, perRun = 5, now = new Date()): Prom
   let room = Math.min(perRun, Math.max(0, s.per_day - (today?.n ?? 0)));
   if (!room) return { read: 0, kept: 0, note: 'daily follow-up limit reached' };
   const leadOn = await leadEmailOn(db);
-  const { results } = await db.prepare(CANDIDATES).bind(60).all<any>();
+  const { results } = await db.prepare(CANDIDATES).bind(200).all<any>();
   const site = env.SITE_URL.replace(/\/$/, '');
   let read = 0, sent = 0;
   const notes: string[] = [];
@@ -285,9 +331,14 @@ export async function runFollowups(env: Env, perRun = 5, now = new Date()): Prom
     const claim = await db.prepare(`UPDATE hgs_prospects SET fu_last_at = datetime('now') WHERE business_id = ? AND (fu_last_at IS NULL OR fu_last_at <= datetime('now', '-${MIN_GAP_DAYS} days')) AND fu_stop IS NULL AND wants_at IS NULL`).bind(r.business_id).run();
     if ((claim.meta?.changes ?? 0) !== 1) continue;
     const first = String(r.first_name ?? '').trim();
-    const ok = await hgsPost(db, 'hgs_followup', {
-      email, first_name: first, greeting: first ? `Hi ${first},` : 'Hi,', business_name: displayName(r.name), city: r.city_slug ? CITY_NAMES[r.city_slug] : 'Broward',
-      preview_url: `${site}/p/${r.token}`, subject: copy.subject, preheader: copy.preheader, p1: copy.p1, p2: copy.p2, close: copy.close,
+    // The numbered last note has its own email in HighLevel, with a line for each answer. Until that email exists (v2),
+    // it goes through the ordinary one as a single paragraph.
+    const asList = !!copy.list && s.v2;
+    const ok = await hgsPost(db, asList ? 'hgs_followup_list' : 'hgs_followup', {
+      email, first_name: first, greeting: first ? `Hey ${first},` : 'Hey,', business_name: displayName(r.name), city: r.city_slug ? CITY_NAMES[r.city_slug] : 'Broward',
+      preview_url: `${site}/p/${r.token}`, subject: copy.subject, preheader: copy.preheader,
+      p1: copy.list && !asList ? inlineList(copy) : copy.p1, p2: asList ? copy.p2 : '', close: copy.close,
+      l1: asList ? copy.list![0] : '', l2: asList ? copy.list![1] : '', l3: asList ? copy.list![2] : '',
       step: n.step, state, kind, variant: copy.variant, tags: ['hgs-followup', `hgs-followup-${n.step}`],
     });
     if (!ok) {
