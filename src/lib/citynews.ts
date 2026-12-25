@@ -252,14 +252,14 @@ export async function refreshCityFeeds(db: D1Database, perRun = 4) {
 }
 
 export async function cityItems(db: D1Database, slug: string, kind: 'news' | 'event', limit = 6) {
-  const sql = kind === 'event'
-    ? `SELECT * FROM city_items WHERE city_slug = ? AND kind = 'event' AND COALESCE(ends_at, starts_at) >= datetime('now', '-5 hours') ORDER BY starts_at LIMIT ?`
-    : `SELECT * FROM city_items WHERE city_slug = ? AND kind = 'news' ORDER BY published_at DESC LIMIT ?`;
-  const { results } = await db.prepare(sql).bind(slug, limit).all<CityItem>().catch(() => ({ results: [] as CityItem[] }));
+  const st = kind === 'event'
+    ? db.prepare(`SELECT * FROM city_items WHERE city_slug = ?2 AND kind = 'event' AND COALESCE(ends_at, starts_at) >= ?1 ORDER BY ${EFFECTIVE_START}, starts_at LIMIT ?3`).bind(nowEt(), slug, limit)
+    : db.prepare(`SELECT * FROM city_items WHERE city_slug = ? AND kind = 'news' ORDER BY published_at DESC LIMIT ?`).bind(slug, limit);
+  const { results } = await st.all<CityItem>().catch(() => ({ results: [] as CityItem[] }));
   return results;
 }
-/** Government meetings. Useful on a city's own page, but not what people mean by "what's on this week". */
-export const CIVIC = /\b(board|committee|commission(?:ers?)?|council|meeting|workshop|hearing|agenda|budget|trustees?|advisory|magistrate|zoning|pension|quorum|task force|subcommittee|code enforcement|special session|c\.?r\.?a\.?|hbcra)\b/i;
+/** Government meetings, and offices shut for a holiday. Useful on a city's own page, but not what people mean by "what's on this week". */
+export const CIVIC = /\b(board|committee|commission(?:ers?)?|council|meeting|workshop|hearing|agenda|budget|trustees?|advisory|magistrate|zoning|pension|quorum|task force|subcommittee|code enforcement|special session|c\.?r\.?a\.?|hbcra|offices?\s+(?:are\s+|will be\s+)?closed|(?:city|town|village)\s+hall\s+(?:is\s+|will be\s+)?closed|in observance of)\b/i;
 /** Places outside Broward. A "Broward" station feed still carries Miami-Dade and Palm Beach stories. */
 export const OUTSIDE = /\b(Miami(?!\s+(?:Gardens Drive))|Miami-Dade|Doral|Hialeah|Homestead|Kendall|Coral Gables|Key West|Florida Keys|Monroe County|Palm Beach|Boca Raton|Delray|Boynton|Wynwood|Brickell|Little Havana|Opa-locka|Aventura|Sweetwater|Cutler Bay|Key Biscayne|Sunny Isles|Tallahassee|Orlando|Tampa|Jacksonville)\b/i;
 
@@ -269,12 +269,12 @@ export const OUTSIDE = /\b(Miami(?!\s+(?:Gardens Drive))|Miami-Dade|Doral|Hialea
  * really about somewhere else in South Florida is left out.
  */
 export async function browardItems(db: D1Database, kind: 'news' | 'event', limit = 30, city?: string | null, forPeople = false) {
-  const where = city ? 'AND i.city_slug = ?' : '';
-  const sql = kind === 'event'
-    ? `SELECT i.*, c.name AS city_name FROM city_items i LEFT JOIN cities c ON c.slug = i.city_slug WHERE i.kind = 'event' AND COALESCE(i.ends_at, i.starts_at) >= datetime('now', '-5 hours') ${where} ORDER BY i.starts_at LIMIT ?`
-    : `SELECT i.*, c.name AS city_name FROM city_items i LEFT JOIN cities c ON c.slug = i.city_slug WHERE i.kind = 'news' ${where} ORDER BY i.published_at DESC LIMIT ?`;
+  const now = nowEt();
   const take = forPeople ? Math.max(60, limit * 12) : limit;
-  const st = city ? db.prepare(sql).bind(city, take) : db.prepare(sql).bind(take);
+  const st = kind === 'event'
+    ? db.prepare(`SELECT i.*, c.name AS city_name FROM city_items i LEFT JOIN cities c ON c.slug = i.city_slug WHERE i.kind = 'event' AND COALESCE(i.ends_at, i.starts_at) >= ?1
+        ${city ? 'AND i.city_slug = ?3' : ''} ORDER BY ${EFFECTIVE_START.replace(/starts_at/g, 'i.starts_at')}, i.starts_at LIMIT ?2`).bind(...(city ? [now, take, city] : [now, take]))
+    : db.prepare(`SELECT i.*, c.name AS city_name FROM city_items i LEFT JOIN cities c ON c.slug = i.city_slug WHERE i.kind = 'news' ${city ? 'AND i.city_slug = ?2' : ''} ORDER BY i.published_at DESC LIMIT ?1`).bind(...(city ? [take, city] : [take]));
   type Row = CityItem & { city_name: string | null };
   const { results } = await st.all<Row>().catch(() => ({ results: [] as Row[] }));
   if (!forPeople) return results;
@@ -283,15 +283,41 @@ export async function browardItems(db: D1Database, kind: 'news' | 'event', limit
   const fun = results.filter((e) => !CIVIC.test(e.title)).filter((e) => (perCity[e.city_slug] = (perCity[e.city_slug] ?? 0) + 1) <= 2);
   // Not enough community events on the calendar: fill the rest with meetings rather than show a short list.
   const picked = fun.length >= limit ? fun.slice(0, limit) : [...fun, ...results.filter((e) => CIVIC.test(e.title)).slice(0, limit - fun.length)];
-  return picked.sort((x, y) => String(x.starts_at).localeCompare(String(y.starts_at)));
+  return picked.sort((x, y) => effectiveStart(x, now).localeCompare(effectiveStart(y, now)) || String(x.starts_at).localeCompare(String(y.starts_at)));
 }
 /** Cities that have at least one current item, with counts, for filter chips. */
 export async function feedCities(db: D1Database) {
-  const { results } = await db.prepare(`SELECT i.city_slug, c.name, SUM(i.kind = 'event' AND COALESCE(i.ends_at, i.starts_at) >= datetime('now', '-5 hours')) AS events, SUM(i.kind = 'news') AS news
-    FROM city_items i JOIN cities c ON c.slug = i.city_slug GROUP BY i.city_slug ORDER BY c.name`).all<{ city_slug: string; name: string; events: number; news: number }>().catch(() => ({ results: [] as { city_slug: string; name: string; events: number; news: number }[] }));
+  const { results } = await db.prepare(`SELECT i.city_slug, c.name, SUM(i.kind = 'event' AND COALESCE(i.ends_at, i.starts_at) >= ?1) AS events, SUM(i.kind = 'news') AS news
+    FROM city_items i JOIN cities c ON c.slug = i.city_slug GROUP BY i.city_slug ORDER BY c.name`).bind(nowEt()).all<{ city_slug: string; name: string; events: number; news: number }>().catch(() => ({ results: [] as { city_slug: string; name: string; events: number; news: number }[] }));
   return results;
 }
 export interface CityItem { id: number; city_slug: string; kind: string; title: string; url: string; source: string | null; summary: string | null; published_at: string | null; starts_at: string | null; ends_at: string | null; time_text: string | null; location: string | null }
+
+/** The current date and time in Broward, in the same shape event times are stored in: "2026-12-25 18:49:00". Follows daylight saving. */
+export function nowEt(now = new Date()): string {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+    .formatToParts(now).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
+}
+
+/**
+ * The date to show beside an event today. Something that began on an earlier day and is still running (a camp week, a
+ * holiday closure, an exhibit) is listed under today, with how long it runs, instead of under the day it started:
+ * otherwise a list of what's coming up opens with a date that has already passed and looks out of date.
+ */
+export function eventShown(i: { starts_at: string | null; ends_at: string | null }, now = nowEt()): { day: string | null; note: string | null } {
+  const today = now.slice(0, 10);
+  const start = i.starts_at ?? '';
+  if (!i.ends_at || !start || start.slice(0, 10) >= today || i.ends_at < now.slice(0, 16)) return { day: i.starts_at, note: null };
+  const endDay = i.ends_at.slice(0, 10), endTime = i.ends_at.slice(11, 16);
+  if (endDay > today) return { day: today, note: `Through ${eventDay(i.ends_at)}` };
+  if (!endTime || endTime === '23:59' || endTime === '00:00') return { day: today, note: 'Through today' };
+  const [h, m] = endTime.split(':').map(Number);
+  return { day: today, note: `Until ${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'} today` };
+}
+/** Where an event belongs in a list of what's coming up: its start, or the end of today when it is already running. */
+const EFFECTIVE_START = `CASE WHEN substr(starts_at, 1, 10) < substr(?1, 1, 10) THEN substr(?1, 1, 10) || ' 23:59' ELSE starts_at END`;
+const effectiveStart = (i: { starts_at: string | null }, now: string) => (String(i.starts_at ?? '').slice(0, 10) < now.slice(0, 10) ? `${now.slice(0, 10)} 23:59` : String(i.starts_at ?? ''));
 
 /** "2026-12-02 16:00" → "Wed, Dec 2" */
 export function eventDay(s: string | null) {
