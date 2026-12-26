@@ -15,6 +15,8 @@ import { browardItems } from '../lib/citynews';
 import { weatherAlerts, roadIncidents, safetyItems } from '../lib/safety';
 import { plainInspectionType } from '../lib/shared';
 import { cachedTradeCounts, cityTradeLinks } from '../lib/subcats';
+import BlogCards from '../components/BlogCards.astro';
+import { blogList } from '../lib/blog';
 
 const db = env(Astro.locals).DB;
 const [feat, flagged, cities, ad, totals, cats, verified, latest, events, news] = await Promise.all([
@@ -29,6 +31,8 @@ const [feat, flagged, cities, ad, totals, cats, verified, latest, events, news] 
   browardItems(db, 'event', 5, null, true),
   browardItems(db, 'news', 5, null, true),
 ]);
+// The newest community blog posts (an empty list until people start writing).
+const blog = (await blogList(db, { per: 3 })).posts;
 // "Plumbers in Fort Lauderdale": the kinds of searches people make most, for the biggest cities, straight into those pages.
 const POPULAR = ['home-services/plumbers', 'home-services/roofing', 'home-services/hvac', 'home-services/electricians', 'auto/repair', 'health/dentists',
   'beauty/hair-salons', 'beauty/barbers', 'beauty/nails', 'professional/law', 'home-services/cleaning', 'home-services/lawn-landscaping', 'pets/grooming', 'restaurants/pizza'];
@@ -157,6 +161,13 @@ const lightsSeason = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_Y
       </section>
     )}
     <Subscribe source="home" />
+
+    <section>
+      <div class="section-head"><h2>From the community blog</h2><a href="/blog/write">Write a post</a></div>
+      {blog.length > 0 ? <BlogCards posts={blog} heading="h3" /> : (
+        <p class="notice"><b>New:</b> a free blog written by the people who live and work in Broward. Share a favorite spot, advice from your trade or a neighborhood story. No account needed. <a href="/blog/write">Write the first post</a>.</p>
+      )}
+    </section>
 
     {verified.length > 0 && (
       <section>

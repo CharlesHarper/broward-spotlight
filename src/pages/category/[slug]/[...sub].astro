@@ -10,6 +10,8 @@ import { CATEGORIES, CITY_NAMES } from '../../../lib/shared';
 import { findSubcat, subcatsFor, subcatCounts, subcatCityCounts, isLocalTrade, tradeName, TRADE_PAGE_MIN } from '../../../lib/subcats';
 import { hubFacts, hubFaq, categoryNoun, midSentence } from '../../../lib/hubfacts';
 import { env } from '../../../lib/util';
+import BlogCards from '../../../components/BlogCards.astro';
+import { blogFor } from '../../../lib/blog';
 
 const db = env(Astro.locals).DB;
 const site = env(Astro.locals).SITE_URL;
@@ -55,6 +57,8 @@ const intro = facts && facts.n ? [
   cat.slug === 'hotels' && facts.inspected ? `${facts.inspected.toLocaleString()} have a state safety and sanitation inspection from the last 12 months on file, and each listing shows the result in plain words.` : '',
   food && facts.inspected ? `${facts.inspected.toLocaleString()} had a state inspection in the last 90 days; ${Math.round((facts.passed / facts.inspected) * 100)}% passed or fixed every problem on the follow-up.` : '',
 ].filter(Boolean).join(' ') : '';
+// Community blog posts on this category's topic (main category page only).
+const catBlog = !sub && page === 1 ? await blogFor(db, { category: cat.slug }) : [];
 const base = `/category/${cat.slug}`;
 const crumbs = [
   { name: 'Broward', item: `${site}/` },
@@ -137,6 +141,12 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
         : <p class="notice">Nothing listed here yet. Know a great one? <a href="/add-business">Add it</a>.</p>}
       <Pager page={list.page} total={list.total} base={Astro.url} />
     </section>
+    {catBlog.length > 0 && (
+      <section>
+        <div class="section-head"><h2>From the community blog</h2><a href="/blog/write">Write a post</a></div>
+        <BlogCards posts={catBlog} heading="h3" />
+      </section>
+    )}
     {faq.length >= 2 && (
       <section class="stack" id="faq" style="max-width:780px">
         <h2>Questions people ask</h2>

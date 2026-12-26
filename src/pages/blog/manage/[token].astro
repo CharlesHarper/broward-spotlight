@@ -1,0 +1,48 @@
+---
+import Base from '../../../layouts/Base.astro';
+import BlogForm from '../../../components/BlogForm.astro';
+import { env } from '../../../lib/util';
+import { ensureBlog } from '../../../lib/blog';
+
+// The writer's private page for one post. Whoever has this address can change or remove the post, so it is never linked from anywhere.
+const e = env(Astro.locals);
+const key = Astro.params.token ?? '';
+await ensureBlog(e.DB).catch(() => {});
+const p = /^[A-Za-z0-9_-]{20,80}$/.test(key)
+  ? await e.DB.prepare(`SELECT id, slug, title, body, author, topic, city_slug, status FROM blog_posts WHERE manage_token = ?`).bind(key)
+      .first<{ id: number; slug: string; title: string; body: string; author: string; topic: string; city_slug: string | null; status: string }>().catch(() => null)
+  : null;
+if (!p) return Astro.rewrite('/404');
+// Browsers keep a post page for a few minutes, so the link to it below carries a throwaway marker: the writer always sees what they just saved.
+const q = Astro.url.searchParams;
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+---
+<Base title="Your post" noindex>
+  <div class="wrap stack-lg" style="max-width:760px">
+    <header class="stack">
+      <p class="label"><a href="/blog">Community blog</a></p>
+      <h1>{p.status === 'live' ? 'Your post is live' : 'Your post is down'}</h1>
+      {q.has('posted') && <p class="notice notice-ok" role="status">Published. Thank you for writing.</p>}
+      {q.has('saved') && <p class="notice notice-ok" role="status">Your changes are saved and showing on the post.</p>}
+      {q.has('removed') && <p class="notice" role="status">Your post has been taken down.</p>}
+      {p.status === 'live' && <p><a class="btn btn-primary" href={`/blog/${p.slug}?v=${Date.now().toString(36)}`}>See your post</a></p>}
+      {p.status === 'live' && (
+        <p class="notice notice-warn"><b>Save this page's address now</b> (bookmark it or copy it from the address bar). It is the only way to change or remove your post later, and anyone who has it can do the same, so keep it to yourself.</p>
+      )}
+      {p.status === 'reported' && <p class="notice">This post was taken down after readers reported it. You're welcome to write a new one that follows <a href="/blog/write#rules">the rules</a>.</p>}
+      {p.status === 'removed' && !q.has('removed') && <p class="notice">This post has been taken down. You're welcome to <a href="/blog/write">write a new one</a>.</p>}
+    </header>
+    {p.status === 'live' && (<>
+      <section class="stack">
+        <h2 style="font-size:22px">Change your post</h2>
+        <BlogForm editKey={key} post={p} />
+      </section>
+      <section class="panel stack">
+        <h2 style="font-size:20px">Take it down</h2>
+        <p class="small">Removes the post from the blog right away.</p>
+        <form method="post" action="/api/blog" style="margin:0"><input type="hidden" name="action" value="remove" /><input type="hidden" name="key" value={key} /><button class="btn" type="submit">Take my post down</button></form>
+      </section>
+    </>)}
+  </div>
+</Base>

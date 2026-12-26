@@ -1,0 +1,60 @@
+---
+import BotFields from './BotFields.astro';
+import { CITY_NAMES } from '../lib/shared';
+import { BLOG_TOPICS, BLOG_TITLE_MIN, BLOG_TITLE_MAX, BLOG_BODY_MIN, BLOG_BODY_MAX, NAME_MAX } from '../lib/blog';
+// The writing form, used for a new post and for changing one. `editKey` is the writer's private address for an existing post.
+interface Props { editKey?: string; post?: { title: string; body: string; author: string; topic: string; city_slug: string | null } | null; topic?: string }
+const { editKey = '', post = null, topic = '' } = Astro.props;
+const cities = Object.entries(CITY_NAMES).filter(([k]) => k !== 'unincorporated-broward').sort((a, b) => a[1].localeCompare(b[1]));
+const pickedTopic = post?.topic ?? topic;
+---
+<form method="post" action="/api/blog" class="stack" id="blog-form">
+  {editKey ? <><input type="hidden" name="action" value="edit" /><input type="hidden" name="key" value={editKey} /></> : <BotFields />}
+  <label class="field"><span>Title</span>
+    <input name="title" required minlength={BLOG_TITLE_MIN} maxlength={BLOG_TITLE_MAX} value={post?.title ?? ''} placeholder="The best Cuban sandwich in Davie is at a gas station" />
+    <small>Say what the post is about, the way you'd tell a neighbor. {BLOG_TITLE_MIN} to {BLOG_TITLE_MAX} characters.</small>
+  </label>
+  <div class="split-2">
+    <label class="field"><span>Topic</span>
+      <select name="topic" required>
+        <option value="">Choose a topic</option>
+        {BLOG_TOPICS.map((t) => <option value={t.slug} selected={t.slug === pickedTopic}>{t.label}</option>)}
+      </select>
+    </label>
+    <label class="field"><span>City</span>
+      <select name="city">
+        <option value="">All of Broward</option>
+        {cities.map(([slug, name]) => <option value={slug} selected={slug === post?.city_slug}>{name}</option>)}
+      </select>
+    </label>
+  </div>
+  <label class="field"><span>Your post</span>
+    <textarea name="body" required rows="16" minlength={BLOG_BODY_MIN} maxlength={BLOG_BODY_MAX} id="blog-body" placeholder="Write it the way you'd say it. Leave a blank line between paragraphs.">{post?.body ?? ''}</textarea>
+    <small><span id="blog-count">At least {BLOG_BODY_MIN} characters, about three short paragraphs.</span> Text only: no links, email addresses or phone numbers.</small>
+  </label>
+  <label class="field"><span>Your name, as it should appear</span>
+    <input name="author" required minlength="2" maxlength={NAME_MAX} value={post?.author ?? ''} placeholder="Maria R." autocomplete="name" />
+    <small>A first name or first name and initial is fine.</small>
+  </label>
+  {!editKey && (
+    <fieldset class="panel panel-sunk stack" style="border:0;margin:0">
+      <legend class="sr">Weekly email (optional)</legend>
+      <label class="check"><input type="checkbox" name="weekly" value="1" /><span>Also send me <b>This Week in Broward</b>, the free Thursday email with events, city news and restaurant inspections.</span></label>
+      <label class="field"><span>Email <span class="muted" style="font-weight:400">(only if you ticked the box; never shown)</span></span><input type="email" name="email" maxlength="200" placeholder="you@email.com" autocomplete="email" /></label>
+    </fieldset>
+  )}
+  {!editKey && <label class="check"><input type="checkbox" name="ok" value="1" required /><span>I wrote this myself, it's true as far as I know, and it follows the rules on this page.</span></label>}
+  <div class="row-actions"><button class="btn btn-primary" type="submit">{editKey ? 'Save changes' : 'Publish my post'}</button></div>
+</form>
+<script is:inline define:vars={{ min: BLOG_BODY_MIN, max: BLOG_BODY_MAX }}>
+  (function () {
+    var body = document.getElementById('blog-body'), out = document.getElementById('blog-count');
+    if (!body || !out) return;
+    var show = function () {
+      var n = body.value.trim().length;
+      out.textContent = n < min ? n + ' of at least ' + min + ' characters.' : n.toLocaleString() + ' characters (up to ' + max.toLocaleString() + ').';
+    };
+    body.addEventListener('input', show);
+    if (body.value) show();
+  })();
+</script>

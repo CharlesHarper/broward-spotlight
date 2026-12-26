@@ -1,0 +1,36 @@
+---
+import Base from '../../layouts/Base.astro';
+import BlogForm from '../../components/BlogForm.astro';
+import { env } from '../../lib/util';
+import { ensureBlog, blogOpen, blogTopic, BLOG_BODY_MIN, PER_VISITOR_DAY } from '../../lib/blog';
+
+// Where anyone writes a post for the community blog. No account: fill it in, press Publish, and it is checked and goes up.
+const e = env(Astro.locals);
+await ensureBlog(e.DB).catch(() => {});
+const open = await blogOpen(e.DB);
+const topic = blogTopic(Astro.url.searchParams.get('topic'))?.slug ?? '';
+Astro.response.headers.set('Cache-Control', 'public, max-age=300');
+---
+<Base title="Write for the Broward community blog" description="Write a post about Broward County and publish it free: a favorite spot, advice from your trade, neighborhood news or local history. No account needed. Posts go up right away." canonical={`${e.SITE_URL.replace(/\/$/, '')}/blog/write`}>
+  <div class="wrap stack-lg" style="max-width:760px">
+    <header class="stack">
+      <p class="label"><a href="/blog">Community blog</a></p>
+      <h1>Write a post</h1>
+      <p>Free, no account, and it shows up as soon as you press Publish. Write about something in Broward you know well.</p>
+    </header>
+    {open ? <BlogForm topic={topic} /> : <p class="notice notice-warn">The blog isn't taking new posts right now. Please try again in a day or two.</p>}
+    <section class="panel stack" id="rules">
+      <h2 style="font-size:20px">The rules, in plain words</h2>
+      <ul class="stack" style="padding-left:20px;gap:8px">
+        <li><b>Make it about Broward.</b> A place you love, something you learned the hard way, advice from the work you do, a memory of how it used to be.</li>
+        <li><b>Write at least {BLOG_BODY_MIN} characters,</b> about three short paragraphs, in your own words. Don't paste someone else's article.</li>
+        <li><b>Text only.</b> No web links, email addresses or phone numbers.</li>
+        <li><b>No ads.</b> Business owners are welcome to share what they know, but a sales pitch isn't a post. If you own a business, <a href="/claim">verify your listing</a> and you can post updates about it there.</li>
+        <li><b>No complaints about a named person or business.</b> A bad experience belongs in a review on that business's listing.</li>
+        <li><b>Keep it clean and kind.</b> No threats, slurs or strong language, and nothing private about another person.</li>
+        <li><b>{PER_VISITOR_DAY} posts a day.</b></li>
+      </ul>
+      <p class="small muted">Every post is checked automatically before it goes up, and if it can't go up you're told exactly what to change. After you publish you get a private page for editing or removing your post. A post that two readers report comes down on its own. Posts are the writer's own words and views, not Broward Spotlight's. See the <a href="/terms">terms</a>.</p>
+    </section>
+  </div>
+</Base>

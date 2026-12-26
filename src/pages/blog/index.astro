@@ -1,0 +1,62 @@
+---
+import Base from '../../layouts/Base.astro';
+import BlogCards from '../../components/BlogCards.astro';
+import { env } from '../../lib/util';
+import { ensureBlog, blogList, topicCounts, BLOG_TOPICS, BLOG_PAGE } from '../../lib/blog';
+
+// The community blog's front page: the newest posts from people who live and work in Broward, and the topics they're filed under.
+const e = env(Astro.locals);
+const site = e.SITE_URL.replace(/\/$/, '');
+await ensureBlog(e.DB).catch(() => {});
+const page = Math.max(1, Math.floor(Number(Astro.url.searchParams.get('page')) || 1));
+const [{ posts, total }, counts] = await Promise.all([blogList(e.DB, { page }), topicCounts(e.DB)]);
+const pages = Math.max(1, Math.ceil(total / BLOG_PAGE));
+if (page > 1 && !posts.length) return Astro.redirect('/blog', 302);
+const topics = BLOG_TOPICS.filter((t) => counts[t.slug]);
+const url = `${site}/blog${page > 1 ? `?page=${page}` : ''}`;
+const ld = total ? { '@context': 'https://schema.org', '@type': 'Blog', name: 'Broward community blog', url: `${site}/blog`,
+  description: 'Posts written by people who live and work in Broward County, Florida.',
+  publisher: { '@type': 'Organization', name: 'Broward Spotlight', url: site },
+  blogPost: posts.map((p) => ({ '@type': 'BlogPosting', headline: p.title, url: `${site}/blog/${p.slug}`, datePublished: p.created_at.replace(' ', 'T') + 'Z', author: { '@type': 'Person', name: p.author } })) } : null;
+// Always fresh: someone who has just posted should see their post in the list straight away.
+Astro.response.headers.set('Cache-Control', 'no-cache');
+---
+<Base title={`Broward community blog${page > 1 ? `, page ${page}` : ''}`} description="Posts written by people who live and work in Broward County: food, things to do, home advice, local business and neighborhood life. Free to read and free to write." canonical={url} noindex={total === 0} jsonld={ld}>
+  <div class="wrap stack-lg">
+    <header class="stack" style="max-width:720px">
+      <p class="label">Community blog</p>
+      <h1>The Broward community blog</h1>
+      <p>Written by the people who live and work here. A favorite lunch spot, what you learned fixing your roof, advice from your trade, how your street used to look. Anyone can write, it's free, and there's no account to set up.</p>
+      <div class="row-actions"><a class="btn btn-primary" href="/blog/write">Write a post</a></div>
+    </header>
+    {Astro.url.searchParams.has('sent') && <p class="notice notice-ok" role="status">Thanks. Your post was received.</p>}
+    {topics.length > 0 && (
+      <nav class="chips" aria-label="Topics">
+        <a class="chip" href="/blog" aria-current="page">All <span class="n">{total}</span></a>
+        {topics.map((t) => <a class="chip" href={`/blog/topic/${t.slug}`}>{t.label} <span class="n">{counts[t.slug]}</span></a>)}
+      </nav>
+    )}
+    {posts.length ? <BlogCards posts={posts} /> : (
+      <section class="panel stack">
+        <h2 style="font-size:20px">Nobody has posted yet. Be the first.</h2>
+        <p>Pick a topic, write a few paragraphs about something in Broward you know well, and it goes up right away.</p>
+        <ul class="plain-links">{BLOG_TOPICS.map((t) => <li><b>{t.label}.</b> <span class="muted">{t.blurb}</span></li>)}</ul>
+        <p><a class="btn btn-primary" href="/blog/write">Write the first post</a></p>
+      </section>
+    )}
+    {pages > 1 && (
+      <nav class="pager" aria-label="Pages">
+        {page > 1 ? <a class="btn btn-sm" href={page === 2 ? '/blog' : `/blog?page=${page - 1}`} rel="prev">Newer</a> : <span />}
+        <span class="small muted">Page {page} of {pages}</span>
+        {page < pages ? <a class="btn btn-sm" href={`/blog?page=${page + 1}`} rel="next">Older</a> : <span />}
+      </nav>
+    )}
+    {posts.length > 0 && (
+      <section class="panel panel-sunk stack">
+        <h2 style="font-size:20px">Have something to say about Broward?</h2>
+        <p>It takes a few minutes and shows up right away. Business owners are welcome to share what they know.</p>
+        <p><a class="btn btn-primary" href="/blog/write">Write a post</a></p>
+      </section>
+    )}
+  </div>
+</Base>

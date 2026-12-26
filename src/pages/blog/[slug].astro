@@ -1,0 +1,74 @@
+---
+import Base from '../../layouts/Base.astro';
+import BlogCards from '../../components/BlogCards.astro';
+import BotFields from '../../components/BotFields.astro';
+import Subscribe from '../../components/Subscribe.astro';
+import { env } from '../../lib/util';
+import { CITY_NAMES } from '../../lib/shared';
+import { cityPhotoUrl } from '../../data/cities';
+import { paragraphs, excerpt, postDate } from '../../lib/ownerposts';
+import { ensureBlog, blogPost, blogList, blogTopic, topicCategory, byline } from '../../lib/blog';
+
+// One community post. It says plainly who wrote it and that it is a reader's own words, and it points on to the matching
+// part of the directory and to more posts on the same topic.
+const e = env(Astro.locals);
+const site = e.SITE_URL.replace(/\/$/, '');
+await ensureBlog(e.DB).catch(() => {});
+const p = await blogPost(e.DB, Astro.params.slug ?? '');
+if (!p) return Astro.rewrite('/404');
+const t = blogTopic(p.topic);
+const cat = topicCategory(t);
+const city = p.city_slug ? CITY_NAMES[p.city_slug] ?? null : null;
+const url = `${site}/blog/${p.slug}`;
+const more = (await blogList(e.DB, { topic: p.topic, per: 3, not: p.id })).posts;
+const iso = (s: string) => s.replace(' ', 'T') + 'Z';
+const photo = p.city_slug ? cityPhotoUrl(p.city_slug) : null;
+const ld = { '@context': 'https://schema.org', '@graph': [
+  { '@type': 'BlogPosting', headline: p.title, datePublished: iso(p.created_at), dateModified: iso(p.updated_at ?? p.created_at), description: excerpt(p.body, 200), mainEntityOfPage: url,
+    articleSection: t?.label, author: { '@type': 'Person', name: p.author },
+    publisher: { '@type': 'Organization', name: 'Broward Spotlight', url: site, logo: { '@type': 'ImageObject', url: `${site}/og.png` } } },
+  { '@type': 'BreadcrumbList', itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'Broward Spotlight', item: site },
+    { '@type': 'ListItem', position: 2, name: 'Community blog', item: `${site}/blog` },
+    ...(t ? [{ '@type': 'ListItem', position: 3, name: t.label, item: `${site}/blog/topic/${t.slug}` }] : []),
+    { '@type': 'ListItem', position: t ? 4 : 3, name: p.title, item: url }] }] };
+Astro.response.headers.set('Cache-Control', 'public, max-age=300');
+---
+<Base title={`${p.title}${city ? ` (${city})` : ''}`} description={excerpt(p.body, 155)} canonical={url} image={photo ? `${site}${photo}` : null} jsonld={ld}>
+  <article class="wrap story">
+    <nav class="label" aria-label="Breadcrumb"><a href="/blog">Community blog</a>{t && <> / <a href={`/blog/topic/${t.slug}`}>{t.label}</a></>}</nav>
+    {Astro.url.searchParams.has('reported') && <p class="notice notice-ok" role="status">Thanks. Your report is recorded. A post that two readers report comes down automatically.</p>}
+    <h1 style="overflow-wrap:anywhere">{p.title}</h1>
+    <p class="small muted">By {byline(p)} · {postDate(p.created_at)}{p.updated_at && postDate(p.updated_at) !== postDate(p.created_at) ? ` · updated ${postDate(p.updated_at)}` : ''}</p>
+    <div class="story-body">
+      {paragraphs(p.body).map((para) => <p style="white-space:pre-line;overflow-wrap:anywhere">{para}</p>)}
+    </div>
+    <p class="small muted">Community posts are written by readers and published as written. They are the writer's own words and views, not Broward Spotlight's.</p>
+    {(cat || city) && (
+      <aside class="panel panel-sunk stack" style="margin-top:12px">
+        <h2 style="font-size:18px">{city ? `More in ${city}` : 'In the directory'}</h2>
+        <div class="row-actions">
+          {cat && <a class="btn btn-sm" href={p.city_slug && city ? `/city/${p.city_slug}/${cat.slug}` : `/category/${cat.slug}`}>{cat.label}{city ? ` in ${city}` : ' in Broward'}</a>}
+          {city && <a class="btn btn-sm" href={`/city/${p.city_slug}`}>{city} businesses, news and events</a>}
+        </div>
+      </aside>
+    )}
+    {more.length > 0 && (
+      <section class="stack" style="margin-top:12px">
+        <h2 style="font-size:20px">More on {t?.label.toLowerCase() ?? 'this topic'}</h2>
+        <BlogCards posts={more} showTopic={false} heading="h3" />
+      </section>
+    )}
+    <aside class="panel stack" style="margin-top:12px">
+      <h2 style="font-size:18px">Have something to say about Broward?</h2>
+      <p class="small">Anyone can write for the community blog. It's free, there's no account, and your post goes up right away.</p>
+      <div class="row-actions"><a class="btn btn-primary btn-sm" href={`/blog/write${t ? `?topic=${t.slug}` : ''}`}>Write a post</a><a class="btn btn-sm" href="/blog">Read more posts</a></div>
+    </aside>
+    <Subscribe source="blog-post" compact city={p.city_slug} />
+    <form method="post" action="/api/blog" style="margin:0">
+      <BotFields />
+      <input type="hidden" name="action" value="report" /><input type="hidden" name="id" value={p.id} /><input type="hidden" name="slug" value={p.slug} />
+      <button class="linkish small" type="submit">Report this post: it's an ad, it's untrue, or it shouldn't be here</button>
+    </form>
+  </article>
+</Base>

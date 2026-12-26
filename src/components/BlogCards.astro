@@ -1,0 +1,17 @@
+---
+import type { BlogPost } from '../lib/blog';
+import { blogTopic, byline } from '../lib/blog';
+import { excerpt, postDate } from '../lib/ownerposts';
+interface Props { posts: BlogPost[]; showTopic?: boolean; heading?: 'h2' | 'h3' }
+const { posts, showTopic = true, heading: H = 'h2' } = Astro.props;
+---
+<div class="grid">
+  {posts.map((p) => (
+    <a class="card" href={`/blog/${p.slug}`}>
+      {showTopic && <span class="label">{blogTopic(p.topic)?.label ?? 'Community'}</span>}
+      <H style="font-size:19px;line-height:25px;overflow-wrap:anywhere">{p.title}</H>
+      <p class="meta" style="overflow-wrap:anywhere">{excerpt(p.body, 170)}</p>
+      <span class="small muted">By {byline(p)} · {postDate(p.created_at)}</span>
+    </a>
+  ))}
+</div>

@@ -14,6 +14,8 @@ import Subscribe from '../../../components/Subscribe.astro';
 import { cityItems } from '../../../lib/citynews';
 import { CITY_INFO, cityPhotoUrl } from '../../../data/cities';
 import { hubFacts, hubFaq, categoryNoun, midSentence } from '../../../lib/hubfacts';
+import BlogCards from '../../../components/BlogCards.astro';
+import { blogFor } from '../../../lib/blog';
 
 const db = env(Astro.locals).DB;
 const slug = Astro.params.slug!;
@@ -89,6 +91,8 @@ const faq = category && page === 1
   ? hubFaq(hf ?? ({ n: 0 } as any), {
       place: `${city.name}, FL`, what: sub ? midSentence(trade!) : categoryNoun(category, categoryLabel(category)), food: category === 'restaurants' || category === 'food-trucks', lodging: category === 'hotels' })
   : [];
+// Community blog posts written about this city (shown on the city's main page only).
+const cityBlog = !category && page === 1 ? await blogFor(db, { city: slug }) : [];
 const info = CITY_INFO[slug] ?? null;
 const photo = cityPhotoUrl(slug);
 const site = env(Astro.locals).SITE_URL;
@@ -244,6 +248,13 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
     <Ad ad={ad} />
 
     {!category && <Subscribe city={slug} compact source={`city-${slug}`} />}
+
+    {cityBlog.length > 0 && (
+      <section>
+        <div class="section-head"><h2>From the community blog</h2><a href="/blog/write">Write about {city.name}</a></div>
+        <BlogCards posts={cityBlog} heading="h3" />
+      </section>
+    )}
 
     {!category && info && info.history.length > 0 && (
       <section class="panel stack history" id="history">

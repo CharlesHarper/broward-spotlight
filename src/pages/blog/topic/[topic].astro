@@ -1,0 +1,56 @@
+---
+import Base from '../../../layouts/Base.astro';
+import BlogCards from '../../../components/BlogCards.astro';
+import { env } from '../../../lib/util';
+import { ensureBlog, blogList, topicCounts, blogTopic, topicCategory, BLOG_TOPICS, BLOG_PAGE } from '../../../lib/blog';
+
+// Community posts filed under one topic, with a way across to the matching part of the directory.
+const e = env(Astro.locals);
+const site = e.SITE_URL.replace(/\/$/, '');
+const t = blogTopic(Astro.params.topic);
+if (!t) return Astro.rewrite('/404');
+await ensureBlog(e.DB).catch(() => {});
+const page = Math.max(1, Math.floor(Number(Astro.url.searchParams.get('page')) || 1));
+const [{ posts, total }, counts] = await Promise.all([blogList(e.DB, { topic: t.slug, page }), topicCounts(e.DB)]);
+const base = `/blog/topic/${t.slug}`;
+if (page > 1 && !posts.length) return Astro.redirect(base, 302);
+const pages = Math.max(1, Math.ceil(total / BLOG_PAGE));
+const all = Object.values(counts).reduce((a, b) => a + b, 0);
+const topics = BLOG_TOPICS.filter((x) => counts[x.slug] || x.slug === t.slug);
+const cat = topicCategory(t);
+const ld = { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
+  { '@type': 'ListItem', position: 1, name: 'Broward Spotlight', item: site },
+  { '@type': 'ListItem', position: 2, name: 'Community blog', item: `${site}/blog` },
+  { '@type': 'ListItem', position: 3, name: t.label, item: `${site}${base}` }] };
+// Always fresh: someone who has just posted should see their post in the list straight away.
+Astro.response.headers.set('Cache-Control', 'no-cache');
+---
+<Base title={`${t.label}: Broward community blog${page > 1 ? `, page ${page}` : ''}`} description={`${t.blurb} Posts about ${t.label.toLowerCase()} written by people who live and work in Broward County.`} canonical={`${site}${base}${page > 1 ? `?page=${page}` : ''}`} noindex={total === 0} jsonld={ld}>
+  <div class="wrap stack-lg">
+    <header class="stack" style="max-width:720px">
+      <p class="label"><a href="/blog">Community blog</a></p>
+      <h1>{t.label}</h1>
+      <p>{t.blurb} Written by people who live and work in Broward.</p>
+      <div class="row-actions"><a class="btn btn-primary" href={`/blog/write?topic=${t.slug}`}>Write about this</a></div>
+    </header>
+    <nav class="chips" aria-label="Topics">
+      <a class="chip" href="/blog">All <span class="n">{all}</span></a>
+      {topics.map((x) => <a class="chip" href={`/blog/topic/${x.slug}`} aria-current={x.slug === t.slug ? 'page' : undefined}>{x.label} <span class="n">{counts[x.slug] ?? 0}</span></a>)}
+    </nav>
+    {posts.length ? <BlogCards posts={posts} showTopic={false} /> : <p class="notice">Nothing under {t.label} yet. <a href={`/blog/write?topic=${t.slug}`}>Write the first post.</a></p>}
+    {pages > 1 && (
+      <nav class="pager" aria-label="Pages">
+        {page > 1 ? <a class="btn btn-sm" href={page === 2 ? base : `${base}?page=${page - 1}`} rel="prev">Newer</a> : <span />}
+        <span class="small muted">Page {page} of {pages}</span>
+        {page < pages ? <a class="btn btn-sm" href={`${base}?page=${page + 1}`} rel="next">Older</a> : <span />}
+      </nav>
+    )}
+    {cat && (
+      <section class="panel panel-sunk stack">
+        <h2 style="font-size:20px">Looking for a business?</h2>
+        <p>{cat.blurb}</p>
+        <p><a class="btn" href={`/category/${cat.slug}`}>{cat.label} in Broward County</a></p>
+      </section>
+    )}
+  </div>
+</Base>

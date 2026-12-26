@@ -1,0 +1,61 @@
+---
+import Base from '../../layouts/Base.astro';
+import { env } from '../../lib/util';
+import { CITY_NAMES } from '../../lib/shared';
+import { ensureBlog, blogOpen, blogTopic, PER_VISITOR_DAY, SITE_DAY } from '../../lib/blog';
+import { postDate, excerpt } from '../../lib/ownerposts';
+
+// Everything on the community blog in one list. It runs itself; this page is here to look, and to step in if you ever want to.
+const e = env(Astro.locals);
+await ensureBlog(e.DB);
+const open = await blogOpen(e.DB);
+const { results: posts } = await e.DB.prepare(`SELECT id, slug, title, body, author, topic, city_slug, status, reports, kept, created_at FROM blog_posts ORDER BY id DESC LIMIT 150`)
+  .all<{ id: number; slug: string; title: string; body: string; author: string; topic: string; city_slug: string | null; status: string; reports: number; kept: number; created_at: string }>();
+const n = (st: string) => posts.filter((p) => p.status === st).length;
+const today = (await e.DB.prepare(`SELECT COUNT(*) AS n FROM blog_posts WHERE created_at >= datetime('now', '-1 day')`).first<{ n: number }>())?.n ?? 0;
+const msg = Astro.url.searchParams.get('msg');
+const WORDS: Record<string, string> = { live: 'Live', reported: 'Down: readers reported it', removed: 'Down: removed' };
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+---
+<Base title="Community blog (admin)" noindex>
+  <div class="wrap stack-lg">
+    <header class="stack">
+      <p class="label"><a href="/admin">Admin</a></p>
+      <h1>Community blog</h1>
+      {msg && <p class="notice notice-ok" role="status">{msg}</p>}
+      <p>{n('live')} live · {n('reported')} taken down by reader reports · {n('removed')} removed · {today} new in the last day (limit {SITE_DAY} a day, {PER_VISITOR_DAY} per visitor).</p>
+      <p class="small muted">Posts are checked automatically when they are sent: no links, emails, phone numbers, ads, threats, slurs, strong language or name-calling, and at least 400 characters. A post that two different readers report comes down on its own. You don't need to approve anything.</p>
+      <form method="post" action="/api/admin/blog" class="row-actions">
+        <input type="hidden" name="action" value={open ? 'pause' : 'resume'} />
+        <span class:list={['status', open ? 'status-ok' : 'status-warn']}>{open ? 'Taking new posts' : 'New posts are paused'}</span>
+        <button class="btn btn-sm" type="submit">{open ? 'Pause new posts' : 'Take new posts again'}</button>
+        <a class="btn btn-sm" href="/blog">See the blog</a>
+      </form>
+    </header>
+    {posts.length === 0 ? <p class="notice">No posts yet.</p> : (
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Post</th><th>By</th><th>Topic</th><th>Status</th><th>Sent</th><th></th></tr></thead>
+          <tbody>
+            {posts.map((p) => (
+              <tr>
+                <td style="max-width:420px">{p.status === 'live' ? <a href={`/blog/${p.slug}`}><b>{p.title}</b></a> : <b>{p.title}</b>}<br /><span class="small muted">{excerpt(p.body, 140)}</span></td>
+                <td>{p.author}{p.city_slug && CITY_NAMES[p.city_slug] ? <><br /><span class="small muted">{CITY_NAMES[p.city_slug]}</span></> : null}</td>
+                <td>{blogTopic(p.topic)?.label ?? p.topic}</td>
+                <td>{WORDS[p.status] ?? p.status}{p.status === 'live' && p.reports > 0 ? <><br /><span class="small muted">1 reader report</span></> : null}{p.kept ? <><br /><span class="small muted">Kept by you</span></> : null}</td>
+                <td class="small">{postDate(p.created_at)}</td>
+                <td>
+                  <form method="post" action="/api/admin/blog" style="margin:0">
+                    <input type="hidden" name="id" value={p.id} />
+                    <input type="hidden" name="action" value={p.status === 'live' ? 'down' : 'up'} />
+                    <button class="btn btn-sm" type="submit">{p.status === 'live' ? 'Take down' : 'Put back'}</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </div>
+</Base>
