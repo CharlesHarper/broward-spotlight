@@ -54,14 +54,15 @@ main { padding-block: 24px 48px; }
 .brand-lockup { display: inline-flex; align-items: center; gap: 10px; color: var(--on-night); text-decoration: none; }
 .brand-lockup svg { width: 34px; height: 34px; flex: none; }
 .brand-lockup span { font: 800 19px/1 var(--font-display); font-stretch: 112%; letter-spacing: -.01em; }
-.site-nav { display: none; gap: 20px; }
-.site-nav a { color: var(--on-night); text-decoration: none; font-weight: 600; font-size: 15px; }
+.site-nav { display: none; gap: 16px; }
+.site-nav a { color: var(--on-night); text-decoration: none; font-weight: 600; font-size: 15px; white-space: nowrap; }
 .site-nav a:hover { text-decoration: underline; }
 .menu-btn { background: none; border: 1px solid rgba(230,238,238,.4); color: var(--on-night); border-radius: var(--r-sm); min-height: 40px; padding: 0 12px; font: 600 15px/1 var(--font-body); }
 .menu-panel { background: var(--night); border-top: 1px solid rgba(230,238,238,.15); }
 .menu-panel nav { display: grid; padding-block: 8px 16px; }
 .menu-panel a { color: var(--on-night); text-decoration: none; padding: 12px 0; font-weight: 600; border-bottom: 1px solid rgba(230,238,238,.1); }
-@media (min-width: 860px) { .site-nav { display: flex; } .menu-btn, .menu-panel { display: none !important; } }
+/* The full row of links needs about 1,050px beside the logo. Narrower windows get the Menu button, so a label never breaks onto two lines. */
+@media (min-width: 1120px) { .site-nav { display: flex; } .menu-btn, .menu-panel { display: none !important; } .brand-lockup { flex: none; white-space: nowrap; } }
 
 /* Search */
 .searchbar { background: var(--paper); border-bottom: 1px solid var(--line); z-index: 4; }
