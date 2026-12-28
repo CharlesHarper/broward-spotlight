@@ -18,7 +18,7 @@ const jsonld = {
   mainEntity: faqs.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
 };
 ---
-<Base title="About Broward Spotlight" description="Broward Spotlight is an independent directory of Broward County businesses built on public records, owner-verified details and real customer reviews." jsonld={jsonld} canonical={`${site}/about`}>
+<Base title="About Broward Spotlight" description="Broward Spotlight is an independent directory of Broward County businesses built on public records, owner-verified details and real customer reviews. Built and run by Charles, a Plantation native." jsonld={jsonld} canonical={`${site}/about`}>
   <div class="wrap stack-lg" style="max-width:760px">
     <header class="stack">
       <p class="label">Local businesses. Real records.</p>
@@ -27,6 +27,11 @@ const jsonld = {
       <p>We start with what's on the public record, let owners fill in the details for free, and let customers say how it went. Paid placement is always labeled, and it never touches a record or a review.</p>
       <p><a href="/how-it-works">Read exactly how we handle sources, reviews and paid placement</a>.</p>
     </header>
+    <section class="panel stack" id="who">
+      <h2>Who's behind it</h2>
+      <p>Broward Spotlight is built and run by Charles. He was born in Plantation and has lived in Broward County for about 30 years.</p>
+      <p>He built it so neighbors can look up a business's record before they call, visit or hire, and so the local businesses that run on hard work and word of mouth are easier to find. It is an independent local project: the facts come from public records, owners and customers, and nobody can pay to change a record or a review.</p>
+    </section>
     <section class="stack">
       <h2>Frequently asked questions</h2>
       {faqs.map(([q, a]) => (
@@ -36,6 +41,7 @@ const jsonld = {
     <section class="panel panel-sunk stack" id="contact">
       <h2>Contact</h2>
       <p>Business owners: <a href="/claim">claim your listing</a> or <a href="/advertise#inquire">ask about advertising</a>. Reporters: see <a href="/press">press and data requests</a>. Spotted an error? Use "Report a mistake" on the listing so we know exactly which page you mean.</p>
+      <p>Anything else: message Broward Spotlight on <a href="https://www.facebook.com/profile.php?id=61596965464229" target="_blank" rel="noopener">Facebook</a> or <a href="https://www.instagram.com/browardspotlightfl/" target="_blank" rel="noopener">Instagram</a>. Charles reads them.</p>
     </section>
   </div>
 </Base>
