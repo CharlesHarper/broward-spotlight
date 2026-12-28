@@ -3,16 +3,19 @@
 // searchers (and search engines) look for. Cached for 12 hours per page so busy crawls stay cheap.
 import { subcatWhere, type Subcat } from './subcats';
 import { CITY_NAMES } from './shared';
+import { INFO_B } from './hubquality';
 
 export interface HubFacts {
   n: number; phones: number; sites: number; claimed: number; inspected: number; passed: number; licensed: number; liquor: number; beerwine: number;
+  /** Listings with anything beyond the bare county record (a phone, website, license, inspection, owner or description). */
+  info: number;
   oldest: { name: string; slug: string; since: string }[];
   verified: { name: string; slug: string }[];
   topCities: { slug: string; n: number }[];
 }
 
 export async function hubFacts(db: D1Database, opts: { city?: string | null; category: string; sub?: Subcat | null }): Promise<HubFacts> {
-  const key = `hubfacts5:${opts.city ?? 'all'}:${opts.category}:${opts.sub?.slug ?? ''}`;
+  const key = `hubfacts6:${opts.city ?? 'all'}:${opts.category}:${opts.sub?.slug ?? ''}`;
   const cached = await db.prepare(`SELECT value FROM import_state WHERE key = ?`).bind(key).first<{ value: string }>().catch(() => null);
   if (cached?.value) { try { const v = JSON.parse(cached.value) as { at: number; f: HubFacts }; if (Date.now() - v.at < 12 * 3600e3) return v.f; } catch { /* rebuild */ } }
   const where = [`b.status = 'active'`, `b.category = ?1`];
@@ -25,7 +28,7 @@ export async function hubFacts(db: D1Database, opts: { city?: string | null; cat
   const d = `?${binds.length}`;
   const w = where.join(' AND ');
   const [agg, oldest, verified, cities] = await db.batch([
-    db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(b.phone IS NOT NULL AND b.phone != ''), 0) AS phones, COALESCE(SUM(b.website IS NOT NULL AND b.website != ''), 0) AS sites,
+    db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(${INFO_B}), 0) AS info, COALESCE(SUM(b.phone IS NOT NULL AND b.phone != ''), 0) AS phones, COALESCE(SUM(b.website IS NOT NULL AND b.website != ''), 0) AS sites,
       COALESCE(SUM(b.claimed), 0) AS claimed, COALESCE(SUM(b.state_licenses LIKE '%"active":true%'), 0) AS licensed,
       COALESCE(SUM(b.alcohol_license LIKE '%"k":"L"%' AND b.alcohol_license LIKE '%"active":true%'), 0) AS liquor,
       COALESCE(SUM((b.alcohol_license LIKE '%"k":"W"%' OR b.alcohol_license LIKE '%"k":"B"%') AND b.alcohol_license LIKE '%"active":true%'), 0) AS beerwine, COALESCE(SUM(b.last_inspection_date >= ${d}), 0) AS inspected,
@@ -40,7 +43,7 @@ export async function hubFacts(db: D1Database, opts: { city?: string | null; cat
   ]);
   const a = (agg.results[0] ?? {}) as Record<string, number>;
   const f: HubFacts = {
-    n: Number(a.n ?? 0), phones: Number(a.phones ?? 0), sites: Number(a.sites ?? 0), claimed: Number(a.claimed ?? 0),
+    n: Number(a.n ?? 0), info: Number(a.info ?? 0), phones: Number(a.phones ?? 0), sites: Number(a.sites ?? 0), claimed: Number(a.claimed ?? 0),
     inspected: Number(a.inspected ?? 0), passed: Number(a.passed ?? 0), licensed: Number(a.licensed ?? 0), liquor: Number(a.liquor ?? 0), beerwine: Number(a.beerwine ?? 0),
     oldest: oldest.results as HubFacts['oldest'], verified: verified.results as HubFacts['verified'],
     topCities: opts.city ? [] : (cities.results as HubFacts['topCities']).filter((c) => CITY_NAMES[c.slug]),

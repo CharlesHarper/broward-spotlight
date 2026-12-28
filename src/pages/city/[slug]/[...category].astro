@@ -14,6 +14,7 @@ import Subscribe from '../../../components/Subscribe.astro';
 import { cityItems } from '../../../lib/citynews';
 import { CITY_INFO, cityPhotoUrl } from '../../../data/cities';
 import { hubFacts, hubFaq, categoryNoun, midSentence } from '../../../lib/hubfacts';
+import { HUB_INFO_MIN } from '../../../lib/hubquality';
 import BlogCards from '../../../components/BlogCards.astro';
 import { blogFor } from '../../../lib/blog';
 
@@ -108,19 +109,23 @@ const jsonld = {
     ] },
     ...(list.items.length ? [{ '@type': 'ItemList', name: sub ? `${trade} in ${city.name}, FL` : category ? `${categoryLabel(category)} in ${city.name}, FL` : `Businesses in ${city.name}, FL`, numberOfItems: list.total,
       itemListElement: list.items.map((b, n) => ({ '@type': 'ListItem', position: (list.page - 1) * 24 + n + 1, name: b.name, url: `${site}/business/${b.slug}` })) }] : []),
-    ...(faq.length >= 2 ? [{ '@type': 'FAQPage', mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) }] : []),
+    // No FAQ markup: the questions below are written from the listings by a template, and search engines show FAQ results
+    // only for government and health sites. Marking up thousands of templated answers gains nothing and reads as padding.
   ],
 };
 const title = sub ? `${trade} in ${city.name}, FL` : category ? `${categoryLabel(category)} in ${city.name}, FL` : `${city.name}, FL businesses`;
 const desc = sub
   ? hf?.licensed
-    ? `${list.total.toLocaleString()} ${trade!.toLowerCase()} in ${city.name}, Florida. ${hf.licensed.toLocaleString()} ${hf.licensed === 1 ? 'matches' : 'match'} an active Florida state license, shown with its number and expiration date, plus phone numbers, websites, years in business and reviews.`
-    : `${list.total.toLocaleString()} ${trade!.toLowerCase()} in ${city.name}, Florida, from county and state business records: phone numbers and websites where listed, years in business${category === 'restaurants' || category === 'food-trucks' ? ', state inspection results' : ''} and reviews.`
+    ? `${list.total.toLocaleString()} ${trade!.toLowerCase()} in ${city.name}, Florida. ${hf.licensed.toLocaleString()} ${hf.licensed === 1 ? 'matches' : 'match'} an active Florida state license, shown with its number and expiration date, plus phone numbers and websites where listed and years in business.`
+    : `${list.total.toLocaleString()} ${trade!.toLowerCase()} in ${city.name}, Florida, from county and state business records: phone numbers and websites where listed${category === 'restaurants' || category === 'food-trucks' ? ', state inspection results' : ''} and years in business.`
   : category
-  ? `${list.total.toLocaleString()} ${categoryLabel(category).toLowerCase()} listings in ${city.name}, Florida, built from public records, with owner-verified details and customer reviews where available.`
-  : `${stats.listings.toLocaleString()} ${city.name} businesses with state inspection results, license records and reviews. ${stats.inspected90} inspections in the last 90 days.`;
+  ? `${list.total.toLocaleString()} ${categoryLabel(category).toLowerCase()} listings in ${city.name}, Florida, built from county and state public records, with owner-verified details where available.`
+  : `${stats.listings.toLocaleString()} ${city.name} businesses with state inspection results and license records. ${stats.inspected90} inspections in the last 90 days.`;
 // A city-and-category view needs enough listings to be worth a search result; this matches the sitemap rule.
-const indexable = page === 1 && (sub ? list.total >= TRADE_PAGE_MIN : category ? list.total >= 5 : stats.listings > 0);
+// A list of names with nothing behind them (no phone, website, license, inspection or owner on at least three) stays on
+// the site for visitors but is not offered to search engines. See src/lib/hubquality.ts.
+const enoughToShow = !category || !hf || hf.info === undefined || hf.info >= HUB_INFO_MIN;
+const indexable = page === 1 && (sub ? list.total >= TRADE_PAGE_MIN : category ? list.total >= 5 : stats.listings > 0) && enoughToShow;
 Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 ---
 <Base title={title} description={desc} image={photo ? `${site.replace(/\/$/, '')}${photo}` : null} search city={slug} noindex={!indexable} canonical={`${site}${selfPath}`} jsonld={jsonld}>
@@ -265,7 +270,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
       </section>
     )}
 
-    {stats.recent.length > 0 && (
+    {stats.recent.length > 0 && (!category || category === 'restaurants' || category === 'food-trucks') && (
       <section id="inspections">
         <div class="section-head"><h2>Latest inspections in {city.name}</h2><a href={`/city/${slug}/inspections`}>All {city.name} restaurant inspections</a></div>
         <div class="table-scroll cards-sm">

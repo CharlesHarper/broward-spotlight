@@ -70,12 +70,11 @@ const ld = { '@context': 'https://schema.org', '@graph': [
   { '@type': 'BreadcrumbList', itemListElement: crumbs.map((c, i) => ({ '@type': 'ListItem', position: i + 1, ...c })) },
   ...(list.items.length ? [{ '@type': 'ItemList', name: `${title}, FL`, numberOfItems: list.total,
     itemListElement: list.items.map((b, n) => ({ '@type': 'ListItem', position: (list.page - 1) * 24 + n + 1, name: b.name, url: `${site}/business/${b.slug}` })) }] : []),
-  ...(faq.length >= 2 ? [{ '@type': 'FAQPage', mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) }] : []),
 ] };
 const placeholder = `Search ${name.toLowerCase()}…`;
 const description = sub
-  ? `${list.total.toLocaleString()} ${what} in Broward County, FL, from county and state business records: phone numbers and websites where listed, years in business${food ? ', state inspection results' : ''} and reviews.`
-  : `${cat.blurb} ${list.total.toLocaleString()} listings across Broward County, with public records and reviews.`;
+  ? `${list.total.toLocaleString()} ${what} in Broward County, FL, from county and state business records: phone numbers and websites where listed${food ? ', state inspection results' : ''} and years in business.`
+  : `${cat.blurb} ${list.total.toLocaleString()} listings across Broward County, built from county and state public records.`;
 Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 ---
 <Base title={title} jsonld={ld} description={description} noindex={list.total === 0 || page > 1} canonical={`${site}${base}${sub ? `/${sub.slug}` : ''}`}>

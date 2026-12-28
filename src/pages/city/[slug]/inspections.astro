@@ -68,7 +68,7 @@ const jsonld = {
       { '@type': 'ListItem', position: 3, name: 'Restaurant inspections', item: `${site}${path}` },
     ] },
     { '@type': 'Dataset', name: `Restaurant inspection results in ${city.name}, Florida`, description: desc, url: `${site}${path}`,
-      creator: { '@type': 'Organization', name: 'Broward Spotlight', url: site }, isBasedOn: 'https://www2.myfloridalicense.com/hotels-restaurants/public-records/',
+      creator: { '@type': 'GovernmentOrganization', name: 'Florida Department of Business and Professional Regulation, Division of Hotels and Restaurants', url: 'https://www2.myfloridalicense.com/hotels-restaurants/' }, publisher: { '@type': 'Organization', name: 'Broward Spotlight', url: site }, isBasedOn: 'https://www2.myfloridalicense.com/hotels-restaurants/public-records/',
       spatialCoverage: `${city.name}, Broward County, Florida`, ...(latest ? { dateModified: latest } : {})},
   ],
 };

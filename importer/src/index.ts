@@ -28,6 +28,7 @@ import { refreshBso, refreshRoadIncidents, refreshWeatherAlerts } from '../../sr
 import { dedupeListings } from '../../src/lib/merge';
 import { nameKey } from '../../src/lib/vet';
 import { sitePagePaths } from '../../src/lib/pagelist';
+import { hubInfo, keepHubPath, refreshHubInfo } from '../../src/lib/hubquality';
 import { sendFeaturedEmails } from '../../src/lib/featured';
 import { matchStateLicenses } from '../../src/lib/statelicense';
 import { matchAlcoholLicenses, ALCOHOL_MATCH_VERSION } from '../../src/lib/alcohol';
@@ -398,7 +399,7 @@ async function pingIndexNow(env: Env) {
   // Then the next slice of hub pages; a full pass restarts two weeks after the last one finished.
   let cursor = Number(val('indexnow_pages_cursor') || 0);
   const pagesDue = cursor > 0 || Date.now() - at('indexnow_pages_done_at') >= 14 * 864e5;
-  const all = pagesDue ? await sitePagePaths(env.DB) : [];
+  const all = pagesDue ? (await sitePagePaths(env.DB)).filter(keepHubPath(await hubInfo(env.DB))) : [];
   if (cursor >= all.length) cursor = 0;
   const pages = all.slice(cursor, cursor + Math.max(10, batch - biz.length));
   const urlList = [...new Set([...blogUrls.map((u) => `${site}${u}`), ...biz.map((b) => `${site}/business/${b.slug}`), ...pages.map((u) => `${site}${u}`)])];
@@ -432,6 +433,8 @@ async function pingIndexNow(env: Env) {
 }
 
 async function routine(env: Env) {
+  // Recount one category's city list pages (which have enough to show search engines); a full round takes about a day.
+  try { await refreshHubInfo(env.DB); } catch (e) { console.log('hub counts failed', String(e)); }
   try { await pingIndexNow(env); } catch (e) { console.log('indexnow failed', String(e)); }
   // City news and events from official city websites. Each run refreshes a few cities that are due.
   try {

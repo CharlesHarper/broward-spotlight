@@ -3,6 +3,8 @@ import { env } from '../../../lib/util';
 import { INDEXABLE_SQL } from '../../../lib/db';
 import { CATEGORIES } from '../../../lib/shared';
 import { subcatsFor, subcatWhere, isLocalTrade, TRADE_PAGE_MIN } from '../../../lib/subcats';
+import { refreshHubInfo, hubInfo, keepHubPath } from '../../../lib/hubquality';
+import { sitePagePaths } from '../../../lib/pagelist';
 
 /**
  * Read-only: how many listings search engines are allowed to index, grouped by the strongest thing each page has to
@@ -38,6 +40,14 @@ async function hubStats(db: D1Database, which: string) {
 
 export const GET: APIRoute = async ({ locals, url }) => {
   const db = env(locals).DB;
+  // ?refresh=1 recounts one stale entry of the city-list-page counts; ?held=1 says how many list pages are held back now.
+  if (url.searchParams.has('refresh')) return new Response(JSON.stringify({ refreshed: await refreshHubInfo(db).catch((e) => `error: ${e}`) }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+  if (url.searchParams.has('held')) {
+    const [paths, info] = await Promise.all([sitePagePaths(db), hubInfo(db)]);
+    const keep = keepHubPath(info);
+    const held = paths.filter((p) => !keep(p));
+    return new Response(JSON.stringify({ pages: paths.length, held: held.length, counted: Object.keys(info.trade).length + (info.cityCat ? 1 : 0), sample: held.slice(0, 12) }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+  }
   const hubs = url.searchParams.get('hubs');
   if (hubs) return new Response(JSON.stringify(await hubStats(db, hubs).catch((e) => ({ error: String(e) }))), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
   const has = (col: string) => `TRIM(COALESCE(${col}, '')) != ''`;

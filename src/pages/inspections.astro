@@ -39,7 +39,7 @@ const jsonld = {
   '@context': 'https://schema.org',
   '@graph': [
     { '@type': 'Dataset', name: 'Broward County restaurant inspection results', description: desc, url: `${site}/inspections`,
-      creator: { '@type': 'Organization', name: 'Broward Spotlight', url: site }, isBasedOn: 'https://www2.myfloridalicense.com/hotels-restaurants/public-records/',
+      creator: { '@type': 'GovernmentOrganization', name: 'Florida Department of Business and Professional Regulation, Division of Hotels and Restaurants', url: 'https://www2.myfloridalicense.com/hotels-restaurants/' }, publisher: { '@type': 'Organization', name: 'Broward Spotlight', url: site }, isBasedOn: 'https://www2.myfloridalicense.com/hotels-restaurants/public-records/',
       spatialCoverage: 'Broward County, Florida', ...(latestDate ? { dateModified: latestDate } : {}) },
     { '@type': 'FAQPage', mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) },
     { '@type': 'BreadcrumbList', itemListElement: [

@@ -42,7 +42,7 @@ const partial = m === thisMonth;
 const title = `Broward restaurant inspections, ${label}`;
 const description = `${t.n.toLocaleString()} Florida state inspections of Broward County food businesses in ${label}: ${pct(t.ok, t.n)}% passed, ${t.warn.toLocaleString()} warnings or follow-ups, ${t.closed} ${t.closed === 1 ? 'business' : 'businesses'} ordered closed. City-by-city numbers and every closure.`;
 const jsonld = { '@context': 'https://schema.org', '@type': 'Dataset', name: title, description, url: `${site}/inspections/${m}`, temporalCoverage: `${from}/${to}`,
-  spatialCoverage: { '@type': 'Place', name: 'Broward County, Florida' }, creator: { '@type': 'Organization', name: 'Broward Spotlight', url: site },
+  spatialCoverage: { '@type': 'Place', name: 'Broward County, Florida' }, creator: { '@type': 'GovernmentOrganization', name: 'Florida Department of Business and Professional Regulation, Division of Hotels and Restaurants', url: 'https://www2.myfloridalicense.com/hotels-restaurants/' }, publisher: { '@type': 'Organization', name: 'Broward Spotlight', url: site },
   isBasedOn: 'https://www2.myfloridalicense.com/hotels-restaurants/public-records/', license: 'https://creativecommons.org/licenses/by/4.0/' };
 Astro.response.headers.set('Cache-Control', 'public, max-age=3600');
 ---
