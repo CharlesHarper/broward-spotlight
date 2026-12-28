@@ -17,21 +17,21 @@ import { subcatsFor, subcatWhere, isLocalTrade, TRADE_PAGE_MIN } from '../../../
 async function hubStats(db: D1Database, which: string) {
   // One category per request (or "citycat" for the city + category pages): the whole county in one go is too heavy for the database.
   if (which === 'citycat') {
-    const { results } = await db.prepare(`SELECT city_slug, category, COUNT(*) AS n, SUM(CASE WHEN ${INDEXABLE_SQL} THEN 1 ELSE 0 END) AS good FROM businesses WHERE status = 'active' AND city_slug IN (SELECT slug FROM cities)
-      GROUP BY city_slug, category HAVING n >= 5`).all<{ city_slug: string; category: string; n: number; good: number }>();
-    return { pages: results.map((r) => [`/city/${r.city_slug}/${r.category}`, r.n, r.good]) };
+    const { results } = await db.prepare(`SELECT city_slug, category, COUNT(*) AS n, SUM(CASE WHEN ${INDEXABLE_SQL} THEN 1 ELSE 0 END) AS good, SUM(CASE WHEN ${INDEXABLE_SQL} OR TRIM(COALESCE(phone, '')) != '' OR TRIM(COALESCE(website, '')) != '' THEN 1 ELSE 0 END) AS info FROM businesses WHERE status = 'active' AND city_slug IN (SELECT slug FROM cities)
+      GROUP BY city_slug, category HAVING n >= 5`).all<{ city_slug: string; category: string; n: number; good: number; info: number }>();
+    return { pages: results.map((r) => [`/city/${r.city_slug}/${r.category}`, r.n, r.good, r.info]) };
   }
   const cat = CATEGORIES.find((c) => c.slug === which);
   const subs = cat ? subcatsFor(cat.slug).filter((sc) => isLocalTrade(cat.slug, sc)) : [];
   if (!cat || !subs.length) return { pages: [] };
   const binds: unknown[] = [cat.slug];
-  const cols = subs.flatMap((sc) => { const w = subcatWhere(sc, binds.length + 1); binds.push(...w.binds); return [`SUM(CASE WHEN ${w.sql} THEN 1 ELSE 0 END) AS "${sc.slug}"`, `SUM(CASE WHEN b.idx = 1 AND ${w.sql} THEN 1 ELSE 0 END) AS "${sc.slug}__idx"`]; });
-  const { results } = await db.prepare(`SELECT b.city_slug AS city, ${cols.join(', ')} FROM (SELECT city_slug, subtype, name, (CASE WHEN ${INDEXABLE_SQL} THEN 1 ELSE 0 END) AS idx FROM businesses WHERE status = 'active' AND category = ?1 AND city_slug IN (SELECT slug FROM cities)) b
+  const cols = subs.flatMap((sc) => { const w = subcatWhere(sc, binds.length + 1); binds.push(...w.binds); return [`SUM(CASE WHEN ${w.sql} THEN 1 ELSE 0 END) AS "${sc.slug}"`, `SUM(CASE WHEN b.idx = 1 AND ${w.sql} THEN 1 ELSE 0 END) AS "${sc.slug}__idx"`, `SUM(CASE WHEN b.info = 1 AND ${w.sql} THEN 1 ELSE 0 END) AS "${sc.slug}__info"`]; });
+  const { results } = await db.prepare(`SELECT b.city_slug AS city, ${cols.join(', ')} FROM (SELECT city_slug, subtype, name, (CASE WHEN ${INDEXABLE_SQL} THEN 1 ELSE 0 END) AS idx, (CASE WHEN ${INDEXABLE_SQL} OR TRIM(COALESCE(phone, '')) != '' OR TRIM(COALESCE(website, '')) != '' THEN 1 ELSE 0 END) AS info FROM businesses WHERE status = 'active' AND category = ?1 AND city_slug IN (SELECT slug FROM cities)) b
     GROUP BY b.city_slug`).bind(...binds).all<Record<string, number | string>>();
-  const pages: [string, number, number][] = [];
+  const pages: [string, number, number, number][] = [];
   for (const r of results) for (const sc of subs) {
     const n = Number(r[sc.slug] ?? 0);
-    if (n >= TRADE_PAGE_MIN) pages.push([`/city/${r.city}/${cat.slug}/${sc.slug}`, n, Number(r[`${sc.slug}__idx`] ?? 0)]);
+    if (n >= TRADE_PAGE_MIN) pages.push([`/city/${r.city}/${cat.slug}/${sc.slug}`, n, Number(r[`${sc.slug}__idx`] ?? 0), Number(r[`${sc.slug}__info`] ?? 0)]);
   }
   return { pages };
 }
