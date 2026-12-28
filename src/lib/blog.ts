@@ -9,22 +9,23 @@ import { CITY_NAMES, CATEGORIES, slugify } from './shared';
 import { LINK, EMAIL_IN, SPAM, HATE } from './autopilot';
 
 /** What a post can be filed under. `category` ties a topic to the matching part of the directory, for links both ways. */
-export interface BlogTopic { slug: string; label: string; blurb: string; category?: string }
+/** `h1` is the topic page's headline and search title: the topic with the place in it, the way people search ("things to do in Broward"). */
+export interface BlogTopic { slug: string; label: string; h1: string; blurb: string; category?: string }
 export const BLOG_TOPICS: BlogTopic[] = [
-  { slug: 'food-drink', label: 'Food & drink', blurb: 'Favorite spots, new openings, recipes and where to eat.', category: 'restaurants' },
-  { slug: 'things-to-do', label: 'Things to do', blurb: 'Weekends, parks, beaches, festivals and days out.', category: 'events' },
-  { slug: 'neighborhood', label: 'Neighborhood life', blurb: 'What is going on where you live.' },
-  { slug: 'home-garden', label: 'Home & garden', blurb: 'Repairs, storms, yards, pools and projects.', category: 'home-services' },
-  { slug: 'cars', label: 'Cars & getting around', blurb: 'Driving, repairs, commutes and boats.', category: 'auto' },
-  { slug: 'health-wellness', label: 'Health & wellness', blurb: 'Staying well, fitness and care in Broward.', category: 'health' },
-  { slug: 'beauty-style', label: 'Beauty & style', blurb: 'Hair, nails, skin and style.', category: 'beauty' },
-  { slug: 'money-law', label: 'Money, law & taxes', blurb: 'Plain-language advice from people who do this for a living.', category: 'professional' },
-  { slug: 'real-estate', label: 'Real estate & moving here', blurb: 'Buying, renting, HOAs and settling in.', category: 'real-estate' },
-  { slug: 'family-schools', label: 'Family & schools', blurb: 'Kids, schools, camps and childcare.', category: 'education' },
-  { slug: 'pets', label: 'Pets', blurb: 'Vets, parks, adoption and pet life.', category: 'pets' },
-  { slug: 'shopping', label: 'Shopping & local makers', blurb: 'Markets, shops and things made here.', category: 'retail' },
-  { slug: 'local-business', label: 'Running a local business', blurb: 'Lessons from owners, for owners.' },
-  { slug: 'history', label: 'Broward history', blurb: 'How things used to be, and who remembers.' },
+  { slug: 'food-drink', label: 'Food & drink', h1: 'Food & drink in Broward', blurb: 'Favorite spots, new openings, recipes and where to eat.', category: 'restaurants' },
+  { slug: 'things-to-do', label: 'Things to do', h1: 'Things to do in Broward', blurb: 'Weekends, parks, beaches, festivals and days out.', category: 'events' },
+  { slug: 'neighborhood', label: 'Neighborhood life', h1: 'Neighborhood life in Broward', blurb: 'What is going on where you live.' },
+  { slug: 'home-garden', label: 'Home & garden', h1: 'Home & garden in Broward', blurb: 'Repairs, storms, yards, pools and projects.', category: 'home-services' },
+  { slug: 'cars', label: 'Cars & getting around', h1: 'Cars & getting around Broward', blurb: 'Driving, repairs, commutes and boats.', category: 'auto' },
+  { slug: 'health-wellness', label: 'Health & wellness', h1: 'Health & wellness in Broward', blurb: 'Staying well, fitness and care in Broward.', category: 'health' },
+  { slug: 'beauty-style', label: 'Beauty & style', h1: 'Beauty & style in Broward', blurb: 'Hair, nails, skin and style.', category: 'beauty' },
+  { slug: 'money-law', label: 'Money, law & taxes', h1: 'Money, law & taxes in Broward', blurb: 'Plain-language advice from people who do this for a living.', category: 'professional' },
+  { slug: 'real-estate', label: 'Real estate & moving here', h1: 'Real estate & moving to Broward', blurb: 'Buying, renting, HOAs and settling in.', category: 'real-estate' },
+  { slug: 'family-schools', label: 'Family & schools', h1: 'Family & schools in Broward', blurb: 'Kids, schools, camps and childcare.', category: 'education' },
+  { slug: 'pets', label: 'Pets', h1: 'Pets in Broward', blurb: 'Vets, parks, adoption and pet life.', category: 'pets' },
+  { slug: 'shopping', label: 'Shopping & local makers', h1: 'Shopping & local makers in Broward', blurb: 'Markets, shops and things made here.', category: 'retail' },
+  { slug: 'local-business', label: 'Running a local business', h1: 'Running a local business in Broward', blurb: 'Lessons from owners, for owners.' },
+  { slug: 'history', label: 'Broward history', h1: 'Broward history', blurb: 'How things used to be, and who remembers.' },
 ];
 export const blogTopic = (slug: string | null | undefined) => BLOG_TOPICS.find((t) => t.slug === slug) ?? null;
 export const topicCategory = (t: BlogTopic | null) => (t?.category ? CATEGORIES.find((c) => c.slug === t.category) ?? null : null);
@@ -140,6 +141,18 @@ export async function blogFor(db: D1Database, o: { city?: string; category?: str
   if (o.city) return (await blogList(db, { city: o.city, per })).posts;
   const t = o.category ? BLOG_TOPICS.find((x) => x.category === o.category) : null;
   return t ? (await blogList(db, { topic: t.slug, per })).posts : [];
+}
+
+/** Every blog address worth a search result right now: the write page always; the front page, topics and posts once there are posts. */
+export async function blogPaths(db: D1Database): Promise<string[]> {
+  const { results } = await db.prepare(`SELECT slug, topic FROM blog_posts WHERE status = 'live' ORDER BY id DESC LIMIT 5000`).all<{ slug: string; topic: string }>().catch(() => ({ results: [] as { slug: string; topic: string }[] }));
+  return ['/blog/write', ...(results.length ? ['/blog', ...new Set(results.map((p) => `/blog/topic/${p.topic}`)), ...results.map((p) => `/blog/${p.slug}`)] : [])];
+}
+
+/** A post's title for search results: the city is added only when the title doesn't already say it, and only if it still fits. */
+export function searchTitle(p: { title: string; city_slug: string | null }): string {
+  const city = p.city_slug ? CITY_NAMES[p.city_slug] : null;
+  return city && !p.title.toLowerCase().includes(city.toLowerCase()) && `${p.title} (${city})`.length <= 62 ? `${p.title} (${city})` : p.title;
 }
 
 /** How many live posts each topic has. */

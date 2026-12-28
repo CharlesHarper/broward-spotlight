@@ -21,7 +21,7 @@ const ld = total ? { '@context': 'https://schema.org', '@type': 'Blog', name: 'B
 // Always fresh: someone who has just posted should see their post in the list straight away.
 Astro.response.headers.set('Cache-Control', 'no-cache');
 ---
-<Base title={`Broward community blog${page > 1 ? `, page ${page}` : ''}`} description="Posts written by people who live and work in Broward County: food, things to do, home advice, local business and neighborhood life. Free to read and free to write." canonical={url} noindex={total === 0} jsonld={ld}>
+<Base title={`Broward community blog${page > 1 ? `, page ${page}` : ''}`} description="Posts by people who live and work in Broward County: food, things to do, home advice, local business and neighborhood life. Free to read, free to write." canonical={url} noindex={total === 0} jsonld={ld} feed={{ href: '/feeds/blog.xml', title: 'Broward community blog' }}>
   <div class="wrap stack-lg">
     <header class="stack" style="max-width:720px">
       <p class="label">Community blog</p>

@@ -377,7 +377,7 @@ async function countySlice(env: Env) {
 async function pingIndexNow(env: Env) {
   const key = (env as unknown as { INDEXNOW_KEY?: string }).INDEXNOW_KEY;
   if (!key || !env.SITE_URL) return;
-  const st = await env.DB.prepare(`SELECT key, value FROM import_state WHERE key IN ('indexnow_at', 'indexnow_tried2_at', 'indexnow_batch2', 'indexnow_pages_cursor', 'indexnow_pages_done_at', 'indexnow_biz_since')`).all<{ key: string; value: string }>();
+  const st = await env.DB.prepare(`SELECT key, value FROM import_state WHERE key IN ('indexnow_at', 'indexnow_tried2_at', 'indexnow_batch2', 'indexnow_pages_cursor', 'indexnow_pages_done_at', 'indexnow_biz_since', 'indexnow_blog_since')`).all<{ key: string; value: string }>();
   const val = (k: string) => st.results.find((r) => r.key === k)?.value ?? '';
   const at = (k: string) => (val(k) ? Date.parse(val(k)) : 0);
   if (Date.now() - at('indexnow_at') < 6 * 36e5 || Date.now() - at('indexnow_tried2_at') < 6 * 36e5) return;
@@ -390,13 +390,18 @@ async function pingIndexNow(env: Env) {
     AND (source != 'county' OR claimed = 1 OR description IS NOT NULL OR phone IS NOT NULL OR website IS NOT NULL OR state_licenses IS NOT NULL
       OR EXISTS (SELECT 1 FROM reviews r WHERE r.business_id = businesses.id AND r.status = 'approved'))
     ORDER BY updated_at ASC, id ASC LIMIT ?3`).bind(sinceAt, Number(sinceId || 0), Math.ceil(batch * 0.6)).all<{ id: number; slug: string; updated_at: string }>();
+  // Community blog posts written or edited since the last accepted ping, with the blog pages that list them.
+  const blogSince = val('indexnow_blog_since') || '2000-01-01 00:00:00';
+  const { results: posts } = await env.DB.prepare(`SELECT slug, topic, COALESCE(updated_at, created_at) AS at FROM blog_posts WHERE status = 'live' AND COALESCE(updated_at, created_at) > ? ORDER BY at ASC LIMIT 50`)
+    .bind(blogSince).all<{ slug: string; topic: string; at: string }>().catch(() => ({ results: [] as { slug: string; topic: string; at: string }[] }));
+  const blogUrls = posts.length ? [...new Set(['/blog', ...posts.map((x) => `/blog/topic/${x.topic}`), ...posts.map((x) => `/blog/${x.slug}`)])] : [];
   // Then the next slice of hub pages; a full pass restarts two weeks after the last one finished.
   let cursor = Number(val('indexnow_pages_cursor') || 0);
   const pagesDue = cursor > 0 || Date.now() - at('indexnow_pages_done_at') >= 14 * 864e5;
   const all = pagesDue ? await sitePagePaths(env.DB) : [];
   if (cursor >= all.length) cursor = 0;
   const pages = all.slice(cursor, cursor + Math.max(10, batch - biz.length));
-  const urlList = [...biz.map((b) => `${site}/business/${b.slug}`), ...pages.map((u) => `${site}${u}`)];
+  const urlList = [...new Set([...blogUrls.map((u) => `${site}${u}`), ...biz.map((b) => `${site}/business/${b.slug}`), ...pages.map((u) => `${site}${u}`)])];
   if (!urlList.length) return;
   // The shared endpoint has refused every request from Cloudflare's network ("429") no matter how small the list, so try
   // the search engines' own endpoints in turn: whichever accepts passes the list on to all the others.
@@ -417,12 +422,13 @@ async function pingIndexNow(env: Env) {
   const ops = res.ok
     ? [set('indexnow_at', now), set('indexnow_batch2', String(Math.round(batch * 2))),
        ...(biz.length ? [set('indexnow_biz_since', `${biz[biz.length - 1].updated_at}|${biz[biz.length - 1].id}`)] : []),
+       ...(posts.length ? [set('indexnow_blog_since', posts[posts.length - 1].at)] : []),
        ...(pages.length ? [set('indexnow_pages_cursor', String(next >= all.length ? 0 : next))] : []),
        ...(pages.length && next >= all.length ? [set('indexnow_pages_done_at', now)] : [])]
     : [set('indexnow_tried2_at', now), ...(res.status === 429 ? [set('indexnow_batch2', String(Math.max(20, Math.round(batch / 2))))] : [])];
   await env.DB.batch(ops);
   await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('indexnow', datetime('now'), datetime('now'), ?, ?, ?)`)
-    .bind(urlList.length, res.ok ? urlList.length : 0, `${biz.length} listings + hub pages ${pages.length ? `${cursor + 1}-${next} of ${all.length}` : 'none due'}: ${res.ok ? `accepted by ${via} (${res.status})` : `refused (${tried.join(', ')})`}`).run();
+    .bind(urlList.length, res.ok ? urlList.length : 0, `${posts.length ? `${posts.length} blog posts + ` : ''}${biz.length} listings + hub pages ${pages.length ? `${cursor + 1}-${next} of ${all.length}` : 'none due'}: ${res.ok ? `accepted by ${via} (${res.status})` : `refused (${tried.join(', ')})`}`).run();
 }
 
 async function routine(env: Env) {

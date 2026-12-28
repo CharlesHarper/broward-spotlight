@@ -11,7 +11,7 @@ const open = await blogOpen(e.DB);
 const topic = blogTopic(Astro.url.searchParams.get('topic'))?.slug ?? '';
 Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 ---
-<Base title="Write for the Broward community blog" description="Write a post about Broward County and publish it free: a favorite spot, advice from your trade, neighborhood news or local history. No account needed. Posts go up right away." canonical={`${e.SITE_URL.replace(/\/$/, '')}/blog/write`}>
+<Base title="Write for the Broward community blog" description="Write about Broward County and publish it free: a favorite spot, advice from your trade, neighborhood news or local history. No account needed." canonical={`${e.SITE_URL.replace(/\/$/, '')}/blog/write`}>
   <div class="wrap stack-lg" style="max-width:760px">
     <header class="stack">
       <p class="label"><a href="/blog">Community blog</a></p>

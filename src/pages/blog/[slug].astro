@@ -7,7 +7,7 @@ import { env } from '../../lib/util';
 import { CITY_NAMES } from '../../lib/shared';
 import { cityPhotoUrl } from '../../data/cities';
 import { paragraphs, excerpt, postDate } from '../../lib/ownerposts';
-import { ensureBlog, blogPost, blogList, blogTopic, topicCategory, byline } from '../../lib/blog';
+import { ensureBlog, blogPost, blogList, blogTopic, topicCategory, byline, searchTitle } from '../../lib/blog';
 
 // One community post. It says plainly who wrote it and that it is a reader's own words, and it points on to the matching
 // part of the directory and to more posts on the same topic.
@@ -25,6 +25,9 @@ const iso = (s: string) => s.replace(' ', 'T') + 'Z';
 const photo = p.city_slug ? cityPhotoUrl(p.city_slug) : null;
 const ld = { '@context': 'https://schema.org', '@graph': [
   { '@type': 'BlogPosting', headline: p.title, datePublished: iso(p.created_at), dateModified: iso(p.updated_at ?? p.created_at), description: excerpt(p.body, 200), mainEntityOfPage: url,
+    image: photo ? `${site}${photo}` : `${site}/og.png`, wordCount: p.body.split(/\s+/).length, isAccessibleForFree: true,
+    // Where the post is about: its city when the writer picked one, the county otherwise.
+    contentLocation: city ? { '@type': 'City', name: `${city}, FL`, containedInPlace: { '@type': 'AdministrativeArea', name: 'Broward County, Florida' } } : { '@type': 'AdministrativeArea', name: 'Broward County, Florida' },
     articleSection: t?.label, author: { '@type': 'Person', name: p.author },
     publisher: { '@type': 'Organization', name: 'Broward Spotlight', url: site, logo: { '@type': 'ImageObject', url: `${site}/og.png` } } },
   { '@type': 'BreadcrumbList', itemListElement: [
@@ -34,7 +37,8 @@ const ld = { '@context': 'https://schema.org', '@graph': [
     { '@type': 'ListItem', position: t ? 4 : 3, name: p.title, item: url }] }] };
 Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 ---
-<Base title={`${p.title}${city ? ` (${city})` : ''}`} description={excerpt(p.body, 155)} canonical={url} image={photo ? `${site}${photo}` : null} jsonld={ld}>
+<Base title={searchTitle(p)} description={excerpt(p.body, 155)} canonical={url} image={photo ? `${site}${photo}` : null} jsonld={ld}
+  article={{ published: iso(p.created_at), modified: p.updated_at ? iso(p.updated_at) : null, author: p.author, section: t?.label }} feed={{ href: '/feeds/blog.xml', title: 'Broward community blog' }}>
   <article class="wrap story">
     <nav class="label" aria-label="Breadcrumb"><a href="/blog">Community blog</a>{t && <> / <a href={`/blog/topic/${t.slug}`}>{t.label}</a></>}</nav>
     {Astro.url.searchParams.has('reported') && <p class="notice notice-ok" role="status">Thanks. Your report is recorded. A post that two readers report comes down automatically.</p>}

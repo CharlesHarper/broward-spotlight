@@ -15,7 +15,8 @@ const site = e.SITE_URL.replace(/\/$/, '');
 const listing = `${site}/business/${b.slug}`;
 const badge = `${site}/badge/${b.slug}.svg`;
 const word = b.claimed ? 'verified' : 'featured';
-const code = `<a href="${listing}" target="_blank" rel="noopener"><img src="${badge}" alt="${b.name.replace(/"/g, '&quot;')} is ${word} on Broward Spotlight" width="220" height="64"></a>`;
+// rel="nofollow": Google's link rules say links inside badges and widgets given out to many sites must not pass ranking credit.
+const code = `<a href="${listing}" target="_blank" rel="nofollow noopener"><img src="${badge}" alt="${b.name.replace(/"/g, '&quot;')} is ${word} on Broward Spotlight" width="220" height="64"></a>`;
 const city = b.city_slug && CITY_NAMES[b.city_slug] && b.city_slug !== 'unincorporated-broward' ? CITY_NAMES[b.city_slug] : 'Broward County';
 const text = `${b.name} is ${word} on Broward Spotlight, the ${city} business directory built from public records.`;
 const u = encodeURIComponent(listing), t = encodeURIComponent(text);

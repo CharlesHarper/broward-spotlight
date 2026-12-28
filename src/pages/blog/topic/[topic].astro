@@ -25,11 +25,11 @@ const ld = { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemLi
 // Always fresh: someone who has just posted should see their post in the list straight away.
 Astro.response.headers.set('Cache-Control', 'no-cache');
 ---
-<Base title={`${t.label}: Broward community blog${page > 1 ? `, page ${page}` : ''}`} description={`${t.blurb} Posts about ${t.label.toLowerCase()} written by people who live and work in Broward County.`} canonical={`${site}${base}${page > 1 ? `?page=${page}` : ''}`} noindex={total === 0} jsonld={ld}>
+<Base title={`${t.h1}: community blog${page > 1 ? `, page ${page}` : ''}`} description={`${t.blurb} Posts written by people who live and work in Broward County, Florida.`} feed={{ href: '/feeds/blog.xml', title: 'Broward community blog' }} canonical={`${site}${base}${page > 1 ? `?page=${page}` : ''}`} noindex={total === 0} jsonld={ld}>
   <div class="wrap stack-lg">
     <header class="stack" style="max-width:720px">
       <p class="label"><a href="/blog">Community blog</a></p>
-      <h1>{t.label}</h1>
+      <h1>{t.h1}</h1>
       <p>{t.blurb} Written by people who live and work in Broward.</p>
       <div class="row-actions"><a class="btn btn-primary" href={`/blog/write?topic=${t.slug}`}>Write about this</a></div>
     </header>

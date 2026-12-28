@@ -93,8 +93,10 @@ const more = await related(env(Astro.locals).DB, b);
 const typeLabel = b.subtype ?? categoryLabel(b.category);
 // Shaped like what people type: "<name> <city>", "<name> reviews", "<type> in <city>". Kept under ~60 characters with the site name.
 const place = cityName ? `${cityName}, FL` : 'Broward County, FL';
-// People search "<restaurant> reviews". The page answers with its own reviews plus direct links to the same place on Google, Yelp and others.
-const foodTail = 'Inspections & Reviews';
+// The title only promises what the page has. Every inspected place has its state inspection history; "Reviews" is added
+// once customers have actually left some here. A title that says "Reviews" over a page with none sends searchers away
+// disappointed, and search engines notice.
+const foodTail = d.reviewStats.n > 0 ? 'Inspections & Reviews' : 'Health Inspections';
 const googleOff = Number((b as any).google_off ?? 0) > 0;
 const googlePlace = b.claimed && !googleOff ? ((b as any).google_place_id as string | null) : null;
 const whereQ = encodeURIComponent([b.name, cityName, 'FL'].filter(Boolean).join(' '));

@@ -2,6 +2,7 @@
 // the sitemap and the daily IndexNow ping so search engines hear about the same pages either way.
 import { CATEGORIES } from './shared';
 import { subcatsFor, subcatCounts, subcatCityCounts, TRADE_PAGE_MIN } from './subcats';
+import { blogPaths } from './blog';
 
 export async function sitePagePaths(db: D1Database): Promise<string[]> {
   const { results } = await db.prepare(`SELECT c.slug FROM cities c WHERE EXISTS (SELECT 1 FROM businesses b WHERE b.city_slug = c.slug AND b.status = 'active')`).all<{ slug: string }>();
@@ -31,5 +32,7 @@ export async function sitePagePaths(db: D1Database): Promise<string[]> {
   // Monthly inspection reports for the last 12 full months plus this one.
   const months = await db.prepare(`SELECT substr(date, 1, 7) AS m FROM inspections WHERE date >= date('now', '-13 months') GROUP BY m HAVING COUNT(*) >= 50`).all<{ m: string }>().catch(() => ({ results: [] as { m: string }[] }));
   urls.push('/press', ...months.results.map((r) => `/inspections/${r.m}`));
+  // The community blog: the write page, and the front page, topics and posts once people have written.
+  urls.push(...(await blogPaths(db)));
   return [...new Set(urls)];
 }

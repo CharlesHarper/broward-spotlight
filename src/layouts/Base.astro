@@ -11,8 +11,12 @@ interface Props {
   city?: string | null;
   jsonld?: object | null;
   image?: string | null;
+  /** For a written piece (a blog post): tells Facebook, LinkedIn and search engines it is an article, when it was published and by whom. */
+  article?: { published: string; modified?: string | null; author?: string; section?: string } | null;
+  /** A feed readers can subscribe to, announced on pages that have one. */
+  feed?: { href: string; title: string } | null;
 }
-const { title, description = 'Broward County businesses on the record: state inspections, licenses, verified owners and real customer reviews.', canonical, noindex = false, search = false, q = '', city = null, jsonld = null, image = null } = Astro.props;
+const { title, description = 'Broward County businesses on the record: state inspections, licenses, verified owners and real customer reviews.', canonical, noindex = false, search = false, q = '', city = null, jsonld = null, image = null, article = null, feed = null } = Astro.props;
 const site = Astro.locals.runtime?.env?.SITE_URL ?? 'https://browardspotlight.com';
 const canon = canonical ?? new URL(Astro.url.pathname, site).toString();
 const fullTitle = title === 'Broward Spotlight' ? title : `${title} | Broward Spotlight`;
@@ -28,7 +32,9 @@ const fullTitle = title === 'Broward Spotlight' ? title : `${title} | Broward Sp
   {noindex && <meta name="robots" content="noindex" />}
   <meta property="og:title" content={fullTitle} />
   <meta property="og:description" content={description} />
-  <meta property="og:type" content="website" />
+  <meta property="og:type" content={article ? 'article' : 'website'} />
+  {article && <><meta property="article:published_time" content={article.published} />{article.modified && <meta property="article:modified_time" content={article.modified} />}{article.author && <meta name="author" content={article.author} />}{article.section && <meta property="article:section" content={article.section} />}</>}
+  {feed && <link rel="alternate" type="application/rss+xml" title={feed.title} href={feed.href} />}
   <meta property="og:url" content={canon} />
   <meta property="og:site_name" content="Broward Spotlight" />
   <meta property="og:locale" content="en_US" />

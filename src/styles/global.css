@@ -50,7 +50,8 @@ main { padding-block: 24px 48px; }
 
 /* Header */
 .site-head { background: var(--night); color: var(--on-night); position: relative; z-index: 5; }
-.site-head .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; }
+/* Only the bar itself is a row. The drop-down menu below it also sits in a .wrap and must stay a plain list, one link per line. */
+.site-head > .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; }
 .brand-lockup { display: inline-flex; align-items: center; gap: 10px; color: var(--on-night); text-decoration: none; }
 .brand-lockup svg { width: 34px; height: 34px; flex: none; }
 .brand-lockup span { font: 800 19px/1 var(--font-display); font-stretch: 112%; letter-spacing: -.01em; }
@@ -60,7 +61,9 @@ main { padding-block: 24px 48px; }
 .menu-btn { background: none; border: 1px solid rgba(230,238,238,.4); color: var(--on-night); border-radius: var(--r-sm); min-height: 40px; padding: 0 12px; font: 600 15px/1 var(--font-body); }
 .menu-panel { background: var(--night); border-top: 1px solid rgba(230,238,238,.15); }
 .menu-panel nav { display: grid; padding-block: 8px 16px; }
-.menu-panel a { color: var(--on-night); text-decoration: none; padding: 12px 0; font-weight: 600; border-bottom: 1px solid rgba(230,238,238,.1); }
+.menu-panel a { display: block; color: var(--on-night); text-decoration: none; padding: 13px 0; font-weight: 600; font-size: 16px; border-bottom: 1px solid rgba(230,238,238,.1); }
+.menu-panel a:last-child { border-bottom: 0; }
+.menu-btn[aria-expanded="true"] { background: rgba(230,238,238,.12); }
 /* The full row of links needs about 1,050px beside the logo. Narrower windows get the Menu button, so a label never breaks onto two lines. */
 @media (min-width: 1120px) { .site-nav { display: flex; } .menu-btn, .menu-panel { display: none !important; } .brand-lockup { flex: none; white-space: nowrap; } }
 
@@ -254,6 +257,9 @@ main:has(> .hero:first-child) { padding-top: 0; }
 .tile .thumb { width: 44px; height: 44px; border-radius: 10px; }
 .tile b { display: block; font: 700 15px/19px var(--font-body); overflow-wrap: anywhere; }
 .tile small { color: var(--ink-muted); font: 500 12px/16px var(--font-mono); }
+/* Phones: a smaller icon leaves room for the longest words ("Restaurants", "Professional") so no label breaks mid-word. */
+@media (max-width: 419px) { .tiles .tile { gap: 10px; padding: 10px; } .tiles .tile .thumb { width: 36px; height: 36px; border-radius: 9px; } }
+@media (max-width: 350px) { .tiles .tile .thumb { display: none; } }
 .city-tiles { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (min-width: 720px) { .city-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .city-tiles a { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); color: var(--ink); text-decoration: none; font-weight: 600; font-size: 15px; }
