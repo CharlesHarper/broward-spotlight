@@ -120,6 +120,8 @@ export const longDate = (date: string, withYear = true) => new Date(date + 'T12:
 
 /** Offices shut, trash pickup moved: worth knowing, but not a thing to do. */
 const CLOSED = /\b(closed|closures?|closing|in observance|observ(?:ed|ance)|holiday (?:schedule|hours)|garbage|trash|recycling|sanitation|bulk pick-?up|collection)\b/i;
+/** Regular weekly programs that happen to fall on the holiday: not what someone planning the night is looking for. */
+const ROUTINE = /\b(camps?|class(?:es)?|yoga|zumba|pilates|tai chi|fitness|aerobics|homework|tutor\w*|story ?time|bingo|lessons?|clinic|workshop|education|support group|open (?:gym|swim|play)|pickleball|registration|sign-?ups?|blood drive|food distribution|pantry|rehearsal|practice)\b/i;
 /** A calendar entry that is only the name of the day. */
 const BARE = /^\s*(?:happy\s+)?(?:new year'?s?|christmas|thanksgiving|easter|halloween|independence|labor|memorial|veterans?'?|juneteenth|valentine'?s?|st\.? patrick'?s?|mother'?s|martin luther king,? jr\.?|mlk)\s*(?:eve|day|sunday|holiday)?\s*!?\s*$/i;
 
@@ -148,7 +150,8 @@ export async function guideFor(db: D1Database, h: Holiday, s: Season, now = nowE
       continue;
     }
     const inWindow = day >= start && day <= end;
-    const onTheDay = !!h.dayOf && day === s.date && !CIVIC.test(title);
+    // "What else is on that night": evening events on the day itself, but not the regular weekly programs.
+    const onTheDay = !!h.dayOf && day === s.date && (i.starts_at ?? '').slice(11, 16) >= '17:00' && !CIVIC.test(title) && !ROUTINE.test(title);
     if (inWindow && (h.match.test(title) || onTheDay) && !(CIVIC.test(title) && !h.match.test(title))) { seen.add(key); things.push(i); }
   }
   const picks = PICKS.filter((p) => p.holiday === h.slug && p.year === s.year && (p.ends ?? p.starts) >= addDays(now.slice(0, 10), -1));

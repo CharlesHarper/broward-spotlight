@@ -2,6 +2,8 @@
 // Most Broward cities run CivicPlus sites, which publish standard RSS for "News Flash" and the calendar.
 // Others publish WordPress feeds. Feeds are found automatically and re-checked weekly.
 
+import { CITY_NAMES } from './shared';
+
 // Official sites. Where a city has used more than one address, both are listed and the first that answers wins.
 export const CITY_SITES: Record<string, string | string[]> = {
   'coconut-creek': 'www.coconutcreek.net',
@@ -318,6 +320,11 @@ export function eventShown(i: { starts_at: string | null; ends_at: string | null
 /** Where an event belongs in a list of what's coming up: its start, or the end of today when it is already running. */
 const EFFECTIVE_START = `CASE WHEN substr(starts_at, 1, 10) < substr(?1, 1, 10) THEN substr(?1, 1, 10) || ' 23:59' ELSE starts_at END`;
 const effectiveStart = (i: { starts_at: string | null }, now: string) => (String(i.starts_at ?? '').slice(0, 10) < now.slice(0, 10) ? `${now.slice(0, 10)} 23:59` : String(i.starts_at ?? ''));
+
+// Some city calendars run the street straight into the city ("1937 Wilton DriveWilton Manors, FL"): put the comma back.
+const CITY_RUN_ON = new RegExp(`([^\\s,])(${Object.values(CITY_NAMES).sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}), FL\\b`, 'g');
+/** An event's location on one line: "1937 Wilton Drive, Wilton Manors, FL 33305". */
+export const placeLine = (s: string | null) => (s ?? '').split('\n').map((x) => x.trim()).filter(Boolean).join(', ').replace(CITY_RUN_ON, '$1, $2, FL');
 
 /** "2026-12-02 16:00" → "Wed, Dec 2" */
 export function eventDay(s: string | null) {

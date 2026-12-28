@@ -3,7 +3,7 @@ import Base from '../../layouts/Base.astro';
 import Subscribe from '../../components/Subscribe.astro';
 import { env } from '../../lib/util';
 import { CITY_NAMES } from '../../lib/shared';
-import { eventDay, eventTitle, nowEt } from '../../lib/citynews';
+import { eventDay, eventTitle, nowEt, placeLine } from '../../lib/citynews';
 import { HOLIDAYS, holidayBySlug, seasonOf, guideFor, longDate, PICK_GROUPS, GUIDE_MIN } from '../../lib/holidays';
 
 // One holiday's guide. Open in the weeks before the holiday: hand-checked events, everything matching on the cities' own
@@ -18,7 +18,7 @@ const s = seasonOf(h, now);
 const g = s.live ? await guideFor(e.DB, h, s, now) : { things: [], closed: [], picks: [] };
 const total = g.things.length + g.picks.length;
 const url = `${site}/holidays/${h.slug}`;
-const place = (x: string | null) => (x ?? '').split('\n').map((t) => t.trim()).filter(Boolean).join(', ');
+const place = placeLine;
 const days = [...new Set(g.things.map((i) => (i.starts_at ?? '').slice(0, 10)))];
 const groups = PICK_GROUPS.map((x) => ({ ...x, picks: g.picks.filter((p) => p.group === x.key) })).filter((x) => x.picks.length);
 const freeCount = g.picks.filter((p) => p.free).length;

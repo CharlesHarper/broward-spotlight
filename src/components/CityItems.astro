@@ -1,14 +1,11 @@
 ---
 import type { CityItem } from '../lib/citynews';
-import { eventDay, eventShown, nowEt } from '../lib/citynews';
+import { eventDay, eventShown, nowEt, placeLine } from '../lib/citynews';
 import { fmtDate } from '../lib/util';
 import { cityPhotoUrl } from '../data/cities';
-import { CITY_NAMES } from '../lib/shared';
 interface Props { items: (CityItem & { city_name?: string | null })[]; kind: 'news' | 'event'; full?: boolean; showCity?: boolean; thumbs?: boolean }
 const { items, kind, full = false, showCity = false, thumbs = false } = Astro.props;
-// Some city calendars run the street straight into the city ("1937 Wilton DriveWilton Manors, FL"): put the comma back.
-const CITY_RUN_ON = new RegExp(`([^\\s,])(${Object.values(CITY_NAMES).sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}), FL\\b`, 'g');
-const place = (s: string | null) => (s ?? '').split('\n').map((x) => x.trim()).filter(Boolean).join(', ').replace(CITY_RUN_ON, '$1, $2, FL');
+const place = placeLine;
 // Something already running (a holiday closure, a camp week) is shown under today with how long it lasts, not under the day it began.
 const now = nowEt();
 const shown = kind === 'event' ? items.map((i) => eventShown(i, now)) : [];

@@ -2,7 +2,7 @@
 import Base from '../layouts/Base.astro';
 import { env } from '../lib/util';
 import { CITY_NAMES } from '../lib/shared';
-import { eventDay, eventTitle } from '../lib/citynews';
+import { eventDay, eventTitle, placeLine } from '../lib/citynews';
 import { holidayEvents, lightSpots } from '../lib/lights';
 
 // Holiday lights and events across Broward: the cities' own calendars, plus displays residents share.
@@ -43,7 +43,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
           {events.filter((i) => (i.starts_at ?? '').slice(0, 10) === d).map((i) => (
             <a class="card" href={i.url} target="_blank" rel="noopener">
               <strong style="overflow-wrap:anywhere">{eventTitle(i.title)}</strong>
-              <span class="small muted">{[i.city_name, i.time_text, i.location].filter(Boolean).join(' · ')}</span>
+              <span class="small muted">{[i.city_name, i.time_text, placeLine(i.location)].filter(Boolean).join(' · ')}</span>
             </a>
           ))}
         </div>
