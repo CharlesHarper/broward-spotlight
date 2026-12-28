@@ -14,34 +14,32 @@ import { subcatsFor, subcatWhere, isLocalTrade, TRADE_PAGE_MIN } from '../../../
  * it shows, and how many of those have something on the record (the ones search engines are offered). A page that lists
  * ten names of which none has a license, an inspection or an owner is a thin page, whatever its title says.
  */
-async function hubStats(db: D1Database) {
-  const bucket = (n: number) => (n === 0 ? '0' : n <= 2 ? '1-2' : n <= 4 ? '3-4' : n <= 9 ? '5-9' : n <= 24 ? '10-24' : '25+');
-  const trade = { pages: 0, bySize: {} as Record<string, number>, bySubstance: {} as Record<string, number>, examplesNoSubstance: [] as string[] };
-  const cityCat = { pages: 0, bySize: {} as Record<string, number>, bySubstance: {} as Record<string, number> };
-  const add = (o: Record<string, number>, k: string) => { o[k] = (o[k] ?? 0) + 1; };
-  for (const cat of CATEGORIES) {
-    const subs = subcatsFor(cat.slug).filter((sc) => isLocalTrade(cat.slug, sc));
-    if (!subs.length) continue;
-    const binds: unknown[] = [cat.slug];
-    const cols = subs.flatMap((sc) => { const w = subcatWhere(sc, binds.length + 1); binds.push(...w.binds); return [`SUM(CASE WHEN ${w.sql} THEN 1 ELSE 0 END) AS "${sc.slug}"`, `SUM(CASE WHEN ${w.sql} AND b.idx = 1 THEN 1 ELSE 0 END) AS "${sc.slug}__idx"`]; });
-    const { results } = await db.prepare(`SELECT b.city_slug AS city, ${cols.join(', ')} FROM (SELECT *, (CASE WHEN ${INDEXABLE_SQL} THEN 1 ELSE 0 END) AS idx FROM businesses WHERE status = 'active' AND category = ?1) b
-      WHERE b.city_slug IN (SELECT slug FROM cities) GROUP BY b.city_slug`).bind(...binds).all<Record<string, number | string>>();
-    for (const r of results) for (const sc of subs) {
-      const n = Number(r[sc.slug] ?? 0), good = Number(r[`${sc.slug}__idx`] ?? 0);
-      if (n < TRADE_PAGE_MIN) continue;
-      trade.pages++; add(trade.bySize, bucket(n)); add(trade.bySubstance, bucket(good));
-      if (good === 0 && trade.examplesNoSubstance.length < 12) trade.examplesNoSubstance.push(`/city/${r.city}/${cat.slug}/${sc.slug} (${n})`);
-    }
+async function hubStats(db: D1Database, which: string) {
+  // One category per request (or "citycat" for the city + category pages): the whole county in one go is too heavy for the database.
+  if (which === 'citycat') {
+    const { results } = await db.prepare(`SELECT city_slug, category, COUNT(*) AS n, SUM(CASE WHEN ${INDEXABLE_SQL} THEN 1 ELSE 0 END) AS good FROM businesses WHERE status = 'active' AND city_slug IN (SELECT slug FROM cities)
+      GROUP BY city_slug, category HAVING n >= 5`).all<{ city_slug: string; category: string; n: number; good: number }>();
+    return { pages: results.map((r) => [`/city/${r.city_slug}/${r.category}`, r.n, r.good]) };
   }
-  const { results: cc } = await db.prepare(`SELECT city_slug, category, COUNT(*) AS n, SUM(CASE WHEN ${INDEXABLE_SQL} THEN 1 ELSE 0 END) AS good FROM businesses WHERE status = 'active' AND city_slug IN (SELECT slug FROM cities)
-    GROUP BY city_slug, category HAVING n >= 5`).all<{ n: number; good: number }>();
-  for (const r of cc) { cityCat.pages++; add(cityCat.bySize, bucket(r.n)); add(cityCat.bySubstance, bucket(r.good)); }
-  return { trade, cityCat };
+  const cat = CATEGORIES.find((c) => c.slug === which);
+  const subs = cat ? subcatsFor(cat.slug).filter((sc) => isLocalTrade(cat.slug, sc)) : [];
+  if (!cat || !subs.length) return { pages: [] };
+  const binds: unknown[] = [cat.slug];
+  const cols = subs.flatMap((sc) => { const w = subcatWhere(sc, binds.length + 1); binds.push(...w.binds); return [`SUM(CASE WHEN ${w.sql} THEN 1 ELSE 0 END) AS "${sc.slug}"`, `SUM(CASE WHEN b.idx = 1 AND ${w.sql} THEN 1 ELSE 0 END) AS "${sc.slug}__idx"`]; });
+  const { results } = await db.prepare(`SELECT b.city_slug AS city, ${cols.join(', ')} FROM (SELECT city_slug, subtype, name, (CASE WHEN ${INDEXABLE_SQL} THEN 1 ELSE 0 END) AS idx FROM businesses WHERE status = 'active' AND category = ?1 AND city_slug IN (SELECT slug FROM cities)) b
+    GROUP BY b.city_slug`).bind(...binds).all<Record<string, number | string>>();
+  const pages: [string, number, number][] = [];
+  for (const r of results) for (const sc of subs) {
+    const n = Number(r[sc.slug] ?? 0);
+    if (n >= TRADE_PAGE_MIN) pages.push([`/city/${r.city}/${cat.slug}/${sc.slug}`, n, Number(r[`${sc.slug}__idx`] ?? 0)]);
+  }
+  return { pages };
 }
 
 export const GET: APIRoute = async ({ locals, url }) => {
   const db = env(locals).DB;
-  if (url.searchParams.has('hubs')) return new Response(JSON.stringify(await hubStats(db).catch((e) => ({ error: String(e) })), null, 1), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+  const hubs = url.searchParams.get('hubs');
+  if (hubs) return new Response(JSON.stringify(await hubStats(db, hubs).catch((e) => ({ error: String(e) }))), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
   const has = (col: string) => `TRIM(COALESCE(${col}, '')) != ''`;
   const WHY = `CASE
     WHEN claimed = 1 THEN '01 owner verified'
