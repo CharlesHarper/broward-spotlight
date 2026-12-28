@@ -1,0 +1,54 @@
+---
+import Base from '../../layouts/Base.astro';
+import { env } from '../../lib/util';
+import { nowEt } from '../../lib/citynews';
+import { HOLIDAYS, seasonOf, liveGuides, longDate } from '../../lib/holidays';
+
+// Every holiday guide in date order: the ones open now first, then when each of the others opens.
+const e = env(Astro.locals);
+const site = e.SITE_URL.replace(/\/$/, '');
+const now = nowEt();
+const live = await liveGuides(e.DB, now).catch(() => []);
+const all = HOLIDAYS.map((h) => ({ h, s: seasonOf(h, now) })).sort((a, b) => a.s.date.localeCompare(b.s.date));
+const upcoming = all.filter((x) => !x.s.live);
+const ld = { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
+  { '@type': 'ListItem', position: 1, name: 'Broward Spotlight', item: site }, { '@type': 'ListItem', position: 2, name: 'Holiday guides', item: `${site}/holidays` }] };
+Astro.response.headers.set('Cache-Control', 'public, max-age=900');
+---
+<Base title="Holidays in Broward County: what's on for each one" description="A guide for each holiday in Broward County, from New Year's Eve fireworks to Easter egg hunts, the Fourth of July and Halloween. Each one opens a few weeks ahead and fills in from city calendars and official event pages." canonical={`${site}/holidays`} jsonld={ld}>
+  <div class="wrap stack-lg" style="max-width:900px">
+    <header class="stack">
+      <p class="label">Updated daily from city calendars and official event pages</p>
+      <h1>Holiday guides for Broward County</h1>
+      <p style="max-width:65ch">One page for each holiday: where the fireworks are, what's free, what there is for kids, and which city offices are closed. A guide opens a few weeks before its holiday and fills in as cities and venues announce their plans. Every event links to the page it came from.</p>
+    </header>
+    {live.length > 0 && (
+      <section class="stack">
+        <h2>Open now</h2>
+        <div class="grid">
+          {live.map(({ h, s, count, href }) => (
+            <a class="card" href={href}>
+              <span class="label">{s.daysAway > 1 ? `In ${s.daysAway} days` : s.daysAway === 1 ? 'Tomorrow' : s.daysAway === 0 ? 'Today' : 'Now'}</span>
+              <h3 style="font-size:19px;line-height:25px">{h.name}</h3>
+              <p class="meta">{longDate(s.date)}</p>
+              <p class="meta">{h.covers}</p>
+              {!h.external && <span class="small muted">{count > 0 ? `${count} event${count === 1 ? '' : 's'} so far` : 'Filling in as plans are announced'}</span>}
+            </a>
+          ))}
+        </div>
+      </section>
+    )}
+    <section class="stack">
+      <h2>Coming up</h2>
+      <ul class="stack" style="list-style:none;padding:0;gap:8px">
+        {upcoming.map(({ h, s }) => (
+          <li class="panel" style="display:flex;gap:12px;justify-content:space-between;align-items:baseline;flex-wrap:wrap">
+            <span><a href={h.external ?? `/holidays/${h.slug}`}><b>{h.name}</b></a><br /><span class="small muted">{longDate(s.date)}</span></span>
+            <span class="small muted">Guide opens {longDate(s.opensOn, false)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+    <p class="small muted">Looking for something this week? <a href="/news">All Broward events and city news</a></p>
+  </div>
+</Base>

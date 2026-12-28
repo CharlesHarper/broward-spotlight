@@ -3,6 +3,7 @@
 import { CATEGORIES } from './shared';
 import { subcatsFor, subcatCounts, subcatCityCounts, TRADE_PAGE_MIN } from './subcats';
 import { blogPaths } from './blog';
+import { holidayPaths } from './holidays';
 
 export async function sitePagePaths(db: D1Database): Promise<string[]> {
   const { results } = await db.prepare(`SELECT c.slug FROM cities c WHERE EXISTS (SELECT 1 FROM businesses b WHERE b.city_slug = c.slug AND b.status = 'active')`).all<{ slug: string }>();
@@ -34,5 +35,7 @@ export async function sitePagePaths(db: D1Database): Promise<string[]> {
   urls.push('/press', ...months.results.map((r) => `/inspections/${r.m}`));
   // The community blog: the write page, and the front page, topics and posts once people have written.
   urls.push(...(await blogPaths(db)));
+  // Holiday guides: the list of them, and each guide that is open and has enough on it.
+  urls.push(...(await holidayPaths(db)));
   return [...new Set(urls)];
 }

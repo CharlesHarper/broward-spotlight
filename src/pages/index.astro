@@ -17,6 +17,7 @@ import { plainInspectionType } from '../lib/shared';
 import { cachedTradeCounts, cityTradeLinks } from '../lib/subcats';
 import BlogCards from '../components/BlogCards.astro';
 import { blogList } from '../lib/blog';
+import { liveGuides, longDate, GUIDE_MIN } from '../lib/holidays';
 
 const db = env(Astro.locals).DB;
 const [feat, flagged, cities, ad, totals, cats, verified, latest, events, news] = await Promise.all([
@@ -66,6 +67,8 @@ const homeLd = {
   ],
 };
 Astro.response.headers.set('Cache-Control', 'public, max-age=300');
+// Holiday guides that are open now and have something on them (New Year's Eve in late December, Easter in March...).
+const guides = (await liveGuides(db).catch(() => [])).filter((x) => !x.h.external && x.count >= GUIDE_MIN).slice(0, 2);
 // December: the front door points people (and search engines) at the holiday lights page.
 const lightsSeason = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'numeric' }).format(new Date()) === '12';
 ---
@@ -94,6 +97,12 @@ const lightsSeason = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_Y
 
   <div class="wrap stack-lg" style="margin-top:28px">
     <Featured items={feat} />
+    {guides.map(({ h, s: gs, count, href }) => (
+      <a class="panel" href={href} style="display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;text-decoration:none;color:inherit">
+        <span><b>{h.name} in Broward: {longDate(gs.date, false)}</b><br /><span class="small muted">{h.covers} {count} events, each linked to its official page.</span></span>
+        <span class="btn btn-spot">See the guide</span>
+      </a>
+    ))}
     {lightsSeason && (
       <a class="panel" href="/holiday-lights" style="display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;text-decoration:none;color:inherit">
         <span><b>Holiday lights and events in Broward</b><br /><span class="small muted">City light displays, tree lightings and displays neighbors have shared, day by day.</span></span>

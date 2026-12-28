@@ -9,6 +9,7 @@ import RoadList from '../components/RoadList.astro';
 import WeatherBanner from '../components/WeatherBanner.astro';
 import FollowBox from '../components/FollowBox.astro';
 import { safetyItems, roadIncidents, weatherAlerts } from '../lib/safety';
+import { liveGuides, GUIDE_MIN } from '../lib/holidays';
 
 // One page for news and events across Broward: /news?show=events, filtered by ?city=
 const e = env(Astro.locals);
@@ -28,6 +29,8 @@ const [safety, safetyNews, roads, alerts] = await Promise.all([
   show === 'safety' ? roadIncidents(e.DB, { city, hours: 24, openOnly: true, limit: 8 }) : Promise.resolve([]),
   weatherAlerts(e.DB),
 ]);
+// Holiday guides that are open now (New Year's Eve in late December, Easter in March...).
+const guides = (await liveGuides(e.DB).catch(() => [])).filter((x) => !x.h.external && x.count >= GUIDE_MIN).slice(0, 2);
 const where = city ? CITY_NAMES[city] : 'Broward County';
 const title = `${where} news and events this week`;
 const description = `Upcoming events, public meetings, city announcements and local TV news headlines for ${city ? CITY_NAMES[city] : 'every Broward city'}, in one place. Updated every day.`;
@@ -39,7 +42,10 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=900');
     <header class="stack">
       <p class="label">Updated daily from city websites and local newsrooms</p>
       <h1>{where} news &amp; events</h1>
-      {new Date().getUTCMonth() >= 10 && <p><a class="btn btn-spot btn-sm" href="/holiday-lights">Holiday lights and events across Broward</a></p>}
+      <p class="row-actions">
+        {guides.map((x) => <a class="btn btn-spot btn-sm" href={x.href}>{x.h.name} in Broward</a>)}
+        {new Date().getUTCMonth() >= 10 && <a class="btn btn-spot btn-sm" href="/holiday-lights">Holiday lights and events across Broward</a>}
+      </p>
       <p class="muted" style="max-width:65ch">What's coming up and what's new in {where}: festivals, markets, public meetings, road and park closures, and city announcements. Tap any item to read the full story at its source.</p>
       <nav class="chips" aria-label="Show">
         <a class="chip" href={link('events', city)} aria-current={show === 'events' ? 'page' : undefined}>Upcoming events</a>

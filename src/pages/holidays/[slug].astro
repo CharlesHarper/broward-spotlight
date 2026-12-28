@@ -1,0 +1,159 @@
+---
+import Base from '../../layouts/Base.astro';
+import Subscribe from '../../components/Subscribe.astro';
+import { env } from '../../lib/util';
+import { CITY_NAMES } from '../../lib/shared';
+import { eventDay, eventTitle, nowEt } from '../../lib/citynews';
+import { HOLIDAYS, holidayBySlug, seasonOf, guideFor, longDate, PICK_GROUPS, GUIDE_MIN } from '../../lib/holidays';
+
+// One holiday's guide. Open in the weeks before the holiday: hand-checked events, everything matching on the cities' own
+// calendars, and which offices are closed. Out of season it says when it opens and stays out of search engines.
+const e = env(Astro.locals);
+const site = e.SITE_URL.replace(/\/$/, '');
+const h = holidayBySlug(Astro.params.slug);
+if (!h) return Astro.rewrite('/404');
+if (h.external) return Astro.redirect(h.external, 301);
+const now = nowEt();
+const s = seasonOf(h, now);
+const g = s.live ? await guideFor(e.DB, h, s, now) : { things: [], closed: [], picks: [] };
+const total = g.things.length + g.picks.length;
+const url = `${site}/holidays/${h.slug}`;
+const place = (x: string | null) => (x ?? '').split('\n').map((t) => t.trim()).filter(Boolean).join(', ');
+const days = [...new Set(g.things.map((i) => (i.starts_at ?? '').slice(0, 10)))];
+const groups = PICK_GROUPS.map((x) => ({ ...x, picks: g.picks.filter((p) => p.group === x.key) })).filter((x) => x.picks.length);
+const freeCount = g.picks.filter((p) => p.free).length;
+const others = HOLIDAYS.filter((x) => x.slug !== h.slug).map((x) => ({ h: x, s: seasonOf(x, now) })).sort((a, b) => a.s.date.localeCompare(b.s.date));
+const when = s.daysAway > 1 ? `${s.daysAway} days away` : s.daysAway === 1 ? 'tomorrow' : s.daysAway === 0 ? 'today' : 'happening now';
+const isNye = h.slug === 'new-years-eve';
+const fireworks = g.picks.filter((p) => p.group === 'fireworks');
+const kids = g.picks.filter((p) => p.group === 'kids');
+const anchor = g.picks.find((p) => /anchor/i.test(p.when));
+// Questions people type into a search box, answered only from what is on this page.
+const faq: { q: string; a: string }[] = isNye && s.live ? [
+  ...(fireworks.length ? [{ q: `Where can I watch free fireworks in Broward on New Year's Eve ${s.year}?`, a: fireworks.map((p) => `${p.title.replace(/ and midnight fireworks$/i, '')}, at ${p.venue}${p.address ? ` (${p.address})` : ''}. ${p.when} ${p.cost}`).join(' ') }] : []),
+  ...(anchor ? [{ q: 'What time is the anchor drop in Fort Lauderdale?', a: `The lighted anchor drops at midnight at the ${anchor.title}, at ${anchor.address}. The festival runs ${anchor.when.split('.')[0].toLowerCase().replace('pm', 'PM').replace('am', 'AM')} and is free.` }] : []),
+  ...(kids.length ? [{ q: "What is there for kids on New Year's Eve in Broward?", a: kids.map((p) => `${p.title} in ${CITY_NAMES[p.city]}: ${p.when} ${p.cost}`).join(' ') }] : []),
+  { q: "Are fireworks legal in Florida on New Year's Eve?", a: "Yes. Florida law lets people set off fireworks on three days a year: New Year's Eve, New Year's Day and the Fourth of July. A homeowners' association's recorded rules and some local rules can still restrict them, so check where you live." },
+] : [];
+const iso = (t: string) => `${t.replace(' ', 'T')}:00-0${new Date(t.slice(0, 10) + 'T12:00:00Z').toLocaleString('en-US', { timeZone: 'America/New_York', timeZoneName: 'short' }).includes('EDT') ? 4 : 5}:00`;
+const ld = { '@context': 'https://schema.org', '@graph': [
+  ...(total > 0 ? [{ '@type': 'ItemList', name: `${h.name} ${s.year} in Broward County`, numberOfItems: total, itemListElement: [
+    ...g.picks.map((p) => ({ '@type': 'Event', name: p.title, startDate: iso(p.starts), ...(p.ends ? { endDate: iso(p.ends) } : {}), eventStatus: 'https://schema.org/EventScheduled', eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+      description: p.details, url: p.links[0].url, isAccessibleForFree: p.free,
+      location: { '@type': 'Place', name: p.venue, address: { '@type': 'PostalAddress', ...(p.address ? { streetAddress: p.address.split(',')[0] } : {}), addressLocality: CITY_NAMES[p.city], addressRegion: 'FL', addressCountry: 'US' } } })),
+    ...g.things.slice(0, 40).map((i) => ({ '@type': 'Event', name: eventTitle(i.title), startDate: (i.starts_at ?? '').replace(' ', 'T'), ...(i.ends_at ? { endDate: i.ends_at.replace(' ', 'T') } : {}), url: i.url,
+      eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+      location: { '@type': 'Place', name: place(i.location) || i.city_name || 'Broward County', address: { '@type': 'PostalAddress', addressLocality: i.city_name ?? 'Broward County', addressRegion: 'FL', addressCountry: 'US' } } })),
+  ].map((item, n) => ({ '@type': 'ListItem', position: n + 1, item })) }] : []),
+  { '@type': 'BreadcrumbList', itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'Broward Spotlight', item: site },
+    { '@type': 'ListItem', position: 2, name: 'Holiday guides', item: `${site}/holidays` },
+    { '@type': 'ListItem', position: 3, name: h.name, item: url }] }] };
+const title = s.live ? `${h.name} ${s.year} in Broward: ${h.hook}` : `${h.name} in Broward County`;
+const description = s.live
+  ? `${h.name} ${s.year} in Broward County: ${h.covers.charAt(0).toLowerCase()}${h.covers.slice(1).replace(/\.$/, '').replace(', and ', ' and ')}. ${g.picks.length ? `${g.picks.length} events checked on official pages${freeCount ? `, ${freeCount} free` : ''}` : `${g.things.length} events from city calendars`}${g.picks.length && g.things.length ? `, plus ${g.things.length} from city calendars` : ''}.`
+  : `What's on in Broward County for ${h.name}. This guide opens ${longDate(s.opensOn, false)}.`;
+Astro.response.headers.set('Cache-Control', 'public, max-age=600');
+---
+<Base title={title} description={description} canonical={url} noindex={!s.live || total < GUIDE_MIN} jsonld={ld}>
+  <div class="wrap stack-lg" style="max-width:900px">
+    <header class="stack">
+      <p class="label"><a href="/holidays">Holiday guides</a> · {s.live ? 'updated daily' : `opens ${longDate(s.opensOn, false)}`}</p>
+      <h1>{h.name} {s.live ? s.year : ''} in Broward County</h1>
+      <p><b>{longDate(s.date)}</b>{s.live ? `, ${when}.` : '.'} {s.live ? h.covers : ''}</p>
+      {s.live && total > 0 && (
+        <p class="muted" style="max-width:65ch">{g.picks.length > 0 && <>We checked each of the {g.picks.length} featured events against its official page or listing{freeCount ? <>; {freeCount} are free</> : null}. </>}{g.things.length > 0 && <>The {g.things.length} below {g.things.length === 1 ? 'that comes' : 'that come'} from city calendars link straight to the city. </>}Times can change, so check the source before you go.</p>
+      )}
+      {s.live && total > 0 && (
+        <nav class="chips" aria-label="Jump to">
+          {groups.map((x) => <a class="chip" href={`#${x.key}`}>{x.label} <span class="n">{x.picks.length}</span></a>)}
+          {g.things.length > 0 && <a class="chip" href="#city">City calendars <span class="n">{g.things.length}</span></a>}
+          {g.closed.length > 0 && <a class="chip" href="#closed">What's closed</a>}
+          {faq.length > 0 && <a class="chip" href="#faq">Questions</a>}
+        </nav>
+      )}
+    </header>
+
+    {!s.live && (
+      <section class="panel stack">
+        <h2 style="font-size:20px">This guide opens {longDate(s.opensOn)}</h2>
+        <p>{h.covers} It fills in on its own as cities and venues announce their plans, starting about {Math.round(h.opens / 7)} weeks before the holiday.</p>
+        <p><a class="btn btn-primary" href="/news">What's on in Broward this week</a></p>
+      </section>
+    )}
+    {s.live && total === 0 && <p class="notice">Nothing for {h.name} is on the city calendars yet. This page checks them every day, so look again soon. <a href="/news">All Broward events</a></p>}
+
+    {groups.map((x) => (
+      <section class="stack" id={x.key}>
+        <h2>{x.label}</h2>
+        {x.picks.map((p) => (
+          <article class="card">
+            <h3 style="font-size:19px;line-height:25px">{p.title}</h3>
+            <p class="meta"><a href={`/city/${p.city}`}>{CITY_NAMES[p.city]}</a> · {p.venue}{p.address ? ` · ${p.address}` : ''}</p>
+            <p><b>{p.when}</b></p>
+            <p><span class:list={['status', p.free ? 'status-ok' : 'status-neutral']}><span>{p.cost}</span></span></p>
+            <p>{p.details}</p>
+            <p class="small muted">Source: {p.links.map((l, n) => <>{n > 0 && ' · '}<a href={l.url} target="_blank" rel="noopener">{l.label}</a></>)}. Checked {eventDay(p.checked)}.</p>
+          </article>
+        ))}
+        {isNye && x.key === 'fireworks' && <p class="small muted">Miramar's is the free city fireworks show we could confirm on an official page this year. Fort Lauderdale's Downtown Countdown ends with the lighted anchor drop; the city's page does not list fireworks.</p>}
+      </section>
+    ))}
+
+    {g.things.length > 0 && (
+      <section class="stack" id="city">
+        <h2>On city calendars</h2>
+        {days.map((d) => (
+          <div class="stack" style="gap:8px">
+            <h3 style="font-size:17px">{eventDay(d)}</h3>
+            {g.things.filter((i) => (i.starts_at ?? '').slice(0, 10) === d).map((i) => (
+              <a class="card" href={i.url} target="_blank" rel="noopener">
+                <strong style="overflow-wrap:anywhere">{eventTitle(i.title)}</strong>
+                <span class="small muted">{[i.city_name, i.time_text, place(i.location)].filter(Boolean).join(' · ')}</span>
+              </a>
+            ))}
+          </div>
+        ))}
+        <p class="small muted">Taken from each city's own calendar and linked to the city's page.</p>
+      </section>
+    )}
+
+    {g.closed.length > 0 && (
+      <section class="stack" id="closed">
+        <h2>What's closed</h2>
+        <ul class="stack" style="padding-left:20px;gap:6px">
+          {g.closed.map((i) => <li><b>{i.city_name}:</b> <a href={i.url} target="_blank" rel="noopener">{eventTitle(i.title)}</a> <span class="muted">({eventDay(i.starts_at)}{i.ends_at && i.ends_at.slice(0, 10) !== (i.starts_at ?? '').slice(0, 10) ? ` to ${eventDay(i.ends_at)}` : ''})</span></li>)}
+        </ul>
+      </section>
+    )}
+
+    {isNye && s.live && (
+      <section class="panel stack">
+        <h2 style="font-size:20px">Good to know</h2>
+        <ul class="stack" style="padding-left:20px;gap:8px">
+          <li><b>Fireworks at home are legal that night.</b> Florida allows people to use fireworks on New Year's Eve and New Year's Day. Homeowners' association covenants and some local rules can still restrict them. <a href="https://www.flsenate.gov/laws/statutes/2024/791.08" target="_blank" rel="noopener">Florida Statute 791.08</a></li>
+          <li><b>Downtown Fort Lauderdale streets close early.</b> SW 2nd Street between SW 5th and SW 1st avenues is closed from 7 AM on Dec. 31 to 9 AM on Jan. 1 for Downtown Countdown, per the city.</li>
+          <li><b>Want dinner, a cruise or a ticketed party?</b> The county tourism bureau keeps a list of those. <a href="https://www.visitlauderdale.com/blog/stories/post/where-to-ring-in-the-new-year-in-greater-fort-lauderdale/" target="_blank" rel="noopener">Visit Lauderdale's New Year's Eve list</a></li>
+          <li><b>Picking a restaurant?</b> Every Broward restaurant's state inspection history is on its page here. <a href="/inspections">This week's inspection report</a></li>
+        </ul>
+      </section>
+    )}
+
+    {faq.length > 0 && (
+      <section class="stack" id="faq" style="max-width:780px">
+        <h2>Questions people ask</h2>
+        {faq.map((f) => <details class="panel"><summary><strong>{f.q}</strong></summary><p style="margin-top:8px">{f.a}</p></details>)}
+      </section>
+    )}
+
+    {s.live && <Subscribe source={`holiday-${h.slug}`} compact />}
+
+    <section class="stack">
+      <h2 style="font-size:20px">More holiday guides</h2>
+      <nav class="chips" aria-label="Other holidays">
+        {others.map(({ h: x, s: xs }) => <a class="chip" href={x.external ?? `/holidays/${x.slug}`}>{x.name}{xs.live ? '' : <span class="n">{new Date(xs.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>}</a>)}
+      </nav>
+      <p class="small muted">We list events we can confirm on a city's, venue's or organizer's own page, and link each one to it.</p>
+    </section>
+  </div>
+</Base>
