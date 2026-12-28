@@ -64,10 +64,10 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=3600');
     {closed.length > 0 && (
       <section class="stack">
         <h2>Businesses ordered closed or rechecked after a closure</h2>
-        <div class="table-scroll"><table>
+        <div class="table-scroll cards-sm"><table>
           <thead><tr><th>Date</th><th>Business</th><th>City</th><th>Result</th></tr></thead>
           <tbody>{closed.map((i) => (
-            <tr><td class="record">{fmtDate(i.date)}</td><td><a href={`/business/${i.slug}`}>{i.name}</a></td><td>{i.city_slug ? CITY_NAMES[i.city_slug] ?? '' : ''}</td><td><Status tone={i.tone as any} text={i.disposition} plain /></td></tr>
+            <tr><td class="record">{fmtDate(i.date)}</td><td class="lead"><a href={`/business/${i.slug}`}>{i.name}</a></td><td class="small">{i.city_slug ? CITY_NAMES[i.city_slug] ?? '' : ''}</td><td><Status tone={i.tone as any} text={i.disposition} plain /></td></tr>
           ))}</tbody>
         </table></div>
         <p class="small muted">An emergency closure lasts until the business passes a follow-up inspection. Each listing shows the latest record, including any reopening.</p>
@@ -77,10 +77,10 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=3600');
     {most.length > 0 && (
       <section class="stack">
         <h2>Most high-priority violations in one visit</h2>
-        <div class="table-scroll"><table>
+        <div class="table-scroll cards-sm"><table>
           <thead><tr><th>Business</th><th>City</th><th class="num">High priority</th><th class="num">All violations</th><th>Result</th></tr></thead>
           <tbody>{most.map((i: any) => (
-            <tr><td><a href={`/business/${i.slug}`}>{i.name}</a></td><td>{i.city_slug ? CITY_NAMES[i.city_slug] ?? '' : ''}</td><td class="num">{i.high_priority}</td><td class="num">{i.total_violations ?? ''}</td><td>{plainDisposition(i.disposition)?.short ?? i.disposition}</td></tr>
+            <tr><td class="lead"><a href={`/business/${i.slug}`}>{i.name}</a></td><td class="small">{i.city_slug ? CITY_NAMES[i.city_slug] ?? '' : ''}</td><td class="num" data-label="High-priority violations">{i.high_priority}</td><td class="num" data-label="All violations">{i.total_violations ?? ''}</td><td data-label="Result">{plainDisposition(i.disposition)?.short ?? i.disposition}</td></tr>
           ))}</tbody>
         </table></div>
       </section>
@@ -88,10 +88,10 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=3600');
 
     <section class="stack">
       <h2>By city</h2>
-      <div class="table-scroll"><table>
+      <div class="table-scroll cards-sm"><table>
         <thead><tr><th>City</th><th class="num">Inspections</th><th class="num">Passed</th><th class="num">Warnings</th><th class="num">Closed</th></tr></thead>
         <tbody>{cityRows.map((c) => (
-          <tr><td><a href={`/city/${c.city}`}>{CITY_NAMES[c.city]}</a></td><td class="num">{c.n}</td><td class="num">{pct(c.ok, c.n)}%</td><td class="num">{c.warn}</td><td class="num">{c.closed}</td></tr>
+          <tr><td class="lead"><a href={`/city/${c.city}`}>{CITY_NAMES[c.city]}</a></td><td class="num" data-label="Inspections">{c.n}</td><td class="num" data-label="Passed">{pct(c.ok, c.n)}%</td><td class="num" data-label="Warnings">{c.warn}</td><td class="num" data-label="Closed">{c.closed}</td></tr>
         ))}</tbody>
       </table></div>
     </section>

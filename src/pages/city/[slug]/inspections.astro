@@ -110,10 +110,10 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
     {closed.length > 0 && (
       <section id="closed">
         <div class="section-head"><h2>Ordered closed in the past 12 months</h2></div>
-        <div class="table-scroll"><table>
+        <div class="table-scroll cards-sm"><table>
           <thead><tr><th>Closed on</th><th>Business</th><th>High priority that day</th><th>Most recent inspection</th></tr></thead>
           <tbody>{closed.map((i) => { const n = nowBy.get(i.business_id) ?? i; return (
-            <tr><td class="record">{fmtDate(i.date)}</td><td><a href={`/business/${i.slug}`}>{i.name}</a></td><td class="record">{i.high_priority ?? '—'}</td><td><Status tone={n.tone} text={n.disposition} plain /> <span class="small muted">{fmtDate(n.date)}</span></td></tr>
+            <tr><td class="record" data-label="Closed on">{fmtDate(i.date)}</td><td class="lead"><a href={`/business/${i.slug}`}>{i.name}</a></td><td class="record" data-label="High-priority violations that day">{i.high_priority ?? '—'}</td><td data-label="Most recent inspection"><Status tone={n.tone} text={n.disposition} plain /> <span class="small muted">{fmtDate(n.date)}</span></td></tr>
           ); })}</tbody>
         </table></div>
         <p class="small muted">An emergency closure lasts until the business passes a follow-up inspection, often within a day or two. The last column is each business's most recent inspection on record, which is usually the visit that let it reopen.</p>
@@ -123,10 +123,10 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
     {flagged.length > 0 && (
       <section id="warnings">
         <div class="section-head"><h2>Warnings and follow-ups, last 90 days</h2></div>
-        <div class="table-scroll"><table>
+        <div class="table-scroll cards-sm"><table>
           <thead><tr><th>Date</th><th>Business</th><th>Visit</th><th>Result</th></tr></thead>
           <tbody>{flagged.map((i) => (
-            <tr><td class="record">{fmtDate(i.date)}</td><td><a href={`/business/${i.slug}`}>{i.name}</a></td><td class="small">{plainInspectionType(i.type)}</td><td><Status tone={i.tone} text={i.disposition} plain /></td></tr>
+            <tr><td class="record">{fmtDate(i.date)}</td><td class="lead"><a href={`/business/${i.slug}`}>{i.name}</a></td><td class="small">{plainInspectionType(i.type)}</td><td><Status tone={i.tone} text={i.disposition} plain /></td></tr>
           ))}</tbody>
         </table></div>
       </section>

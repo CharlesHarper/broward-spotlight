@@ -268,14 +268,14 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
     {stats.recent.length > 0 && (
       <section id="inspections">
         <div class="section-head"><h2>Latest inspections in {city.name}</h2><a href={`/city/${slug}/inspections`}>All {city.name} restaurant inspections</a></div>
-        <div class="table-scroll">
+        <div class="table-scroll cards-sm">
           <table>
             <thead><tr><th>Date</th><th>Business</th><th>Result</th></tr></thead>
             <tbody>
               {stats.recent.map((i) => (
                 <tr>
                   <td class="record">{fmtDate(i.date)}</td>
-                  <td><a href={`/business/${i.slug}`}>{i.name}</a></td>
+                  <td class="lead"><a href={`/business/${i.slug}`}>{i.name}</a></td>
                   <td><Status tone={i.tone} text={i.disposition} plain /></td>
                 </tr>
               ))}

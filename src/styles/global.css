@@ -158,6 +158,19 @@ th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-alig
 tr:last-child td { border-bottom: 0; }
 .table-scroll table { min-width: 520px; }
 td.num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+/* Phones: a table of records reads as a list of cards, one record per card, so nothing has to be scrolled sideways to see a result. */
+@media (max-width: 599px) {
+  .table-scroll.cards-sm { overflow-x: visible; border: 0; border-radius: 0; }
+  .cards-sm table { display: block; min-width: 0; }
+  .cards-sm thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cards-sm tbody { display: grid; gap: 8px; }
+  .cards-sm tr { display: grid; gap: 5px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+  .cards-sm td { display: block; padding: 0; border: 0; text-align: left; overflow-wrap: break-word; }
+  .cards-sm td:empty { display: none; }
+  .cards-sm td.lead { font-weight: 700; font-size: 15px; line-height: 20px; }
+  .cards-sm td.num { font-family: inherit; }
+  .cards-sm td[data-label]::before { content: attr(data-label) ": "; color: var(--ink-muted); font-family: var(--font-body); font-weight: 400; font-size: 13px; }
+}
 
 /* Listing page */
 .biz-head { display: grid; gap: 12px; }

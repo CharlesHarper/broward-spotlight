@@ -87,11 +87,11 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
     {[...byDate.entries()].map(([date, items]) => (
       <section class="stack">
         <h2 class="record" style="font-size:16px">{fmtDate(date)}</h2>
-        <div class="table-scroll">
+        <div class="table-scroll cards-sm">
           <table>
             <thead><tr><th>Business</th><th>City</th><th>Result</th><th class="num">High priority</th></tr></thead>
             <tbody>{items.map((i) => (
-              <tr><td><a href={`/business/${i.slug}`}>{i.name}</a></td><td class="small">{i.city}</td><td><Status tone={i.tone} text={i.disposition} plain /></td><td class="num">{i.high_priority ?? '—'}</td></tr>
+              <tr><td class="lead"><a href={`/business/${i.slug}`}>{i.name}</a></td><td class="small">{i.city}</td><td><Status tone={i.tone} text={i.disposition} plain /></td><td class="num" data-label="High-priority violations">{i.high_priority ?? '—'}</td></tr>
             ))}</tbody>
           </table>
         </div>
