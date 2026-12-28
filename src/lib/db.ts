@@ -49,12 +49,19 @@ export async function ensureWhere(db: D1Database) {
   whereReady = true;
 }
 
-export const INDEXABLE_SQL = `(source != 'unverified' AND (source != 'county' OR claimed = 1 OR TRIM(COALESCE(description, '')) != '' OR TRIM(COALESCE(phone, '')) != '' OR TRIM(COALESCE(website, '')) != '' OR state_licenses IS NOT NULL OR dbpr_license IS NOT NULL
+/**
+ * Which listings search engines are invited to index: the ones with something on the record a searcher can't get from a
+ * phone book. A county tax record plus a phone number or website is not enough on its own (Charles approved taking about
+ * 2,900 such pages out on Dec 28, 2026, after Google stopped ranking the site on Dec 21). The page still exists for
+ * visitors; it just isn't offered to search engines until it has an owner, a description, a license, an inspection, a
+ * review or a news mention.
+ */
+export const INDEXABLE_SQL = `(source != 'unverified' AND (source != 'county' OR claimed = 1 OR TRIM(COALESCE(description, '')) != '' OR state_licenses IS NOT NULL OR dbpr_license IS NOT NULL
   OR EXISTS (SELECT 1 FROM reviews r WHERE r.business_id = businesses.id AND r.status = 'approved')
   OR EXISTS (SELECT 1 FROM mentions m WHERE m.business_id = businesses.id)))`;
 const filled = (v: unknown) => typeof v === 'string' ? v.trim() !== '' : v != null;
 export function isThin(b: { source: string; claimed: number | boolean; description?: string | null; phone?: string | null; website?: string | null; state_licenses?: string | null; dbpr_license?: string | null }, reviews: number, mentions: number) {
-  return b.source === 'county' && !b.claimed && !filled(b.description) && !filled(b.phone) && !filled(b.website) && !filled(b.state_licenses) && !filled(b.dbpr_license) && reviews === 0 && mentions === 0;
+  return b.source === 'county' && !b.claimed && !filled(b.description) && !filled(b.state_licenses) && !filled(b.dbpr_license) && reviews === 0 && mentions === 0;
 }
 /** Extra columns every listing card uses: the first owner photo and the review summary. */
 export const CARD_EXTRAS = `(SELECT p.key FROM photos p WHERE p.business_id = b.id AND p.status = 'live' ORDER BY p.id LIMIT 1) AS photo_key,
