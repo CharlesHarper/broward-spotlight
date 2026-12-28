@@ -38,6 +38,17 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
       }
     } catch { /* tried again on the next worker start */ }
   }
+  // A page that a browser or Google saved before the latest update still asks for the previous stylesheet by its old
+  // name. That file is gone (a request for a file that exists never reaches this code), so answer with the current
+  // stylesheet instead of nothing. Without this the saved page shows with no styling: a giant logo and bare links.
+  const oldCss = p.match(/^\/_astro\/([^/]+?)\.[A-Za-z0-9_-]{8}\.css$/);
+  if (oldCss) {
+    const assets = (ctx.locals.runtime?.env as unknown as { ASSETS?: { fetch: (u: URL | string) => Promise<Response> } } | undefined)?.ASSETS;
+    for (const name of [oldCss[1], '_main']) {
+      const r = assets ? await assets.fetch(new URL(`/css-current/${name}.css`, ctx.url)).catch(() => null) : null;
+      if (r?.ok) return new Response(r.body, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=300' } });
+    }
+  }
   const host = ctx.url.hostname;
   // The public address is whatever SITE_URL says. Our other hostnames forward to it.
   const canonicalHost = (() => { try { return new URL(ctx.locals.runtime?.env?.SITE_URL ?? '').hostname; } catch { return ''; } })();
