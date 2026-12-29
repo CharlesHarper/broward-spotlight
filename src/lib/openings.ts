@@ -148,3 +148,21 @@ export async function openingsPaths(db: D1Database): Promise<string[]> {
   if (total < HUB_MIN) return [];
   return ['/new', ...Object.entries(counts).filter(([, n]) => n >= CITY_PAGE_MIN).map(([c]) => `/new/${c}`)];
 }
+
+export interface Lead { id: number; name: string; kind: string; work: string; address: string | null; city: string; status: string | null; filed_on: string | null; reviewed_on: string | null;
+  licensed_on: string | null; phone: string | null; email: string | null; shared: number }
+/**
+ * FOR THE ADMIN PAGE ONLY: places that are about to open or were licensed in the last 30 days, with the phone number and
+ * email on the state record. `shared` is how many different business names use that email; more than one means it
+ * belongs to an architect, a permit company or a chain's head office, not to the place itself. Never use on a public page.
+ */
+export async function openingLeads(db: D1Database): Promise<Lead[]> {
+  await ensureOpenings(db);
+  const { results } = await db.prepare(`SELECT o.id, o.name, o.kind, o.work, o.address, o.city, o.status, o.filed_on, o.reviewed_on, o.licensed_on, o.record_phone AS phone,
+      lower(COALESCE(o.record_email, o.contact_email)) AS email,
+      (SELECT COUNT(DISTINCT lower(x.name)) FROM openings x WHERE lower(COALESCE(x.record_email, x.contact_email)) = lower(COALESCE(o.record_email, o.contact_email))) AS shared
+    FROM openings o WHERE (${SOON}) OR (o.work IN ('new', 'vehicle') AND o.licensed_on >= date('now', '-30 days'))
+    ORDER BY COALESCE(o.licensed_on, o.filed_on) DESC, o.id DESC LIMIT 400`).all<Lead>();
+  const seen = new Set<string>();
+  return results.filter((o) => { const k = `${o.name.toLowerCase()}|${o.city}`; return !seen.has(k) && !!seen.add(k); });
+}

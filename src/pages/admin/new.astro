@@ -1,0 +1,37 @@
+---
+import Base from '../../layouts/Base.astro';
+import { env, fmtDate } from '../../lib/util';
+import { openingLeads, kindLabel, stageOf } from '../../lib/openings';
+
+// Private: the places on the "New & coming soon" page with the phone number and email they gave the state. For Charles only.
+const e = env(Astro.locals);
+const leads = await openingLeads(e.DB).catch(() => []);
+const tel = (p: string | null) => (p && p.length === 10 ? `(${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(6)}` : null);
+const own = leads.filter((l) => l.email && l.shared <= 1).length;
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+---
+<Base title="New business leads (admin)" noindex>
+  <div class="wrap stack-lg">
+    <header class="stack" style="max-width:820px">
+      <p class="label"><a href="/admin">Admin</a></p>
+      <h1>New business leads</h1>
+      <p>{leads.length} places that have plans on file with the state and are not open yet, or were licensed in the last 30 days. {leads.filter((l) => l.phone).length} have a phone number on the record and {own} have an email that belongs to that one business. Newest first.</p>
+      <p class="small muted">This list is private. The phone numbers and emails are what each business gave the state on its plan review; they are never shown on the public page. An email marked "shared" is used by more than one business, so it most likely belongs to an architect or a permit company. <a href="/new">See the public page</a></p>
+    </header>
+    {leads.length === 0 ? <p class="notice">Nothing loaded yet.</p> : (
+      <div class="table-scroll cards-sm"><table>
+        <thead><tr><th>Business</th><th>What</th><th>Where</th><th>Where it stands</th><th>Phone</th><th>Email</th></tr></thead>
+        <tbody>{leads.map((l) => { const s = stageOf(l); return (
+          <tr>
+            <td class="lead">{l.name}</td>
+            <td>{kindLabel(l.kind, l.work)}</td>
+            <td data-label="Where">{l.address ? `${l.address}, ` : ''}{l.city}</td>
+            <td data-label="Status">{l.licensed_on ? `Licensed ${fmtDate(l.licensed_on)}` : `${s.label} ${fmtDate(s.date)}`}</td>
+            <td class="record" data-label="Phone">{tel(l.phone) ? <a href={`tel:+1${l.phone}`}>{tel(l.phone)}</a> : ''}</td>
+            <td data-label="Email" style="overflow-wrap:anywhere">{l.email ? <><a href={`mailto:${l.email}`}>{l.email}</a>{l.shared > 1 && <span class="small muted"> (shared by {l.shared})</span>}</> : ''}</td>
+          </tr>
+        ); })}</tbody>
+      </table></div>
+    )}
+  </div>
+</Base>

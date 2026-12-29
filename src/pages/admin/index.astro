@@ -85,6 +85,7 @@ const cities = tab === 'cities' ? (await db.prepare(`SELECT c.*, (SELECT COUNT(*
         <a class="chip" href="/admin?tab=cities" aria-current={tab === 'cities' ? 'page' : undefined}>Cities &amp; feeds</a>
         <a class="chip" href="/admin/growth">Growth</a>
         <a class="chip" href="/admin/hgs">HGS prospects</a>
+        <a class="chip" href="/admin/new">New business leads</a>
         <a class="chip" href="/admin/social">Social posts</a>
         <a class="chip" href="/admin/blog">Community blog</a>
         <a class="chip" href="/admin/google">Google ratings</a>
