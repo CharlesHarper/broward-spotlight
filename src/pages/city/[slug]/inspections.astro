@@ -105,7 +105,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
           <div class="stat"><b>{flaggedN.toLocaleString()}</b><span>Warnings and follow-ups</span></div>
           <div class="stat"><b>{closed.length}</b><span>Businesses ordered closed, last 12 months</span></div>
         </div>
-        <p class="small muted" style="margin-top:10px">How the {total.toLocaleString()} visits ended: {ok.toLocaleString()} passed or had everything fixed on a recheck (a recheck that lets a closed business reopen counts here), {flaggedN.toLocaleString()} ended with a warning or a follow-up still open{shutN > 0 && <>, {shutN.toLocaleString()} ended with the business closed by state order</>}{counts.unknown > 0 && <>, {counts.unknown.toLocaleString()} have no result on record</>}.</p>
+        <p class="small muted" style="margin-top:10px">How the {total.toLocaleString()} visits ended: {ok.toLocaleString()} passed or had everything fixed on a recheck (a recheck that lets a closed business reopen counts here), {flaggedN.toLocaleString()} ended with a warning or a follow-up still open{shutN > 0 && <>, {shutN.toLocaleString()} ended with the business closed by state order</>}{counts.unknown > 0 && <>, {counts.unknown.toLocaleString()} ended with a result that fits none of these groups</>}.</p>
       </section>
     )}
 

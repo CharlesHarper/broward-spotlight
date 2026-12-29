@@ -111,7 +111,9 @@ export function dispositionTone(disposition: string | null | undefined): Tone {
  *            the recheck that lets a business reopen after a closure ("Emergency Order Callback Complied").
  *   flagged  something still outstanding: a warning, more time given, not fixed yet, a state case recommended.
  *   closed   the business was closed by state order when the visit ended (ordered closed, or still closed at a recheck).
- *   unknown  no result on record, or wording that isn't recognised (counted in totals, in none of the three above).
+ *   unknown  no result on record, or wording that isn't recognised (counted in totals, in none of the three above). In the
+ *            records on Dec 29, 2026 that was 5 visits of about 3,000: "Administrative determination recommended" and
+ *            "Assigned to Inspector". /api/admin/outcomecheck lists any new ones.
  * `outcomeSql` is the same rule for the database; the test suite checks the two agree on every wording the state uses.
  */
 export type Outcome = 'passed' | 'flagged' | 'closed' | 'unknown';
