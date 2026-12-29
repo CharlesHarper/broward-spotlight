@@ -1,0 +1,181 @@
+---
+// "New & coming soon": what is about to open in Broward County (or one city), from public records. The state publishes the
+// plans every new restaurant and food truck files before it is licensed, so this page can name places before they open.
+// /new is the county; /new/<city> is one city. What is shown and what is kept private: src/lib/openings.ts.
+import Base from '../../layouts/Base.astro';
+import { env, fmtDate } from '../../lib/util';
+import { CATEGORIES, CITY_NAMES } from '../../lib/shared';
+import { comingSoon, changes, newBusinesses, cityCounts, kindLabel, stageOf, placeOf, CITY_PAGE_MIN, HUB_MIN, type Change } from '../../lib/openings';
+
+const e = env(Astro.locals);
+const db = e.DB;
+const site = e.SITE_URL.replace(/\/$/, '');
+const slug = (Astro.params.city ?? '').toString() || null;
+if (slug && (!CITY_NAMES[slug] || slug.includes('/'))) return Astro.rewrite('/404');
+const cityName = slug ? CITY_NAMES[slug] : null;
+const where = cityName ?? 'Broward County';
+const path = slug ? `/new/${slug}` : '/new';
+
+const NEW_DAYS = 60, BIZ_DAYS = 90, LIQUOR_DAYS = 30;
+const none = { rows: [], total: 0, byCategory: [] as { category: string; n: number }[] };
+const [soon, licensed, owners, liquor, biz, counts] = await Promise.all([
+  comingSoon(db, slug).catch(() => []),
+  changes(db, ['licensed'], NEW_DAYS, slug).catch(() => [] as Change[]),
+  changes(db, ['owner'], NEW_DAYS, slug).catch(() => [] as Change[]),
+  changes(db, ['liquor-new', 'liquor-transfer'], LIQUOR_DAYS, slug).catch(() => [] as Change[]),
+  newBusinesses(db, BIZ_DAYS, slug, slug ? 120 : 60).catch(() => none),
+  cityCounts(db).catch(() => ({} as Record<string, number>)),
+]);
+const dated = soon.length + licensed.length + owners.length + liquor.length;
+const indexable = slug ? (counts[slug] ?? 0) >= CITY_PAGE_MIN : Object.values(counts).reduce((a, n) => a + n, 0) >= HUB_MIN;
+const cities = Object.entries(counts).filter(([, n]) => n > 0).sort((a, b) => CITY_NAMES[a[0]].localeCompare(CITY_NAMES[b[0]]));
+const catLabel = (c: string) => CATEGORIES.find((x) => x.slug === c)?.label ?? 'Other';
+const what = (w: string | null) => ({ restaurant: 'Restaurant', takeout: 'Takeout or counter spot', truck: 'Food truck', cart: 'Hot dog cart', caterer: 'Caterer' } as Record<string, string>)[w ?? ''] ?? 'Food business';
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const liquorLine = (c: Change) => {
+  const sells = (c.what ?? '').split('|')[1] ?? 'alcohol';
+  return c.kind === 'liquor-transfer' ? `License transfer approved (${sells}). A transfer usually means a new owner.`
+    : /^temporary/i.test(c.detail ?? '') ? `Temporary license issued while the state reviews the application (${sells}).`
+    : `License approved (${sells}).`;
+};
+const latest = [soon[0]?.filed_on, licensed[0]?.on_date, owners[0]?.on_date, liquor[0]?.on_date].filter(Boolean).sort().pop() ?? null;
+
+const title = `New restaurants and businesses opening in ${slug ? `${cityName}, FL` : 'Broward County'}`;
+const desc = dated + biz.total > 0
+  ? `${soon.length ? `${plural(soon.length, 'restaurant or food truck has', 'restaurants and food trucks have')} plans on file with the state and ${soon.length === 1 ? "hasn't" : "haven't"} opened yet in ${where}. ` : ''}${licensed.length ? `${plural(licensed.length, 'was', 'were')} licensed in the last ${NEW_DAYS} days. ` : ''}${biz.total ? `${plural(biz.total, 'new business', 'new businesses')} of every kind in the last ${BIZ_DAYS} days. ` : ''}From public records, updated daily.`
+  : `Restaurants, food trucks and other businesses on their way to opening in ${where}, from the plans and licenses on public record. Updated daily.`;
+const jsonld = { '@context': 'https://schema.org', '@graph': [
+  { '@type': 'BreadcrumbList', itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'Broward Spotlight', item: site },
+    { '@type': 'ListItem', position: 2, name: 'New & coming soon', item: `${site}/new` },
+    ...(slug ? [{ '@type': 'ListItem', position: 3, name: cityName, item: `${site}${path}` }] : []),
+  ] },
+  { '@type': 'CollectionPage', name: title, description: desc, url: `${site}${path}`, ...(latest ? { dateModified: latest } : {}),
+    about: { '@type': 'AdministrativeArea', name: slug ? `${cityName}, Broward County, Florida` : 'Broward County, Florida' },
+    publisher: { '@type': 'Organization', name: 'Broward Spotlight', url: site } },
+] };
+Astro.response.headers.set('Cache-Control', 'public, max-age=900');
+---
+<Base title={title} description={desc} canonical={`${site}${path}`} noindex={!indexable} jsonld={jsonld} search city={slug}>
+  <div class="wrap stack-lg">
+    <header class="stack" style="max-width:780px">
+      <p class="label">{slug ? <><a href="/new">New &amp; coming soon</a> / <a href={`/city/${slug}`}>{cityName}</a></> : <>From state and county public records, updated daily</>}</p>
+      <h1>New and coming soon in {where}</h1>
+      <p>Before a restaurant or food truck can open in Florida, it has to send its plans to the state. Those filings are public, so this page can name places while they are still being built. Below that: the ones that were just licensed, the ones that changed owners, and new businesses of every other kind.</p>
+      {latest && <p class="small muted">Newest record: {fmtDate(latest)}. A plan on file is not an opening date, and some plans never open.</p>}
+    </header>
+
+    {dated + biz.total > 0 && (
+      <section aria-label={`${where} by the numbers`}>
+        <div class="stats">
+          <div class="stat"><b>{soon.length.toLocaleString()}</b><span>Plans on file, not open yet</span></div>
+          <div class="stat"><b>{licensed.length.toLocaleString()}</b><span>Licensed in the last {NEW_DAYS} days</span></div>
+          <div class="stat"><b>{owners.length.toLocaleString()}</b><span>New owners, last {NEW_DAYS} days</span></div>
+          <div class="stat"><b>{biz.total.toLocaleString()}</b><span>New businesses, last {BIZ_DAYS} days</span></div>
+        </div>
+      </section>
+    )}
+
+    {cities.length > 1 && (
+      <nav class="chips" aria-label="Pick a city">
+        <a class="chip" href="/new" aria-current={slug ? undefined : 'page'}>All of Broward</a>
+        {cities.map(([c, n]) => <a class="chip" href={`/new/${c}`} aria-current={c === slug ? 'page' : undefined}>{CITY_NAMES[c]} <span class="n">{n}</span></a>)}
+      </nav>
+    )}
+
+    <section id="coming-soon">
+      <div class="section-head"><h2>Coming soon: plans on file with the state</h2></div>
+      {soon.length > 0 ? (
+        <>
+          <div class="table-scroll cards-sm"><table>
+            <thead><tr><th>Name on the plans</th><th>What</th><th>Where</th><th>Where it stands</th><th>Filed</th></tr></thead>
+            <tbody>{soon.map((o) => { const s = stageOf(o); return (
+              <tr><td class="lead">{o.name}</td><td>{kindLabel(o.kind, o.work)}</td><td data-label="Where">{placeOf(o)}</td>
+                <td data-label="Status">{s.label}{s.approved && s.date ? ` ${fmtDate(s.date)}` : ''}</td><td class="record" data-label="Plans filed">{fmtDate(o.filed_on)}</td></tr>
+            ); })}</tbody>
+          </table></div>
+          <p class="small muted">Each line is a plan review filed with the Florida Division of Hotels and Restaurants in the past 12 months for a place that has no license yet. "Plans approved" means the state signed off on the layout; the place still has to pass an opening inspection. Food trucks and caterers show their city only.</p>
+        </>
+      ) : <p class="muted">No plans are on file right now for {where}. {slug && <a href="/new">See the rest of Broward</a>}</p>}
+    </section>
+
+    {licensed.length > 0 && (
+      <section id="just-licensed">
+        <div class="section-head"><h2>Just licensed</h2><a href={slug ? `/city/${slug}/inspections` : '/inspections'}>Inspection results</a></div>
+        <div class="table-scroll cards-sm"><table>
+          <thead><tr><th>Business</th><th>What</th><th>Where</th><th>Licensed</th></tr></thead>
+          <tbody>{licensed.map((c) => (
+            <tr><td class="lead">{c.slug ? <a href={`/business/${c.slug}`}>{c.listing ?? c.name}</a> : c.name}</td><td>{what(c.what)}</td><td data-label="Where">{placeOf(c)}</td><td class="record" data-label="Licensed">{fmtDate(c.on_date)}</td></tr>
+          ))}</tbody>
+        </table></div>
+        <p class="small muted">Food businesses the state licensed in the last {NEW_DAYS} days. A license means the place passed its opening inspection and may serve food.</p>
+      </section>
+    )}
+
+    {owners.length > 0 && (
+      <section id="new-owners">
+        <div class="section-head"><h2>Under new ownership</h2></div>
+        <div class="table-scroll cards-sm"><table>
+          <thead><tr><th>Business</th><th>What</th><th>Where</th><th>Change approved</th></tr></thead>
+          <tbody>{owners.map((c) => (
+            <tr><td class="lead">{c.slug ? <a href={`/business/${c.slug}`}>{c.listing ?? c.name}</a> : c.name}</td><td>{what(c.what)}</td><td data-label="Where">{placeOf(c)}</td><td class="record" data-label="Change approved">{fmtDate(c.on_date)}</td></tr>
+          ))}</tbody>
+        </table></div>
+        <p class="small muted">Changes of owner the state approved in the last {NEW_DAYS} days. Owners' names on the record are not shown here.</p>
+      </section>
+    )}
+
+    {liquor.length > 0 && (
+      <section id="alcohol-licenses">
+        <div class="section-head"><h2>Alcohol licenses</h2></div>
+        <div class="table-scroll cards-sm"><table>
+          <thead><tr><th>Business</th><th>What the record says</th><th>Where</th><th>Date</th></tr></thead>
+          <tbody>{liquor.map((c) => (
+            <tr><td class="lead">{c.name}</td><td>{liquorLine(c)}</td><td data-label="Where">{placeOf(c)}</td><td class="record" data-label="Date">{fmtDate(c.on_date)}</td></tr>
+          ))}</tbody>
+        </table></div>
+        <p class="small muted">New retail alcohol licenses and approved transfers from the state's daily activity file, last {LIQUOR_DAYS} days.</p>
+      </section>
+    )}
+
+    {biz.total > 0 && (
+      <section id="new-businesses">
+        <div class="section-head"><h2>New businesses of every kind</h2><a href="/add-business">Add yours</a></div>
+        <p>{plural(biz.total, 'business has', 'businesses have')} a county business tax account that began in the last {BIZ_DAYS} days in {where}: {biz.byCategory.slice(0, 6).map((c) => `${c.n.toLocaleString()} in ${catLabel(c.category).toLowerCase()}`).join(', ')}{biz.byCategory.length > 6 ? ' and more' : ''}.{biz.total > biz.rows.length ? ` The ${biz.rows.length} newest:` : ''}</p>
+        <div class="table-scroll cards-sm"><table>
+          <thead><tr><th>Business</th><th>Trade</th><th>City</th><th>Start date on record</th></tr></thead>
+          <tbody>{biz.rows.map((b) => (
+            <tr><td class="lead"><a href={`/business/${b.slug}`}>{b.name}</a></td><td>{b.subtype || catLabel(b.category)}</td><td data-label="City">{b.city}</td><td class="record" data-label="Started">{fmtDate(b.started_on)}</td></tr>
+          ))}</tbody>
+        </table></div>
+        <p class="small muted">From Broward County business tax records. The start date is the one the business gave the county; a new account can also mean a new owner or a new address.</p>
+      </section>
+    )}
+
+    {dated + biz.total === 0 && <p class="panel">The first records are being loaded. Check back shortly.</p>}
+
+    <section class="stack" style="max-width:780px">
+      <h2>How this page is put together</h2>
+      <p>Florida has no single list of every business that is on its way. What is public, and what this page reads every day, is this:</p>
+      <ul class="stack" style="gap:8px;padding-left:20px">
+        <li><b>Plan reviews.</b> A new or remodeled restaurant, and every new food truck, files its plans with the <a href="https://www2.myfloridalicense.com/hotels-restaurants/public-records/" target="_blank" rel="noopener">Florida Division of Hotels and Restaurants</a> before it can be licensed. That is usually weeks or months before opening.</li>
+        <li><b>New licenses and owner changes.</b> The same office lists each food business it licenses and each change of owner it approves.</li>
+        <li><b>Alcohol licenses.</b> The <a href="https://www2.myfloridalicense.com/alcoholic-beverages-and-tobacco/public-records/" target="_blank" rel="noopener">Division of Alcoholic Beverages and Tobacco</a> publishes each day's license activity.</li>
+        <li><b>Every other trade.</b> A new business of any kind opens a Broward County business tax account. Those can take a few weeks to reach the county's published records.</li>
+      </ul>
+      <p class="small muted">Shops, offices and new buildings are approved by each city's own building department, and Broward's 31 cities do not publish those permits in one place, so they are not on this page yet. Names are shown as they appear on the record. Phone numbers, email addresses and owners' names on these records are never shown.</p>
+    </section>
+
+    <section class="owner-band">
+      <div class="stack" style="gap:8px">
+        <p class="label" style="color:var(--spot)">Opening soon?</p>
+        <h2>Get found before opening day.</h2>
+        <p>A listing on Broward Spotlight is free. Add your business, or claim the listing the public record already made for you, then add your hours, photos and website.</p>
+      </div>
+      <div class="row-actions">
+        <a class="btn btn-spot" href="/add-business">Add your business</a>
+        <a class="btn" href="/claim">Claim your listing</a>
+      </div>
+    </section>
+  </div>
+</Base>

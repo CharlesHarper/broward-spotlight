@@ -36,6 +36,7 @@ import { sweepQueues, announceUpdates } from '../../src/lib/autopilot';
 import { queueSocial } from '../../src/lib/social';
 import { hgsAutopilot } from '../../src/lib/hgspreview';
 import { runFollowups } from '../../src/lib/followups';
+import { importOpenings } from './openings';
 
 const BATCH = 80;
 const UA = 'BrowardSpotlightImporter/1.0 (+https://browardspotlight.com/how-it-works)';
@@ -436,6 +437,32 @@ async function routine(env: Env) {
   // Recount one category's city list pages (which have enough to show search engines); a full round takes about a day.
   try { await refreshHubInfo(env.DB); } catch (e) { console.log('hub counts failed', String(e)); }
   try { await pingIndexNow(env); } catch (e) { console.log('indexnow failed', String(e)); }
+  // New and coming soon: the state's daily files on restaurant plans, new food licenses, owner changes and alcohol
+  // licenses. Looked at every six hours; each file is read only when the state has replaced it.
+  try {
+    const at = await env.DB.prepare(`SELECT value FROM import_state WHERE key = 'openings_at'`).first<{ value: string }>();
+    if (!at || Date.now() - Date.parse(at.value) > 6 * 36e5) {
+      const mark = (iso: string) => env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('openings_at', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = datetime('now')`).bind(iso).run();
+      await mark(new Date().toISOString());
+      const started = new Date().toISOString().replace('T', ' ').slice(0, 19);
+      try {
+        const r = await importOpenings(env);
+        if (r.kept || r.note.includes('FAILED')) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('openings', ?, datetime('now'), ?, ?, ?)`).bind(started, r.read, r.kept, r.note.slice(0, 900)).run();
+      } catch (e) {
+        // Try again in an hour, not in six.
+        await mark(new Date(Date.now() - 5 * 36e5).toISOString());
+        await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('openings', ?, datetime('now'), 0, 0, ?)`).bind(started, `FAILED: ${String((e as Error).message ?? e)}`.slice(0, 900)).run().catch(() => {});
+      }
+    }
+  } catch (e) { console.log('openings failed', String(e)); }
+  // Brand-new county business tax accounts, once a day, so a new business doesn't wait for the monthly pass.
+  try {
+    const at = await env.DB.prepare(`SELECT value FROM import_state WHERE key = 'btr_recent_at'`).first<{ value: string }>();
+    if (!at || Date.now() - Date.parse(at.value) > 22 * 36e5) {
+      await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('btr_recent_at', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = datetime('now')`).bind(new Date().toISOString()).run();
+      await logRun(env.DB, 'county-new-accounts', new Date().toISOString().replace('T', ' ').slice(0, 19), () => importCountySlice(env, 75));
+    }
+  } catch (e) { console.log('new county accounts failed', String(e)); }
   // City news and events from official city websites. Each run refreshes a few cities that are due.
   try {
     const started0 = new Date().toISOString().replace('T', ' ').slice(0, 19);

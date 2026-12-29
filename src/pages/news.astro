@@ -44,6 +44,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=900');
       <h1>{where} news &amp; events</h1>
       <p class="row-actions">
         {guides.map((x) => <a class="btn btn-spot btn-sm" href={x.href}>{x.h.name} in Broward</a>)}
+        <a class="btn btn-sm" href={city ? `/new/${city}` : '/new'}>New &amp; coming soon</a>
         {new Date().getUTCMonth() >= 10 && <a class="btn btn-spot btn-sm" href="/holiday-lights">Holiday lights and events across Broward</a>}
       </p>
       <p class="muted" style="max-width:65ch">What's coming up and what's new in {where}: festivals, markets, public meetings, road and park closures, and city announcements. Tap any item to read the full story at its source.</p>

@@ -45,18 +45,26 @@ async function flush(db: D1Database, pending: D1PreparedStatement[]): Promise<nu
   }
 }
 
-export async function importCountySlice(env: CountyEnv) {
+/**
+ * With `recentDays`, reads only the accounts the county says started in that many days (a few hundred records) instead of
+ * a slice of the whole file. That is how a brand-new business reaches the site within a day or two of appearing in the
+ * county's records, not at the next monthly pass. A recent read never moves the monthly pass's place and never marks
+ * anything inactive.
+ */
+export async function importCountySlice(env: CountyEnv, recentDays = 0) {
   const db = env.DB;
+  const recent = recentDays > 0;
   // The number printed on the county receipt, kept privately so an owner can prove a claim with it. Never shown.
   await db.prepare(`ALTER TABLE businesses ADD COLUMN btr_receipt TEXT`).run().catch(() => {});
-  const doneAt = await getState(db, 'btr_done_at');
+  const doneAt = recent ? null : await getState(db, 'btr_done_at');
   if (doneAt && Date.now() - Date.parse(doneAt) < REFRESH_DAYS * 864e5) return { read: 0, kept: 0, note: 'up to date', skipped: true };
-  let offset = Number((await getState(db, 'btr_offset')) ?? 0);
-  let passStart = await getState(db, 'btr_pass_started');
-  if (!passStart || offset === 0) {
+  let offset = recent ? 0 : Number((await getState(db, 'btr_offset')) ?? 0);
+  let passStart = recent ? new Date().toISOString().replace('T', ' ').slice(0, 19) : await getState(db, 'btr_pass_started');
+  if (!passStart || (offset === 0 && !recent)) {
     passStart = new Date().toISOString().replace('T', ' ').slice(0, 19);
     await setState(db, 'btr_pass_started', passStart).run();
   }
+  const where = recent ? encodeURIComponent(`Business_Start_Date >= DATE '${new Date(Date.now() - recentDays * 864e5).toISOString().slice(0, 10)}'`) : '1%3D1';
 
   // Lookups: existing slugs, existing county accounts, and state-record listings to merge with.
   const slugs = new Set<string>();
@@ -85,7 +93,7 @@ export async function importCountySlice(env: CountyEnv) {
   let read = 0, kept = 0, merged = 0, skippedPeople = 0, skippedType = 0, skippedOutside = 0, twice = 0, bad = 0, finished = false;
 
   for (let p = 0; p < PAGES; p++) {
-    const url = `${env.BTR_URL}?where=1%3D1&outFields=${FIELDS}&orderByFields=OBJECTID&resultOffset=${offset}&resultRecordCount=${PAGE}&returnGeometry=true&outSR=4326&f=json`;
+    const url = `${env.BTR_URL}?where=${where}&outFields=${FIELDS}&orderByFields=OBJECTID&resultOffset=${offset}&resultRecordCount=${PAGE}&returnGeometry=true&outSR=4326&f=json`;
     const res = await fetch(url, { headers: { 'user-agent': 'BrowardSpotlightImporter/1.0 (+https://browardspotlight.com/how-it-works)' } });
     if (!res.ok) throw new Error(`County data request failed: ${res.status}`);
     const data = (await res.json()) as { features?: { attributes: Attr; geometry?: { x: number; y: number } }[]; error?: { message: string } };
@@ -153,6 +161,7 @@ export async function importCountySlice(env: CountyEnv) {
     if (feats.length < PAGE) { finished = true; break; }
   }
   bad += await flush(db, pending);
+  if (recent) return { read, kept, note: `accounts started in the last ${recentDays} days: ${read} read, ${kept} kept${merged ? `, ${merged} merged with state records` : ''}${skippedPeople ? `, ${skippedPeople} personal-name registrations skipped` : ''}${bad ? `, ${bad} rows the database refused` : ''}` };
 
   if (finished) {
     // Businesses that no longer appear in the county records are marked inactive (never deleted).

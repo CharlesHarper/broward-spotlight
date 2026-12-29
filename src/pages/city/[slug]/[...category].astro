@@ -17,6 +17,7 @@ import { hubFacts, hubFaq, categoryNoun, midSentence } from '../../../lib/hubfac
 import { HUB_INFO_MIN } from '../../../lib/hubquality';
 import BlogCards from '../../../components/BlogCards.astro';
 import { blogFor } from '../../../lib/blog';
+import { comingSoon, kindLabel, placeOf } from '../../../lib/openings';
 
 const db = env(Astro.locals).DB;
 const slug = Astro.params.slug!;
@@ -94,6 +95,8 @@ const faq = category && page === 1
   : [];
 // Community blog posts written about this city (shown on the city's main page only).
 const cityBlog = !category && page === 1 ? await blogFor(db, { city: slug }) : [];
+// Places with plans on file with the state that have not opened yet, on the city's own page.
+const citySoon = !category && page === 1 ? await comingSoon(db, slug, 30).catch(() => []) : [];
 const info = CITY_INFO[slug] ?? null;
 const photo = cityPhotoUrl(slug);
 const site = env(Astro.locals).SITE_URL;
@@ -270,6 +273,20 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
       </section>
     )}
 
+    {citySoon.length > 0 && (
+      <section>
+        <div class="section-head"><h2>Coming soon to {city.name}</h2><a href={`/new/${slug}`}>New &amp; coming soon in {city.name}</a></div>
+        <ul class="stack" style="list-style:none;padding:0;gap:8px">
+          {citySoon.slice(0, 5).map((o) => (
+            <li class="panel" style="display:flex;gap:12px;justify-content:space-between;align-items:baseline;flex-wrap:wrap">
+              <span><b>{o.name}</b><br /><span class="small muted">{kindLabel(o.kind, o.work)} · {placeOf(o)}</span></span>
+              <span class="small muted">Plans filed {fmtDate(o.filed_on)}</span>
+            </li>
+          ))}
+        </ul>
+        <p class="small muted" style="margin-top:10px">From plans filed with the Florida Division of Hotels and Restaurants. A plan on file is not an opening date.</p>
+      </section>
+    )}
     {stats.recent.length > 0 && (!category || category === 'restaurants' || category === 'food-trucks') && (
       <section id="inspections">
         <div class="section-head"><h2>Latest inspections in {city.name}</h2><a href={`/city/${slug}/inspections`}>All {city.name} restaurant inspections</a></div>

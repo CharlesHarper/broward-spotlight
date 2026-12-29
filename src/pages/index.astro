@@ -18,6 +18,7 @@ import { cachedTradeCounts, cityTradeLinks } from '../lib/subcats';
 import BlogCards from '../components/BlogCards.astro';
 import { blogList } from '../lib/blog';
 import { liveGuides, longDate, GUIDE_MIN } from '../lib/holidays';
+import { comingSoon, kindLabel, placeOf } from '../lib/openings';
 
 const db = env(Astro.locals).DB;
 const [feat, flagged, cities, ad, totals, cats, verified, latest, events, news] = await Promise.all([
@@ -69,6 +70,8 @@ const homeLd = {
 Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 // Holiday guides that are open now and have something on them (New Year's Eve in late December, Easter in March...).
 const guides = (await liveGuides(db).catch(() => [])).filter((x) => !x.h.external && x.count >= GUIDE_MIN).slice(0, 2);
+// The newest plans on file with the state for places that have not opened yet.
+const soon = (await comingSoon(db, null, 30).catch(() => [])).slice(0, 6);
 // December: the front door points people (and search engines) at the holiday lights page.
 const lightsSeason = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'numeric' }).format(new Date()) === '12';
 ---
@@ -170,6 +173,23 @@ const lightsSeason = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_Y
       </section>
     )}
     <Subscribe source="home" />
+
+    {soon.length >= 3 && (
+      <section>
+        <div class="section-head"><h2>New &amp; coming soon</h2><a href="/new">Everything on the way</a></div>
+        <div class="grid">
+          {soon.map((o) => (
+            <a class="card" href={`/new/${o.city_slug}`}>
+              <span class="label">{kindLabel(o.kind, o.work)}</span>
+              <h3 style="font-size:17px;line-height:23px">{o.name}</h3>
+              <p class="meta">{placeOf(o)}</p>
+              <p class="meta">Plans filed with the state {fmtDate(o.filed_on)}</p>
+            </a>
+          ))}
+        </div>
+        <p class="small muted" style="margin-top:10px">Restaurants and food trucks file their plans with the state before they open. A plan on file is not an opening date.</p>
+      </section>
+    )}
 
     <section>
       <div class="section-head"><h2>From the community blog</h2><a href="/blog/write">Write a post</a></div>
