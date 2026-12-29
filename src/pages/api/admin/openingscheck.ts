@@ -23,9 +23,12 @@ export const GET: APIRoute = async ({ locals }) => {
   const shared = new Set((emails.results as { em: string; names: number }[]).filter((r) => r.names > 1).map((r) => r.em));
   const soon = await comingSoon(db);
   const ids = soon.map((o) => o.id);
-  const priv = ids.length
-    ? (await db.prepare(`SELECT id, kind, lower(COALESCE(record_email, contact_email)) AS em, record_phone FROM openings WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<{ id: number; kind: string; em: string | null; record_phone: string | null }>()).results
-    : [];
+  // The database takes at most 100 values per query, so the rows are fetched in groups.
+  const priv: { id: number; kind: string; em: string | null; record_phone: string | null }[] = [];
+  for (let i = 0; i < ids.length; i += 80) {
+    const part = ids.slice(i, i + 80);
+    priv.push(...(await db.prepare(`SELECT id, kind, lower(COALESCE(record_email, contact_email)) AS em, record_phone FROM openings WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all<{ id: number; kind: string; em: string | null; record_phone: string | null }>()).results);
+  }
   const FREE = /@(gmail|yahoo|hotmail|outlook|icloud|aol|live|msn|proton|protonmail|me|att|bellsouth|comcast|ymail)\./;
   const own = priv.filter((r) => r.em && !shared.has(r.em));
   const [lic, owners, liquor, biz, counts, paths] = await Promise.all([

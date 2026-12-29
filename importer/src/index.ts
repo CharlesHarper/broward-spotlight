@@ -440,9 +440,9 @@ async function routine(env: Env) {
   // New and coming soon: the state's daily files on restaurant plans, new food licenses, owner changes and alcohol
   // licenses. Looked at every six hours; each file is read only when the state has replaced it.
   try {
-    const at = await env.DB.prepare(`SELECT value FROM import_state WHERE key = 'openings_at'`).first<{ value: string }>();
+    const at = await env.DB.prepare(`SELECT value FROM import_state WHERE key = 'openings_ran_at'`).first<{ value: string }>();
     if (!at || Date.now() - Date.parse(at.value) > 6 * 36e5) {
-      const mark = (iso: string) => env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('openings_at', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = datetime('now')`).bind(iso).run();
+      const mark = (iso: string) => env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('openings_ran_at', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = datetime('now')`).bind(iso).run();
       await mark(new Date().toISOString());
       const started = new Date().toISOString().replace('T', ' ').slice(0, 19);
       try {

@@ -213,21 +213,28 @@ async function liquor(env: OpeningsEnv, finder: () => Promise<Finder>): Promise<
   return { read, kept, note: `alcohol: ${kept} Broward retail license events of ${read}${bad ? `, ${bad} rows refused` : ''}` };
 }
 
-/** Ties each record to its listing once the weekly license file has made one, and marks plans whose license has been issued. */
-async function link(db: D1Database) {
-  await db.batch([
-    db.prepare(`UPDATE biz_changes SET business_id = (SELECT b.id FROM businesses b WHERE b.dbpr_license = biz_changes.license)
-      WHERE business_id IS NULL AND kind IN ('licensed', 'owner') AND license IS NOT NULL`),
-    db.prepare(`UPDATE openings SET business_id = (SELECT b.id FROM businesses b WHERE b.dbpr_license IN ('2010-' || openings.license, '2014-' || openings.license, '2013-' || openings.license, '2015-' || openings.license) LIMIT 1)
-      WHERE business_id IS NULL AND license IS NOT NULL`),
-    db.prepare(`UPDATE openings SET licensed_on = (SELECT MIN(c.on_date) FROM biz_changes c WHERE c.kind = 'licensed' AND c.lic_digits = openings.license)
-      WHERE licensed_on IS NULL AND license IS NOT NULL`),
+/**
+ * Ties each record to its listing once the weekly license file has made one, and marks plans whose license has been issued.
+ * Each step runs on its own, so one that fails never holds back the others. (No LIKE here: the database refuses a LIKE
+ * pattern longer than 50 bytes, and business names run longer than that.)
+ */
+async function link(db: D1Database): Promise<string[]> {
+  const steps: [string, string][] = [
+    ['changes to listings', `UPDATE biz_changes SET business_id = (SELECT b.id FROM businesses b WHERE b.dbpr_license = biz_changes.license)
+      WHERE business_id IS NULL AND kind IN ('licensed', 'owner') AND license IS NOT NULL`],
+    ['plans to listings', `UPDATE openings SET business_id = (SELECT b.id FROM businesses b WHERE b.dbpr_license IN ('2010-' || openings.license, '2014-' || openings.license, '2013-' || openings.license, '2015-' || openings.license) LIMIT 1)
+      WHERE business_id IS NULL AND license IS NOT NULL`],
+    ['plans to new licenses', `UPDATE openings SET licensed_on = (SELECT MIN(c.on_date) FROM biz_changes c WHERE c.kind = 'licensed' AND c.lic_digits = openings.license)
+      WHERE licensed_on IS NULL AND license IS NOT NULL`],
     // A plan filed with no license number yet, for a place that has since been licensed: same name at the same street number in the same city.
-    db.prepare(`UPDATE openings SET business_id = (SELECT b.id FROM businesses b WHERE b.city_slug = openings.city_slug AND b.source = 'dbpr' AND b.status = 'active'
-        AND (lower(b.name) = lower(openings.name) OR lower(b.name) LIKE lower(openings.name) || ' %')
+    ['plans to listings by name', `UPDATE openings SET business_id = (SELECT b.id FROM businesses b WHERE b.city_slug = openings.city_slug AND b.source = 'dbpr' AND b.status = 'active'
+        AND (lower(b.name) = lower(openings.name) OR substr(lower(b.name), 1, length(openings.name) + 1) = lower(openings.name) || ' ')
         AND substr(b.address, 1, instr(b.address || ' ', ' ')) = substr(openings.address, 1, instr(openings.address || ' ', ' ')) LIMIT 1)
-      WHERE business_id IS NULL AND licensed_on IS NULL AND work IN ('new', 'vehicle') AND address IS NOT NULL AND seen_at >= datetime('now', '-5 days')`),
-  ]);
+      WHERE business_id IS NULL AND licensed_on IS NULL AND work IN ('new', 'vehicle') AND address IS NOT NULL AND seen_at >= datetime('now', '-5 days')`],
+  ];
+  const failed: string[] = [];
+  for (const [label, sql] of steps) await db.prepare(sql).run().catch((e) => failed.push(`${label}: ${(e as Error).message}`));
+  return failed;
 }
 
 /** One pass over all four files. A file that fails is reported and does not stop the others. */
@@ -248,7 +255,7 @@ export async function importOpenings(env: OpeningsEnv): Promise<Result> {
   ] as [string, () => Promise<Result>][]) {
     try { parts.push(await job()); } catch (e) { failed.push(`${label}: ${(e as Error).message}`); }
   }
-  await link(db).catch((e) => failed.push(`linking: ${(e as Error).message}`));
+  failed.push(...(await link(db)).map((f) => `linking ${f}`));
   // A file unchanged for a few days leaves its rows' "seen" date behind; refresh it so they stay on the page while the state's copy is still current.
   if (parts.some((p) => p.note === 'plans: no new file')) await db.prepare(`UPDATE openings SET seen_at = ?1 WHERE seen_at >= datetime(?1, '-5 days')`).bind(runStart).run().catch(() => {});
   const read = parts.reduce((a, p) => a + p.read, 0), kept = parts.reduce((a, p) => a + p.kept, 0);
