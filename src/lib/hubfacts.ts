@@ -2,7 +2,7 @@
 // built only from the listings themselves. Gives each page its own useful text instead of a bare list, which is what
 // searchers (and search engines) look for. Cached for 12 hours per page so busy crawls stay cheap.
 import { subcatWhere, type Subcat } from './subcats';
-import { CITY_NAMES } from './shared';
+import { CITY_NAMES, outcomeSql } from './shared';
 import { INFO_B } from './hubquality';
 
 export interface HubFacts {
@@ -32,7 +32,7 @@ export async function hubFacts(db: D1Database, opts: { city?: string | null; cat
       COALESCE(SUM(b.claimed), 0) AS claimed, COALESCE(SUM(b.state_licenses LIKE '%"active":true%'), 0) AS licensed,
       COALESCE(SUM(b.alcohol_license LIKE '%"k":"L"%' AND b.alcohol_license LIKE '%"active":true%'), 0) AS liquor,
       COALESCE(SUM((b.alcohol_license LIKE '%"k":"W"%' OR b.alcohol_license LIKE '%"k":"B"%') AND b.alcohol_license LIKE '%"active":true%'), 0) AS beerwine, COALESCE(SUM(b.last_inspection_date >= ${d}), 0) AS inspected,
-      COALESCE(SUM(b.last_inspection_date >= ${d} AND b.last_inspection_tone = 'ok'), 0) AS passed FROM businesses b WHERE ${w}`).bind(...binds),
+      COALESCE(SUM(b.last_inspection_date >= ${d} AND ${outcomeSql('b.last_inspection_disposition')} = 'passed'), 0) AS passed FROM businesses b WHERE ${w}`).bind(...binds),
     db.prepare(`SELECT b.name, b.slug, b.started_on AS since FROM businesses b WHERE ${w} AND ${d} IS NOT NULL AND b.started_on >= '1900' AND b.started_on < date('now')
       ORDER BY b.started_on ASC LIMIT 3`).bind(...binds),
     db.prepare(`SELECT b.name, b.slug FROM businesses b WHERE ${w} AND ${d} IS NOT NULL AND b.claimed = 1 ORDER BY b.name COLLATE NOCASE LIMIT 6`).bind(...binds),

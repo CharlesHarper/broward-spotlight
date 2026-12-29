@@ -6,7 +6,7 @@ import Status from '../../../components/Status.astro';
 import Pager from '../../../components/Pager.astro';
 import Ad from '../../../components/Ad.astro';
 import { listBusinesses, featured, cityStats, cityRow, activeAd, spotsTaken, FEATURED_SPOTS } from '../../../lib/db';
-import { CATEGORIES, CITY_NAMES, categoryLabel } from '../../../lib/shared';
+import { CATEGORIES, CITY_NAMES, categoryLabel, passRate } from '../../../lib/shared';
 import { findSubcat, subcatWhere, subcatCityCounts, tradeName, isLocalTrade, subcatsFor, TRADE_PAGE_MIN, cachedTradeCounts, cityTradeLinks } from '../../../lib/subcats';
 import { env, fmtDate } from '../../../lib/util';
 import CityItems from '../../../components/CityItems.astro';
@@ -61,7 +61,7 @@ if (sub) {
     COALESCE(SUM(b.website IS NOT NULL AND b.website != ''), 0) AS sites, MIN(NULLIF(b.started_on, '')) AS oldest
     FROM businesses b WHERE b.city_slug = ?1 AND b.category = ?2 AND b.status = 'active' AND ${w.sql}`).bind(slug, category, ...w.binds).first();
 }
-const okShare = stats.inspected90 ? Math.round(((stats.tones.ok ?? 0) / stats.inspected90) * 100) : null;
+const okShare = passRate(stats.outcomes);
 const top3 = stats.categories.slice(0, 3).map((c) => `${categoryLabel(c.category).toLowerCase()} (${c.n.toLocaleString()})`);
 const facts = [
   `${city.name} has ${stats.listings.toLocaleString()} businesses listed on Broward Spotlight${top3.length ? `. The largest groups are ${top3.join(', ')}` : ''}.`,

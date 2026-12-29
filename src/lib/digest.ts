@@ -1,4 +1,4 @@
-import { closedSql } from './shared';
+import { closedSql, outcomeSql } from './shared';
 import { cityPhotoUrl } from '../data/cities';
 import { eventDay, CIVIC, OUTSIDE } from './citynews';
 
@@ -6,23 +6,28 @@ export interface DigestItem { guid: string; title: string; link: string; descrip
 
 const abs = (site: string, p: string | null) => (p ? (p.startsWith('http') ? p : `${site}${p}`) : null);
 
-/** Inspection counts for a date window, overall and per city. */
+/**
+ * Inspection counts for a date window, overall and per city, by how each visit ended (never by badge colour):
+ * `passed`, `flagged` (a warning or a follow-up still open) and `closedVisits` (visits that ended with the business closed).
+ * `closed` is different: the number of BUSINESSES ordered closed in the window, each counted once.
+ */
 export async function inspectionWindow(db: D1Database, from: string, to: string) {
-  const [tones, shut] = await db.batch([
-    db.prepare(`SELECT b.city_slug AS city, i.tone, COUNT(*) AS n FROM inspections i JOIN businesses b ON b.id = i.business_id
-      WHERE i.date >= ? AND i.date < ? GROUP BY b.city_slug, i.tone`).bind(from, to),
+  const [outcomes, shut] = await db.batch([
+    db.prepare(`SELECT b.city_slug AS city, ${outcomeSql('i.disposition')} AS outcome, COUNT(*) AS n FROM inspections i JOIN businesses b ON b.id = i.business_id
+      WHERE i.date >= ? AND i.date < ? GROUP BY b.city_slug, outcome`).bind(from, to),
     // Businesses ordered closed, each counted once (rechecks of the same closure are separate visits, not new closures).
     db.prepare(`SELECT b.city_slug AS city, COUNT(DISTINCT i.business_id) AS n FROM inspections i JOIN businesses b ON b.id = i.business_id
       WHERE i.date >= ? AND i.date < ? AND ${closedSql('i.disposition')} GROUP BY b.city_slug`).bind(from, to),
   ]);
-  const blank = () => ({ ok: 0, warn: 0, alert: 0, total: 0, closed: 0 });
+  const blank = () => ({ passed: 0, flagged: 0, closedVisits: 0, total: 0, closed: 0 });
   const byCity: Record<string, ReturnType<typeof blank>> = {};
   const all = blank();
-  for (const r of tones.results as { city: string | null; tone: string; n: number }[]) {
-    const t = (r.tone === 'ok' || r.tone === 'warn' || r.tone === 'alert') ? r.tone : null;
+  const KEY = { passed: 'passed', flagged: 'flagged', closed: 'closedVisits' } as const;
+  for (const r of outcomes.results as { city: string | null; outcome: string; n: number }[]) {
+    const k = KEY[r.outcome as keyof typeof KEY] ?? null;
     const c = (byCity[r.city ?? ''] ??= blank());
     c.total += r.n; all.total += r.n;
-    if (t) { c[t] += r.n; all[t] += r.n; }
+    if (k) { c[k] += r.n; all[k] += r.n; }
   }
   for (const r of shut.results as { city: string | null; n: number }[]) { (byCity[r.city ?? ''] ??= blank()).closed += r.n; all.closed += r.n; }
   return { all, byCity };
@@ -40,7 +45,7 @@ export async function weeklyItems(db: D1Database, site: string): Promise<DigestI
   const items: DigestItem[] = [];
   if (insp.all.total) {
     items.push({ guid: `inspections-${to}`, kind: 'inspections', link: `${site}/inspections`, image: `${site}/og.png`, pubDate: now.toUTCString(),
-      title: `Restaurant inspections this week: ${insp.all.ok.toLocaleString()} passed, ${insp.all.warn.toLocaleString()} warnings, ${insp.all.closed.toLocaleString()} ordered closed`,
+      title: `Restaurant inspections this week: ${insp.all.passed.toLocaleString()} passed, ${insp.all.flagged.toLocaleString()} warnings, ${insp.all.closed.toLocaleString()} ordered closed`,
       description: `Florida inspectors visited ${insp.all.total.toLocaleString()} Broward food businesses in the last seven days. See which ones got warnings or were ordered closed, explained in plain words.` });
   }
   const { results: ev } = await db.prepare(`SELECT i.*, c.name AS city_name FROM city_items i JOIN cities c ON c.slug = i.city_slug WHERE i.kind = 'event'

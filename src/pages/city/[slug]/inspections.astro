@@ -7,7 +7,7 @@ import Status from '../../../components/Status.astro';
 import Subscribe from '../../../components/Subscribe.astro';
 import { cityRow } from '../../../lib/db';
 import { env, fmtDate } from '../../../lib/util';
-import { closedSql, plainInspectionType, SPOTLESS_SQL, type Tone } from '../../../lib/shared';
+import { closedSql, plainInspectionType, SPOTLESS_SQL, outcomeSql, countOutcomes, passRate, type Tone } from '../../../lib/shared';
 
 const e = env(Astro.locals);
 const db = e.DB;
@@ -18,15 +18,17 @@ const site = e.SITE_URL.replace(/\/$/, '');
 const d = (days: number) => new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
 const since90 = d(90), since365 = d(365);
 type Row = { id: number; business_id: number; date: string; disposition: string; tone: Tone; type: string | null; high_priority: number | null; total_violations: number | null; name: string; slug: string };
-const [tonesQ, countyQ, flaggedQ, closedQ, passedQ, latestQ, spotlessQ] = await db.batch([
-  db.prepare(`SELECT i.tone, COUNT(*) AS n, COUNT(DISTINCT i.business_id) AS biz FROM inspections i JOIN businesses b ON b.id = i.business_id WHERE b.city_slug = ? AND i.date >= ? GROUP BY i.tone`).bind(slug, since90),
-  db.prepare(`SELECT tone, COUNT(*) AS n FROM inspections WHERE date >= ? GROUP BY tone`).bind(since90),
+// Every count on this page is by how the visit ended (outcomeSql), never by the colour of its badge.
+const OUT = outcomeSql('i.disposition');
+const [outcomesQ, countyQ, flaggedQ, closedQ, passedQ, latestQ, spotlessQ] = await db.batch([
+  db.prepare(`SELECT ${OUT} AS outcome, COUNT(*) AS n FROM inspections i JOIN businesses b ON b.id = i.business_id WHERE b.city_slug = ? AND i.date >= ? GROUP BY outcome`).bind(slug, since90),
+  db.prepare(`SELECT ${OUT} AS outcome, COUNT(*) AS n FROM inspections i WHERE i.date >= ? GROUP BY outcome`).bind(since90),
   db.prepare(`SELECT i.*, b.name, b.slug FROM inspections i JOIN businesses b ON b.id = i.business_id
-    WHERE b.city_slug = ? AND i.date >= ? AND i.tone IN ('warn', 'alert') AND b.status IN ('active', 'inactive') ORDER BY i.date DESC, i.tone ASC, i.id DESC LIMIT 60`).bind(slug, since90),
+    WHERE b.city_slug = ? AND i.date >= ? AND ${OUT} IN ('flagged', 'closed') AND b.status IN ('active', 'inactive') ORDER BY i.date DESC, i.tone ASC, i.id DESC LIMIT 60`).bind(slug, since90),
   db.prepare(`SELECT i.*, b.name, b.slug FROM inspections i JOIN businesses b ON b.id = i.business_id
-    WHERE b.city_slug = ? AND i.date >= ? AND ${closedSql('i.disposition')} AND b.status IN ('active', 'inactive') ORDER BY i.date DESC, i.id DESC LIMIT 40`).bind(slug, since365),
+    WHERE b.city_slug = ? AND i.date >= ? AND ${closedSql('i.disposition')} AND b.status IN ('active', 'inactive') ORDER BY i.date DESC, i.id DESC LIMIT 200`).bind(slug, since365),
   db.prepare(`SELECT i.*, b.name, b.slug FROM inspections i JOIN businesses b ON b.id = i.business_id
-    WHERE b.city_slug = ? AND i.date >= ? AND i.tone = 'ok' AND b.status = 'active' ORDER BY i.date DESC, i.id DESC LIMIT 24`).bind(slug, since90),
+    WHERE b.city_slug = ? AND i.date >= ? AND ${OUT} = 'passed' AND b.status = 'active' ORDER BY i.date DESC, i.id DESC LIMIT 24`).bind(slug, since90),
   db.prepare(`SELECT MAX(i.date) AS latest FROM inspections i JOIN businesses b ON b.id = i.business_id WHERE b.city_slug = ?`).bind(slug),
   // Spotless: the business's most recent inspection was a routine one with zero violations, in the last 6 months.
   db.prepare(`SELECT i.*, b.name, b.slug FROM inspections i JOIN businesses b ON b.id = i.business_id
@@ -34,12 +36,11 @@ const [tonesQ, countyQ, flaggedQ, closedQ, passedQ, latestQ, spotlessQ] = await 
       AND i.date = (SELECT MAX(date) FROM inspections WHERE business_id = b.id)
     ORDER BY i.date DESC, b.name LIMIT 60`).bind(slug),
 ]);
-const sum = (rows: { n: number }[]) => rows.reduce((a, r) => a + r.n, 0);
-const tones = tonesQ.results as { tone: string; n: number; biz: number }[];
-const total = sum(tones), ok = tones.find((t) => t.tone === 'ok')?.n ?? 0, flaggedN = total - ok;
-const county = countyQ.results as { tone: string; n: number }[];
-const countyTotal = sum(county), countyOk = county.find((t) => t.tone === 'ok')?.n ?? 0;
-const pct = total ? Math.round((ok / total) * 100) : null, countyPct = countyTotal ? Math.round((countyOk / countyTotal) * 100) : null;
+const counts = countOutcomes(outcomesQ.results), county = countOutcomes(countyQ.results);
+// passed + flagged + shut (+ any with no result on record) = total. "Warnings and follow-ups" is the flagged ones only;
+// a visit that ended with the business closed is a closure, and a recheck the business passed is a pass.
+const total = counts.total, ok = counts.passed, flaggedN = counts.flagged, shutN = counts.closed;
+const pct = passRate(counts), countyPct = passRate(county);
 const flagged = flaggedQ.results as unknown as Row[];
 const passed = passedQ.results as unknown as Row[];
 const spotless = spotlessQ.results as unknown as Row[];
@@ -104,6 +105,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
           <div class="stat"><b>{flaggedN.toLocaleString()}</b><span>Warnings and follow-ups</span></div>
           <div class="stat"><b>{closed.length}</b><span>Businesses ordered closed, last 12 months</span></div>
         </div>
+        <p class="small muted" style="margin-top:10px">How the {total.toLocaleString()} visits ended: {ok.toLocaleString()} passed or had everything fixed on a recheck (a recheck that lets a closed business reopen counts here), {flaggedN.toLocaleString()} ended with a warning or a follow-up still open{shutN > 0 && <>, {shutN.toLocaleString()} ended with the business closed by state order</>}{counts.unknown > 0 && <>, {counts.unknown.toLocaleString()} have no result on record</>}.</p>
       </section>
     )}
 
@@ -122,7 +124,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
 
     {flagged.length > 0 && (
       <section id="warnings">
-        <div class="section-head"><h2>Warnings and follow-ups, last 90 days</h2></div>
+        <div class="section-head"><h2>{shutN > 0 ? 'Warnings, follow-ups and closures' : 'Warnings and follow-ups'}, last 90 days</h2></div>
         <div class="table-scroll cards-sm"><table>
           <thead><tr><th>Date</th><th>Business</th><th>Visit</th><th>Result</th></tr></thead>
           <tbody>{flagged.map((i) => (

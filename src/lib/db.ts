@@ -1,5 +1,5 @@
 import { subcatWhere, type Subcat } from './subcats';
-import { closedSql, type Tone } from './shared';
+import { closedSql, outcomeSql, countOutcomes, type Tone } from './shared';
 
 export interface Business {
   id: number; slug: string; name: string; category: string; subtype: string | null;
@@ -196,22 +196,24 @@ export async function cityStats(db: D1Database, city: string) {
   const [total, cats, insp, recent, closures] = await db.batch([
     db.prepare(`SELECT COUNT(*) AS n, SUM(claimed) AS claimed FROM businesses WHERE city_slug = ? AND status = 'active'`).bind(city),
     db.prepare(`SELECT category, COUNT(*) AS n FROM businesses WHERE city_slug = ? AND status = 'active' GROUP BY category ORDER BY n DESC`).bind(city),
-    db.prepare(`SELECT i.tone, COUNT(*) AS n FROM inspections i JOIN businesses b ON b.id = i.business_id
-      WHERE b.city_slug = ? AND i.date >= ? GROUP BY i.tone`).bind(city, since90),
+    db.prepare(`SELECT ${outcomeSql('i.disposition')} AS outcome, COUNT(*) AS n FROM inspections i JOIN businesses b ON b.id = i.business_id
+      WHERE b.city_slug = ? AND i.date >= ? GROUP BY outcome`).bind(city, since90),
     db.prepare(`SELECT i.*, b.name, b.slug, b.city FROM inspections i JOIN businesses b ON b.id = i.business_id
       WHERE b.city_slug = ? ORDER BY i.date DESC, i.id DESC LIMIT 8`).bind(city),
+    // Same test as the city's inspections page: a visit on which the state ordered the business closed (not a recheck of an earlier closure).
     db.prepare(`SELECT COUNT(DISTINCT i.business_id) AS n FROM inspections i JOIN businesses b ON b.id = i.business_id
-      WHERE b.city_slug = ? AND i.date >= ? AND i.disposition LIKE '%EMERGENCY ORDER%'`).bind(city, since365),
+      WHERE b.city_slug = ? AND i.date >= ? AND ${closedSql('i.disposition')} AND b.status IN ('active', 'inactive')`).bind(city, since365),
   ]);
   const t = total.results[0] as { n: number; claimed: number | null };
-  const tones = Object.fromEntries((insp.results as { tone: string; n: number }[]).map((r) => [r.tone, r.n]));
-  const inspected90 = Object.values(tones).reduce((a: number, b) => a + (b as number), 0);
+  // Counted by how each visit ended, not by badge colour (see inspectionOutcome in shared.ts).
+  const outcomes = countOutcomes(insp.results);
+  const inspected90 = outcomes.total;
   return {
     listings: t.n,
     claimed: t.claimed ?? 0,
     categories: cats.results as { category: string; n: number }[],
     inspected90,
-    tones: tones as Record<string, number>,
+    outcomes,
     recent: recent.results as unknown as Inspection[],
     closures365: (closures.results[0] as { n: number }).n,
   };
@@ -221,15 +223,16 @@ export async function recentFlagged(db: D1Database, days = 14, limit = 60) {
   const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
   const [rows, summary, shut] = await db.batch([
     db.prepare(`SELECT i.*, b.name, b.slug, b.city FROM inspections i JOIN businesses b ON b.id = i.business_id
-      WHERE i.date >= ? AND i.tone IN ('warn', 'alert') ORDER BY i.date DESC, i.tone ASC LIMIT ?`).bind(since, limit),
-    db.prepare(`SELECT tone, COUNT(*) AS n FROM inspections WHERE date >= ? GROUP BY tone`).bind(since),
+      WHERE i.date >= ? AND ${outcomeSql('i.disposition')} IN ('flagged', 'closed') ORDER BY i.date DESC, i.tone ASC LIMIT ?`).bind(since, limit),
+    db.prepare(`SELECT ${outcomeSql()} AS outcome, COUNT(*) AS n FROM inspections WHERE date >= ? GROUP BY outcome`).bind(since),
     db.prepare(`SELECT COUNT(DISTINCT business_id) AS n FROM inspections WHERE date >= ? AND ${closedSql()}`).bind(since),
   ]);
   return {
     since,
     closed: (shut.results[0] as { n: number } | undefined)?.n ?? 0,
     items: rows.results as unknown as Inspection[],
-    tones: Object.fromEntries((summary.results as { tone: string; n: number }[]).map((r) => [r.tone, r.n])) as Record<string, number>,
+    // By how each visit ended: passed, flagged (warning or open follow-up), closed (visits that ended with the business closed).
+    counts: countOutcomes(summary.results),
   };
 }
 
@@ -262,7 +265,7 @@ export async function lodgingReport(db: D1Database, days = 90, limit = 400) {
     const [rows, summary, places, clean, first] = await db.batch([
       db.prepare(`SELECT i.*, b.name, b.slug, b.city, b.subtype FROM lodging_inspections i JOIN businesses b ON b.id = i.business_id
         WHERE ${live} AND i.date >= ? ORDER BY i.date DESC, i.id DESC LIMIT ?`).bind(since, limit),
-      db.prepare(`SELECT i.tone, COUNT(*) AS n FROM lodging_inspections i JOIN businesses b ON b.id = i.business_id WHERE ${live} AND i.date >= ? GROUP BY i.tone`).bind(since365),
+      db.prepare(`SELECT ${outcomeSql('i.disposition')} AS outcome, COUNT(*) AS n FROM lodging_inspections i JOIN businesses b ON b.id = i.business_id WHERE ${live} AND i.date >= ? GROUP BY outcome`).bind(since365),
       db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(b.last_inspection_date >= ?), 0) AS inspected, COALESCE(SUM(b.seats), 0) AS units FROM businesses b WHERE ${live}`).bind(since365),
       db.prepare(`SELECT COUNT(*) AS n FROM lodging_inspections i JOIN businesses b ON b.id = i.business_id WHERE ${live} AND i.date >= ? AND COALESCE(i.total_violations, -1) = 0
         AND UPPER(COALESCE(i.disposition, '')) LIKE '%NO FURTHER ACTION%'`).bind(since365),
@@ -272,7 +275,7 @@ export async function lodgingReport(db: D1Database, days = 90, limit = 400) {
     return {
       since, since365,
       items: rows.results as unknown as (Inspection & { subtype: string | null })[],
-      tones: Object.fromEntries((summary.results as { tone: string; n: number }[]).map((r) => [r.tone, r.n])) as Record<string, number>,
+      counts: countOutcomes(summary.results),
       places: Number(p.n ?? 0), inspected: Number(p.inspected ?? 0), units: Number(p.units ?? 0),
       clean: Number((clean.results[0] as { n: number } | undefined)?.n ?? 0),
       // The state file starts at the beginning of its fiscal year, so say where our records begin instead of implying a full year.

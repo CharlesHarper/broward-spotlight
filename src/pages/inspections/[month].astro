@@ -3,7 +3,7 @@ import Base from '../../layouts/Base.astro';
 import Status from '../../components/Status.astro';
 import Subscribe from '../../components/Subscribe.astro';
 import { env, fmtDate } from '../../lib/util';
-import { CITY_NAMES, closedSql, plainDisposition } from '../../lib/shared';
+import { CITY_NAMES, closedSql, outcomeSql, plainDisposition } from '../../lib/shared';
 
 // Monthly Broward restaurant inspection report: one page per month, written for readers and for reporters to cite.
 const e = env(Astro.locals);
@@ -19,14 +19,15 @@ const prev = new Date(Date.UTC(y, mo - 2, 1)).toISOString().slice(0, 7);
 const next = new Date(Date.UTC(y, mo, 1)).toISOString().slice(0, 7);
 const thisMonth = new Date().toISOString().slice(0, 7);
 const [tot, cities, closures, worst, months] = await db.batch([
-  db.prepare(`SELECT COUNT(*) AS n, SUM(tone = 'ok') AS ok, SUM(tone = 'warn') AS warn, SUM(tone = 'alert') AS alert, SUM(COALESCE(high_priority, 0)) AS hp, COUNT(DISTINCT business_id) AS places,
+  // ok / warn / alert below are counts by how each visit ENDED (passed / flagged / closed at the end of the visit), from outcomeSql; never by badge colour.
+  db.prepare(`SELECT COUNT(*) AS n, SUM(${outcomeSql()} = 'passed') AS ok, SUM(${outcomeSql()} = 'flagged') AS warn, SUM(${outcomeSql()} = 'closed') AS alert, SUM(COALESCE(high_priority, 0)) AS hp, COUNT(DISTINCT business_id) AS places,
       COUNT(DISTINCT CASE WHEN ${closedSql()} THEN business_id END) AS closed
     FROM inspections WHERE date >= ?1 AND date < ?2`).bind(from, to),
-  db.prepare(`SELECT b.city_slug AS city, COUNT(*) AS n, SUM(i.tone = 'ok') AS ok, SUM(i.tone = 'warn') AS warn, SUM(i.tone = 'alert') AS alert,
+  db.prepare(`SELECT b.city_slug AS city, COUNT(*) AS n, SUM(${outcomeSql('i.disposition')} = 'passed') AS ok, SUM(${outcomeSql('i.disposition')} = 'flagged') AS warn, SUM(${outcomeSql('i.disposition')} = 'closed') AS alert,
       COUNT(DISTINCT CASE WHEN ${closedSql('i.disposition')} THEN i.business_id END) AS closed
     FROM inspections i JOIN businesses b ON b.id = i.business_id WHERE i.date >= ?1 AND i.date < ?2 AND b.city_slug IS NOT NULL GROUP BY b.city_slug ORDER BY n DESC`).bind(from, to),
   db.prepare(`SELECT i.date, i.disposition, i.tone, i.high_priority, b.name, b.slug, b.city_slug FROM inspections i JOIN businesses b ON b.id = i.business_id
-    WHERE i.date >= ?1 AND i.date < ?2 AND i.tone = 'alert' ORDER BY i.date DESC LIMIT 100`).bind(from, to),
+    WHERE i.date >= ?1 AND i.date < ?2 AND ${outcomeSql('i.disposition')} = 'closed' ORDER BY i.date DESC LIMIT 100`).bind(from, to),
   db.prepare(`SELECT i.date, i.disposition, i.tone, i.high_priority, i.total_violations, b.name, b.slug, b.city_slug FROM inspections i JOIN businesses b ON b.id = i.business_id
     WHERE i.date >= ?1 AND i.date < ?2 AND i.high_priority IS NOT NULL ORDER BY i.high_priority DESC, i.total_violations DESC LIMIT 10`).bind(from, to),
   db.prepare(`SELECT substr(date, 1, 7) AS m, COUNT(*) AS n FROM inspections WHERE date >= date('now', '-15 months') GROUP BY m HAVING n >= 50 ORDER BY m DESC`),

@@ -13,8 +13,9 @@ const r = await lodgingReport(e.DB, 90, 400);
 // Nothing imported yet: don't serve an empty report to people or search engines.
 if (!r || !r.places) return Astro.rewrite('/404');
 const site = e.SITE_URL.replace(/\/$/, '');
-const total = Object.values(r.tones).reduce((a, b) => a + b, 0);
-const ok = r.tones.ok ?? 0, flagged = (r.tones.warn ?? 0) + (r.tones.alert ?? 0);
+// Counted by how each visit ended (see inspectionOutcome), never by the colour of a badge.
+const total = r.counts.total;
+const ok = r.counts.passed, flagged = r.counts.flagged + r.counts.closed;
 const byDate = new Map<string, typeof r.items>();
 for (const i of r.items) byDate.set(i.date, [...(byDate.get(i.date) ?? []), i]);
 const latestDate = r.items[0]?.date ?? null;

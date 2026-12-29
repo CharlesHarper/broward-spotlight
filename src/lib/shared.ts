@@ -82,7 +82,11 @@ export function titleCase(s: string): string {
 }
 
 export type Tone = 'ok' | 'warn' | 'alert' | 'neutral';
-/** Tone for an inspection disposition. The words shown are always the state's own. */
+/**
+ * The COLOUR of an inspection's badge, and nothing else. Never count with it: a recheck that lets a closed business
+ * reopen is shown amber (a reminder that the place was just closed) but it is a passed inspection. Every number the site
+ * publishes is counted with `inspectionOutcome` / `outcomeSql` below.
+ */
 export function dispositionTone(disposition: string | null | undefined): Tone {
   const d = (disposition ?? '').toUpperCase();
   if (!d) return 'neutral';
@@ -99,6 +103,53 @@ export function dispositionTone(disposition: string | null | undefined): Tone {
   if (d.includes('NO FURTHER ACTION') || d.includes('COMPLIED')) return 'ok';
   return 'neutral';
 }
+
+/**
+ * How an inspection visit ENDED. This is the one definition behind every statistic on the site (city pages, the county
+ * and monthly reports, the weekly email, social posts), so the numbers can't drift apart or follow a badge colour.
+ *   passed   nothing left outstanding: no further action, or every problem fixed on the follow-up visit. That includes
+ *            the recheck that lets a business reopen after a closure ("Emergency Order Callback Complied").
+ *   flagged  something still outstanding: a warning, more time given, not fixed yet, a state case recommended.
+ *   closed   the business was closed by state order when the visit ended (ordered closed, or still closed at a recheck).
+ *   unknown  no result on record, or wording that isn't recognised (counted in totals, in none of the three above).
+ * `outcomeSql` is the same rule for the database; the test suite checks the two agree on every wording the state uses.
+ */
+export type Outcome = 'passed' | 'flagged' | 'closed' | 'unknown';
+export function inspectionOutcome(disposition: string | null | undefined): Outcome {
+  const d = (disposition ?? '').toUpperCase().replace(/\s+/g, ' ').trim();
+  if (!d) return 'unknown';
+  const notComplied = d.includes('NOT COMPLIED');
+  const complied = d.includes('COMPLIED') && !notComplied;
+  if (d.includes('EMERGENCY ORDER') || d.includes('EMERGENCY CLOSURE')) return complied ? 'passed' : 'closed';
+  if (notComplied) return 'flagged';
+  if (d.includes('WARNING') || d.includes('ADMINISTRATIVE COMPLAINT') || d.includes('TIME EXTENSION') || d.includes('CALLBACK') || d.includes('CALL BACK')) return complied ? 'passed' : 'flagged';
+  if (d.includes('NO FURTHER ACTION') || complied) return 'passed';
+  return 'unknown';
+}
+/** `inspectionOutcome` as a SQL expression over a disposition column. Use it in SELECT, WHERE and GROUP BY. */
+export const outcomeSql = (col = 'disposition') => {
+  const u = `UPPER(COALESCE(${col}, ''))`;
+  const complied = `(${u} LIKE '%COMPLIED%' AND ${u} NOT LIKE '%NOT COMPLIED%')`;
+  return `(CASE WHEN TRIM(${u}) = '' THEN 'unknown'
+    WHEN ${u} LIKE '%EMERGENCY ORDER%' OR ${u} LIKE '%EMERGENCY CLOSURE%' THEN CASE WHEN ${complied} THEN 'passed' ELSE 'closed' END
+    WHEN ${u} LIKE '%NOT COMPLIED%' THEN 'flagged'
+    WHEN ${u} LIKE '%WARNING%' OR ${u} LIKE '%ADMINISTRATIVE COMPLAINT%' OR ${u} LIKE '%TIME EXTENSION%' OR ${u} LIKE '%CALLBACK%' OR ${u} LIKE '%CALL BACK%' THEN CASE WHEN ${complied} THEN 'passed' ELSE 'flagged' END
+    WHEN ${u} LIKE '%NO FURTHER ACTION%' OR ${complied} THEN 'passed'
+    ELSE 'unknown' END)`;
+};
+export interface OutcomeCounts { total: number; passed: number; flagged: number; closed: number; unknown: number }
+/** Adds up rows of `SELECT <outcomeSql> AS outcome, COUNT(*) AS n ... GROUP BY outcome`. `closed` here counts VISITS that ended with the business closed, not businesses. */
+export function countOutcomes(rows: readonly unknown[]): OutcomeCounts {
+  const c: OutcomeCounts = { total: 0, passed: 0, flagged: 0, closed: 0, unknown: 0 };
+  for (const r of rows as { outcome: string | null; n: number }[]) {
+    const n = Number(r.n) || 0;
+    const k = (r.outcome === 'passed' || r.outcome === 'flagged' || r.outcome === 'closed' ? r.outcome : 'unknown') as Outcome;
+    c[k] += n; c.total += n;
+  }
+  return c;
+}
+/** Share of visits that passed, as a whole percent of ALL visits in the period; null when there were none. */
+export const passRate = (c: OutcomeCounts): number | null => (c.total ? Math.round((c.passed / c.total) * 100) : null);
 
 /**
  * Plain-English meaning of a state inspection result. `short` is a few words for badges,
