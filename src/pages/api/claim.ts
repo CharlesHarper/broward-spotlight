@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { env, str, isEmail, looksLikeBot } from '../../lib/util';
 import { applyClaim, decideClaim, ensureAutopilot, CLAIM_COLS, WRONG_NUMBER, type ClaimBiz } from '../../lib/autopilot';
+import { subscribe } from '../../lib/newsletter';
 
 // Every claim is decided right here, with nobody in the loop (see lib/autopilot.ts):
 //   verified     the inbox belongs to the business            -> owner with the Verified badge
@@ -27,6 +28,9 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
   const row = await e.DB.prepare(`INSERT INTO claims (business_id, name, role, email, phone, note, domain_match, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending') RETURNING id`)
     .bind(b.id, name, role, email, phone, note, domainMatch).first<{ id: number }>();
   if (row) await applyClaim(e, row.id, b, { name, email }, v);
+  // Only when the person ticked the box for the weekly email (it starts unticked). Like every other sign-up, the address
+  // is on the list only after they press Confirm in the email it gets. The row keeps when they asked and when they confirmed.
+  if (f.get('weekly')) await subscribe(e, email, null, 'owner-claim').catch(() => {});
   // Couldn't be confirmed, and this listing can be confirmed with the county receipt number: straight back to the form with
   // that one field asked for, instead of a notice on the listing and a link to find. (Nothing personal goes in the address.)
   if (v.outcome === 'unconfirmed' && b.btr_account && !/another person already manages|can't receive mail|too many/.test(v.why))

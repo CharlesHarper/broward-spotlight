@@ -25,15 +25,18 @@ const signupEvent = (email: string, city: string | null, source: string | null) 
  */
 export async function subscribe(e: Env, email: string, city: string | null, source: string): Promise<'on' | 'pending'> {
   await ensureSubscribers(e.DB);
-  const before = await e.DB.prepare(`SELECT pending, city_slug, confirm_sends,
+  const before = await e.DB.prepare(`SELECT pending, city_slug, confirm_sends, confirmed_at,
       (confirm_sent_at IS NOT NULL AND confirm_sent_at > datetime('now', '-10 minutes')) AS just_sent,
       (confirm_sent_at IS NULL OR confirm_sent_at < datetime('now', '-1 day')) AS day_old
-    FROM subscribers WHERE email = ?`).bind(email).first<{ pending: number; city_slug: string | null; confirm_sends: number; just_sent: number; day_old: number }>();
+    FROM subscribers WHERE email = ?`).bind(email).first<{ pending: number; city_slug: string | null; confirm_sends: number; confirmed_at: string | null; just_sent: number; day_old: number }>();
   if (before && !before.pending) {
-    // Already on the list. A newly picked city is passed on; otherwise there is nothing to do.
+    // Already on the list. A newly picked city is saved; otherwise there is nothing to do.
+    // HighLevel only hears about it for people who confirmed by email: there, every newsletter_signup event also adds
+    // the tag newsletter-confirmed, which is the list issues are sent to. Sign-ups from before the confirm step
+    // never confirmed, so they must not pick that tag up this way.
     if (city && city !== before.city_slug) {
       await e.DB.prepare(`UPDATE subscribers SET city_slug = ? WHERE email = ?`).bind(city, email).run();
-      await ghl(e, 'newsletter_signup', signupEvent(email, city, source));
+      if (before.confirmed_at) await ghl(e, 'newsletter_signup', signupEvent(email, city, source));
     }
     return 'on';
   }
