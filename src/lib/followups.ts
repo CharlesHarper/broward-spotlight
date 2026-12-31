@@ -44,7 +44,7 @@ export const STATE_WORDS: Record<FollowState, string> = {
 const ready = new WeakSet<object>();
 export async function ensureFollowups(db: D1Database) {
   if (ready.has(db)) return;
-  for (const col of ['fu_count INTEGER NOT NULL DEFAULT 0', 'fu_last_at TEXT', 'fu_log TEXT', 'fu_stop TEXT', 'fu_hl INTEGER', 'sent_kind TEXT', 'wants_at TEXT', 'wants_phone TEXT', 'replied_at TEXT', 'bounced_at TEXT'])
+  for (const col of ['fu_count INTEGER NOT NULL DEFAULT 0', 'fu_last_at TEXT', 'fu_log TEXT', 'fu_stop TEXT', 'fu_hl INTEGER', 'sent_kind TEXT', 'wants_at TEXT', 'wants_phone TEXT', 'replied_at TEXT', 'bounced_at TEXT', 'concept TEXT'])
     await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN ${col}`).run().catch(() => {});
   await ensureActivity(db);
   await ensurePreviewLeads(db);
@@ -131,7 +131,9 @@ function pick<T>(seed: number, slot: number, options: T[]): T {
 }
 
 export interface FollowCopy { subject: string; preheader: string; p1: string; p2: string; close: string; variant: string; list?: string[] }
-export interface CopyInput { step: number; state: FollowState; kind: FollowKind; name: string; host: string | null; issues: string[]; hasPhone: boolean; leadOn: boolean; parked?: boolean; seed?: number }
+export interface CopyInput { step: number; state: FollowState; kind: FollowKind; name: string; host: string | null; issues: string[]; hasPhone: boolean; leadOn: boolean; parked?: boolean; seed?: number;
+  /** A hand-built concept for a place with no website (lib/concepts.ts): nothing may mention "your current site" or their own photos. */
+  concept?: boolean }
 
 /**
  * The words of one follow-up. Pure: same input, same email. Every claim in it comes from something on file.
@@ -158,6 +160,7 @@ export function followCopy(i: CopyInput): FollowCopy {
     return make('down-3', `last one about ${host}`,
       `Last one from me. When I checked just now ${host} was still ${now}, so I wanted to flag it one more time. If you've already got somebody on it, ignore me. If not, here's what I'd put up:`, 'Should I leave it with you?');
   }
+  if (i.concept) return conceptFollowCopy(i, re, make);
   // The problems worth naming, biggest first. "No tap-to-call" is only raised when the concept can actually show their number.
   const ranked = i.issues.filter((k) => FIXED[k] && ISSUES[k] && k !== 'none' && (k !== 'no_call' || i.hasPhone)).sort((a, b) => ISSUES[b].weight - ISSUES[a].weight);
   const [i1, i2] = ranked;
@@ -217,6 +220,41 @@ export function followCopy(i: CopyInput): FollowCopy {
       ]), ask);
 }
 
+/**
+ * Follow-ups for a hand-built concept: a place that is new or about to open, with no website. The concept was designed by
+ * hand, its menu, hours and photos are stand-ins, and its form is a demo, so nothing here says "your current site", "your
+ * own photos" or "the form works". The last note is the shared one: it only says the mockup is still up.
+ */
+function conceptFollowCopy(i: CopyInput, re: string, make: (variant: string, subject: string, p1: string, close: string) => FollowCopy): FollowCopy {
+  const { step, name } = i;
+  const seed = i.seed ?? 0;
+  if (step >= 3) return followCopy({ ...i, concept: false, issues: [] });
+  if (step === 1) {
+    if (i.state === 'reached') return make('c-reached-1', re,
+      `If you tried to email me from the ${name} mockup and it didn't go through, replying here gets me directly. It's still up:`, 'What can I answer for you?');
+    if (i.state === 'read' || i.state === 'tried') return make('c-read-1', re,
+      `If you got a chance to go through the ${name} mockup, here's how it works if you want it: you send me the real menu, hours and photos, I finish it, hook up your domain, host it and keep it updated. $97 a month, nothing upfront. Still here:`, 'Any questions I can answer?');
+    if (i.state === 'glanced') return make('c-glanced-1', re,
+      `In case you only skimmed the mockup I sent for ${name}: the menu, hours and photos on it are placeholders until you send me the real ones, and the look is easy to change. Here it is again:`, "Anything you'd change?");
+    const [p1, close] = pick(seed, 4, [
+      [`Bumping this in case it got buried. Here's that site I mocked up for ${name}:`, "Easy to change anything on it. Colors, wording, whatever. Anything you'd want different?"],
+      [`Floating this back up in case it slid down your inbox. Here's the site I mocked up for ${name}:`, 'Worth 20 seconds?'],
+      [`Not sure my first note made it to you, so here's the site I mocked up for ${name} again:`, 'If something on it looks off, I can change it. Want me to?'],
+    ]);
+    return make('c-unseen-1', re, p1, close);
+  }
+  if (i.state === 'read' || i.state === 'tried' || i.state === 'reached') return make('c-read-2', re, pick(seed, 5, [
+    `Quick one. Anything on the ${name} mockup you'd want different? Colors, wording, what goes on the menu, all easy to change before it goes live:`,
+    `Quick question on the ${name} mockup: anything you'd change? Colors, wording, what goes on the menu. All easy before it goes live:`,
+  ]), "What's the first thing you'd fix?");
+  if (i.state === 'glanced') return make('c-glanced-2', re,
+    `One more thing on the ${name} mockup: nothing on it is locked in. Send me your real menu and hours and I'll swap them in before you decide anything:`, 'Want me to?');
+  return make('c-unseen-2', re, pick(seed, 6, [
+    `Me again. Still have that site I mocked up for ${name}. If you're buried in getting the place ready, tell me when would be better and I'll check back then:`,
+    `Quick follow-up. The site I mocked up for ${name} is still sitting here. If now's a bad time, tell me when to check back:`,
+  ]), pick(seed, 7, ['Worth a minute?', 'Want to take a look?']));
+}
+
 /** The numbered last note as one paragraph, for when the email it goes into has no separate lines for the three answers. */
 export function inlineList(c: FollowCopy): string {
   if (!c.list?.length) return c.p1;
@@ -242,7 +280,7 @@ const CANDIDATES = `SELECT h.*, b.name, b.slug, b.city_slug, b.category, b.subty
     (SELECT COALESCE(SUM(l.delivered), 0) FROM preview_leads l WHERE l.business_id = h.business_id) AS lead_count
   FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
   WHERE h.sent_at IS NOT NULL AND h.sent_at >= datetime('now', '-${MAX_AGE_DAYS} days') AND h.sent_at <= datetime('now', '-${FOLLOW_DAYS[0]} days')
-    AND h.fu_stop IS NULL AND h.wants_at IS NULL AND b.status = 'active' AND h.email IS NOT NULL AND h.token IS NOT NULL
+    AND h.fu_stop IS NULL AND h.wants_at IS NULL AND (b.status = 'active' OR h.concept IS NOT NULL) AND h.email IS NOT NULL AND h.token IS NOT NULL
     AND (COALESCE(h.fu_hl, 1) + COALESCE(h.fu_count, 0)) < ${FOLLOW_DAYS.length}
     AND (h.fu_last_at IS NULL OR h.fu_last_at <= datetime('now', '-${MIN_GAP_DAYS} days'))
   ORDER BY (COALESCE(h.act_visits, 0) > 0) DESC, COALESCE(h.act_secs, 0) DESC, h.sent_at DESC LIMIT ?`;
@@ -260,7 +298,7 @@ function kindOnFile(r: Record<string, any>): FollowKind | null {
 
 function copyFor(r: Record<string, any>, step: number, kind: FollowKind, leadOn: boolean, issues: string[]) {
   const state = followState(r);
-  return { state, copy: followCopy({ step, state, kind, name: displayName(r.name), host: hostOf(r.final_url ?? r.website), issues, hasPhone: !!(r.phone || r.site_phone), leadOn, parked: issues.includes('parked'), seed: Number(r.business_id) || 0 }) };
+  return { state, copy: followCopy({ step, state, kind, name: displayName(r.name), host: hostOf(r.final_url ?? r.website), issues, hasPhone: !!(r.phone || r.site_phone), leadOn, parked: issues.includes('parked'), seed: Number(r.business_id) || 0, concept: !!r.concept && kind === 'preview' }) };
 }
 
 export interface PlannedFollowup { business_id: number; name: string; city: string; sent_at: string; step: number; state: FollowState; kind: FollowKind; subject: string; body: string; due: boolean; dueAt: number }

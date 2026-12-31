@@ -87,7 +87,9 @@ export function previewProblems(row: { site_status: string; website: string | nu
 }
 
 /** The same check for a prospect row as stored (used before sending and when showing the preview). */
-export function previewProblemsFor(r: { site_status: string; website: string | null; site_data: string | null; category: string; subtype: string | null; name: string; city_slug: string | null }) {
+export function previewProblemsFor(r: { site_status: string; website: string | null; site_data: string | null; category: string; subtype: string | null; name: string; city_slug: string | null; concept?: string | null }) {
+  // A hand-built concept (lib/concepts.ts) was designed for this business by hand, so there is no website of theirs to judge it by.
+  if (r.concept) return [];
   const sd: SiteData | null = r.site_data ? JSON.parse(r.site_data) : null;
   const city = r.city_slug && r.city_slug !== 'unincorporated-broward' ? CITY_NAMES[r.city_slug] : 'Broward County';
   return previewProblems(r, sd, previewServices(sd, tradeDefaults(r.category, r.subtype, r.name), city, r.name));
@@ -140,6 +142,21 @@ export function outreachCopy(kind: 'preview' | 'site_down', name: string, parked
     close: "If it's back up by the time you read this, ignore me. If not, I can get a working site live for you.",
     followup: `Just floating this back up. Here's what I saw when I checked the website for ${name}:`,
     followup_close: 'Is the website something you still want up and running? Happy to help if so.',
+  };
+}
+
+/**
+ * The same sentences for a hand-built concept (lib/concepts.ts): a place that is new or about to open and has no website.
+ * They fill the same email in HighLevel ("I was looking up [name] and noticed [problem]. [offer] [link] [close]"), and
+ * say only what is true of every one of them: the place is new, no website turned up, and the menu, hours and photos on
+ * the concept are stand-ins.
+ */
+export function conceptCopy(city: string) {
+  return {
+    problem: `it's brand new in ${city}, with no website I could find`,
+    preheader: 'Designed you a free concept site, take a look',
+    offer: 'So I designed one for you. The menu, hours and photos on it are placeholders until you send me the real ones:',
+    close: 'Worth a look? If you like it, tap "Yes, I want this" on the page and I\'ll finish it with your real details.',
   };
 }
 
@@ -211,12 +228,16 @@ export async function sendPreview(env: Env, businessId: number): Promise<'sent' 
   const issues: string[] = JSON.parse(r.issues ?? '[]');
   const site = env.SITE_URL.replace(/\/$/, '');
   const own = await siteFollowsUp(db);
+  // A concept's follow-ups are worded for a place with no website, and only lib/followups.ts has those words. HighLevel's
+  // own fixed follow-up talks about "your site", so a concept is never sent while HighLevel would still send that one.
+  if (r.concept && !own) return 'failed';
+  const cityName = r.city_slug && CITY_NAMES[r.city_slug] ? CITY_NAMES[r.city_slug] : 'Broward';
   const ok = await hgsPost(db, 'hgs_preview', {
-    email, first_name: r.first_name ?? '', business_name: displayName(r.name), city: r.city_slug ? CITY_NAMES[r.city_slug] : 'Broward', category: categoryLabel(r.category),
+    email, first_name: r.first_name ?? '', business_name: displayName(r.name), city: cityName, category: categoryLabel(r.category),
     phone: r.phone ?? '', website: r.website ?? '', preview_url: `${site}/p/${r.token}`, problem: topPitch(issues),
     problems: issues.map((i) => ISSUES[i]?.label ?? i).join(', '), has_website: r.site_status === 'none' ? 'no' : 'yes', kind: 'preview',
-    ...outreachCopy('preview', displayName(r.name)), ...(own ? NO_BUILT_IN_FOLLOWUP : {}),
-    tags: ['hgs-preview', 'broward-prospect'],
+    ...outreachCopy('preview', displayName(r.name)), ...(r.concept ? conceptCopy(cityName === 'Broward' ? 'Broward County' : cityName) : {}), ...(own ? NO_BUILT_IN_FOLLOWUP : {}),
+    tags: r.concept ? ['hgs-preview', 'hgs-concept', 'broward-prospect'] : ['hgs-preview', 'broward-prospect'],
   });
   if (!ok) return 'failed';
   await db.prepare(`UPDATE hgs_prospects SET sent_at = datetime('now'), email = ?, sent_kind = 'preview', fu_hl = ? WHERE business_id = ?`).bind(email, own ? 0 : 1, businessId).run();

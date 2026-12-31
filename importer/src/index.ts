@@ -36,6 +36,7 @@ import { sweepQueues, announceUpdates } from '../../src/lib/autopilot';
 import { queueSocial } from '../../src/lib/social';
 import { hgsAutopilot } from '../../src/lib/hgspreview';
 import { runFollowups } from '../../src/lib/followups';
+import { conceptAutopilot } from '../../src/lib/concepts';
 import { importOpenings } from './openings';
 
 const BATCH = 80;
@@ -544,6 +545,11 @@ async function routine(env: Env) {
     const a = await hgsAutopilot(env, 4);
     if (a.read) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('hgs-autopilot', datetime('now'), datetime('now'), ?, ?, ?)`).bind(a.read, a.kept, a.note.slice(0, 500)).run();
   } catch (e) { console.log('hgs autopilot failed', String(e)); }
+  // Hand-built concept sites for new food businesses: weekday mornings, a few first emails a day (only when switched on in admin).
+  try {
+    const c = await conceptAutopilot(env, 2);
+    if (c.read) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('hgs-concepts', datetime('now'), datetime('now'), ?, ?, ?)`).bind(c.read, c.kept, c.note.slice(0, 400)).run();
+  } catch (e) { console.log('hgs concepts failed', String(e)); }
   // Follow-ups to preview recipients, written for what each one did with their preview (only when switched on in admin).
   try {
     const f = await runFollowups(env, 5);

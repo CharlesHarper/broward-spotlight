@@ -7,6 +7,7 @@ import { ensurePreviewLeads, leadEmailOn } from '../../lib/previewlive';
 import { autoSettings, autoStatus, AUTO_MIN_SCORE, previewProblems, previewServices, tradeDefaults } from '../../lib/hgspreview';
 import { ensureActivity, activityOf, describeActivity, engagement, rejudgeOnce } from '../../lib/previewact';
 import { ensureFollowups, followSettings, planFollowups, STATE_WORDS, FOLLOW_DAYS } from '../../lib/followups';
+import { seedConcepts, conceptRows, conceptSettings } from '../../lib/concepts';
 
 // Harper Growth Systems prospects found from Broward Spotlight listings.
 const e = env(Astro.locals);
@@ -65,6 +66,11 @@ const fuToday = (await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE
 const fuStopped = (await db.prepare(`SELECT h.business_id, b.name, h.fu_stop FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE h.fu_stop IS NOT NULL AND h.sent_at >= datetime('now', '-30 days') ORDER BY h.sent_at DESC LIMIT 12`).all<any>().catch(() => ({ results: [] as any[] }))).results;
 const fuStates = fuPlan.reduce((m, x) => { m[x.state] = (m[x.state] ?? 0) + 1; return m; }, {} as Record<string, number>);
 const auto = await autoSettings(db);
+// Hand-built concept sites for new food businesses (lib/concepts.ts): put in the list once, then shown with where each stands.
+await seedConcepts(db).catch((err) => console.log('concept seed failed', String(err)));
+const concepts = await conceptRows(db).catch(() => []);
+const conceptSet = await conceptSettings(db);
+const conceptToday = concepts.filter((c) => c.sent_at && Date.parse(c.sent_at.replace(' ', 'T') + 'Z') > Date.now() - 14 * 3600e3).length;
 const autoNow = await autoStatus(db).catch(() => null);
 // The warmest prospects: said yes, then anyone a real person looked at (see lib/previewact.ts), then previews whose link was
 // opened more than once. A phone call lands better than a second email.
@@ -201,6 +207,29 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
           <label class="field"><span>Webhook URL</span><input name="url" type="url" required placeholder="https://services.leadconnectorhq.com/hooks/…" /></label>
           <button class="btn btn-sm">Save</button>
         </form>
+      )}
+      {concepts.length > 0 && (
+        <section class="panel stack" id="concepts">
+          <h2 style="font-size:20px;margin:0">New food businesses: hand-built sites ({concepts.length})</h2>
+          <p class="small muted" style="margin:0;max-width:80ch">Places that are new or about to open and have no website, so each got a site designed by hand. They use the same private links, visit tracking, "Yes, I want this" alert, follow-ups and stop rules as your other previews. Opening a link from here never counts as a visit.</p>
+          <form method="post" action="/api/admin/hgs" class="row-actions" style="justify-content:space-between;flex-wrap:wrap;gap:10px">
+            <input type="hidden" name="action" value="concepts" />
+            <p class="small" style="margin:0"><strong>First emails for these are {conceptSet.on ? 'ON' : 'OFF'}.</strong> {conceptSet.on ? `Sent today: ${conceptToday} of ${conceptSet.per_day}. Weekdays, 9 to noon.` : 'Nothing is sent to them until you turn this on.'} {concepts.filter((c) => !c.sent_at && !c.skip && c.email).length} waiting, {concepts.filter((c) => c.sent_at).length} sent.</p>
+            <span class="row" style="gap:8px"><label class="small">Per day <input name="per_day" type="number" min="1" max="10" value={conceptSet.per_day} style="width:64px" /></label><button class="btn btn-sm" name="on" value={conceptSet.on ? '0' : '1'}>{conceptSet.on ? 'Turn off' : 'Turn on'}</button></span>
+          </form>
+          <div class="table-scroll"><table>
+            <thead><tr><th>Business</th><th>Email on the state record</th><th>Site</th><th>Where it stands</th><th></th></tr></thead>
+            <tbody>{concepts.map((c) => (
+              <tr>
+                <td><strong>{c.name}</strong><br /><small class="muted">{CITY_NAMES[c.city_slug] ?? ''}</small></td>
+                <td><small>{c.email ?? 'none that is theirs alone'}</small></td>
+                <td><small><a href={`${site}/p/${c.token}?me=1`} target="_blank">open</a></small></td>
+                <td><small>{c.sent_at ? `Sent ${c.sent_at.slice(0, 10)}` : c.skip ? 'Held back' : c.email ? 'Waiting' : 'No email, will not be sent'}{c.sent_at && ` · ${Math.max(0, (c.views ?? 0) - (c.act_scan_opens ?? 0))} link opens · ${c.act_visits ?? 0} real visits · ${c.fu_count ?? 0} follow-ups`}{c.wants_at && <b> · SAID YES</b>}{c.replied_at && <b> · replied</b>}{c.bounced_at && ' · bounced'}{c.fu_stop && ` · follow-ups stopped (${c.fu_stop})`}</small></td>
+                <td>{!c.sent_at && c.email && <form method="post" action="/api/admin/hgs" style="margin:0"><input type="hidden" name="action" value={c.skip ? 'concept_unskip' : 'concept_skip'} /><input type="hidden" name="id" value={c.business_id} /><button class="btn btn-sm" type="submit">{c.skip ? 'Put back' : 'Hold back'}</button></form>}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        </section>
       )}
       <nav class="chips">
         {[['new', 'To pick'], ['ready', 'Previews built'], ['sent', 'Sent'], ['skipped', 'Skipped']].map(([v, l]) => <a class="chip" href={`/admin/hgs?view=${v}`} aria-current={view === v ? 'page' : undefined}>{l}</a>)}

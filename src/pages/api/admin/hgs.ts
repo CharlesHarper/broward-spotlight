@@ -4,6 +4,7 @@ import { CITY_NAMES, categoryLabel } from '../../../lib/shared';
 import { ensureHgs, hgsPost, topPitch, ISSUES, cleanEmail } from '../../../lib/hgs';
 import { buildPreview, sendPreview, saveAutoSettings } from '../../../lib/hgspreview';
 import { ensureFollowups, followSettings, saveFollowSettings } from '../../../lib/followups';
+import { conceptSettings, saveConceptSettings, ensureConcepts } from '../../../lib/concepts';
 
 // One of every field any event sends, so HighLevel's trigger can offer them all when a step or condition is built.
 const SAMPLE = { email: 'sample.prospect@example.com', first_name: 'Sam', business_name: 'Sample Plumbing Co', city: 'Davie', category: 'Home services', phone: '9545550100',
@@ -43,6 +44,22 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     const per = Math.max(1, Math.min(40, Number(str(f.get('per_day'))) || 10));
     await saveAutoSettings(db, { on, per_day: per });
     return back(on ? `Autopilot on: up to ${per} previews each weekday morning.` : 'Autopilot off. Nothing will be sent on its own.');
+  }
+  // First emails for the hand-built concept sites (new food businesses, see lib/concepts.ts). A few each weekday morning.
+  if (action === 'concepts') {
+    await ensureConcepts(db);
+    const cur = await conceptSettings(db);
+    const on = f.get('on') === '1';
+    const per = Math.max(1, Math.min(10, Number(str(f.get('per_day'))) || cur.per_day));
+    if (on && !(await followSettings(db)).v2) return back('These can\'t be switched on while HighLevel still sends its own fixed follow-up: that one talks about "your site", and these places have none.');
+    await saveConceptSettings(db, { on, per_day: per });
+    return back(on ? `New food business emails on: up to ${per} each weekday morning.` : 'New food business emails off. Nothing will be sent on its own.');
+  }
+  if (action === 'concept_skip' || action === 'concept_unskip') {
+    await ensureConcepts(db);
+    const id = Number(str(f.get('id')));
+    if (id) await db.prepare(`UPDATE hgs_prospects SET skip = ? WHERE business_id = ? AND concept IS NOT NULL AND sent_at IS NULL`).bind(action === 'concept_skip' ? 1 : 0, id).run();
+    return back(action === 'concept_skip' ? 'Held back: that one will not be emailed.' : 'Back in line to be emailed.');
   }
   if (action === 'lead_email') {
     const on = f.get('on') === '1';

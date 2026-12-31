@@ -9,6 +9,7 @@ import { previewServices, tradeDefaults, previewProblemsFor, displayName } from 
 import { liveFor, maskEmail, leadEmailOn } from '../../lib/previewlive';
 import { trackerScript } from '../../lib/previewact';
 import { networkOf, openIsScanner } from '../../lib/visitor';
+import { conceptDirOk, conceptPage } from '../../lib/concepts';
 
 // A concept website for one prospect, made by Harper Growth Systems. Clearly labeled as a preview. The form and the chat work:
 // once the preview was sent to the business, a request lands in their own inbox (see lib/previewlive.ts).
@@ -34,6 +35,19 @@ if (!bot && r.sent_at && Astro.url.searchParams.get('me') !== '1') {
     await db.prepare(`UPDATE hgs_prospects SET views = views + 1, viewed_at = datetime('now') WHERE business_id = ?`).bind(r.business_id).run();
     if (due) await hgsPost(db, 'hgs_preview_viewed', { email: r.email ?? '', business_name: r.name, preview_url: Astro.url.toString().split('?')[0], views: r.views + 1 });
   }
+}
+
+// A hand-built concept for a place with no website yet (lib/concepts.ts): the page is a finished file, served under this
+// private link with the same visit tracking and the same "Yes, I want this" as a built preview.
+if (conceptDirOk(r.concept)) {
+  let page: string | null = null;
+  for (const path of [`/concept/${r.concept}/`, `/concept/${r.concept}/index.html`]) {
+    const file = await e.ASSETS.fetch(new URL(path, Astro.url)).catch(() => null);
+    if (file?.ok) page = conceptPage(await file.text(), t, displayName(r.name), Astro.url.searchParams.get('me') === '1');
+    if (page) break;
+  }
+  if (!page) return new Response('This preview is not available right now.', { status: 503, headers: { 'cache-control': 'no-store' } });
+  return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' } });
 }
 
 // Not enough of their own content to build something that looks like theirs: show a plain note instead of a template.
