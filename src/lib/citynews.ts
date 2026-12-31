@@ -160,16 +160,78 @@ export async function discoverFeeds(domain: string) {
  * Cities whose sites have no RSS. Each reader uses one public page the city already publishes:
  * Fort Lauderdale lists every news story in its sitemap; Coconut Creek shows upcoming events on its home page.
  */
-interface Extra { news: { title: string; url: string; published: string | null }[]; events: { title: string; url: string; starts: string; timeText: string | null }[] }
+interface Extra { news: { title: string; url: string; published: string | null }[]; events: { title: string; url: string; starts: string; timeText: string | null; ends?: string | null; location?: string | null }[] }
+/** How many event pages one run opens for times and places. The rest are filled in on later runs. */
+const DETAILS_PER_RUN = 8;
+/** "Jan 02" has no year: take the year that puts it closest to today (or, for the end of a range, the first one on or after its start). */
+function nearDay(s: string, today: string, notBefore?: string): string | null {
+  const m = s.toLowerCase().match(/([a-z]{3})[a-z]*\.?\s+(\d{1,2})/);
+  const mi = m ? MONTHS.findIndex((x) => x.startsWith(m[1])) : -1;
+  if (!m || mi < 0) return null;
+  const y = Number(today.slice(0, 4));
+  const all = [y - 1, y, y + 1].map((yy) => `${yy}-${String(mi + 1).padStart(2, '0')}-${m[2].padStart(2, '0')}`);
+  if (notBefore) return all.find((d) => d >= notBefore) ?? null;
+  const t = Date.parse(today + 'T12:00:00Z');
+  return all.sort((a, b) => Math.abs(Date.parse(a + 'T12:00:00Z') - t) - Math.abs(Date.parse(b + 'T12:00:00Z') - t))[0];
+}
 const slugTitle = (u: string) => decodeURIComponent(u.split('/').filter(Boolean).pop() ?? '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
-const EXTRA: Record<string, () => Promise<Extra>> = {
-  'fort-lauderdale': async () => {
+const EXTRA: Record<string, (known: Map<string, string>) => Promise<Extra>> = {
+  'fort-lauderdale': async (known) => {
     const xml = (await get('https://www.fortlauderdale.gov/sitemap.xml')) ?? '';
     const news = [...xml.matchAll(/<loc>([^<]+\/Residents\/City-News\/[^<\/]+)<\/loc>\s*<lastmod>([^<]+)<\/lastmod>/g)]
       .map((m) => ({ url: decode(m[1]), title: slugTitle(m[1]), published: m[2].slice(0, 19).replace('T', ' ') }))
       .filter((n) => n.title.length > 8)
       .sort((a, b) => b.published.localeCompare(a.published)).slice(0, 20);
-    return { news, events: [] };
+    // Events: the city's Event Calendar lists ten to a page with the date (board meetings there link elsewhere and are left out); each event's own page has the times and place.
+    const base = 'https://www.fortlauderdale.gov/Explore-FTL/Event-Calendar';
+    const events: Extra['events'] = [];
+    let opened = 0;
+    for (const page of [1, 2, 3]) {
+      const html = (await get(page === 1 ? base : `${base}?dlv_OC%20CL%20Public%20Events%20Listing=(pageindex=${page})`)) ?? '';
+      for (const m of html.matchAll(/<a href="(https:\/\/www\.fortlauderdale\.gov\/Explore-FTL\/Event-Calendar\/[^"?#]+)"\s*>\s*<h2 class="list-item-title">([\s\S]*?)<\/h2>[\s\S]*?part-date">(\d{1,2})<[\s\S]*?part-month">([A-Za-z]+)<[\s\S]*?part-year">(\d{4})</g)) {
+        const url = decode(m[1]), title = text(m[2]), date = day(`${m[4]} ${m[3]}, ${m[5]}`);
+        if (!title || !date || SKIP_EVENT.test(title) || events.some((e) => e.url === url)) continue;
+        if (known.get(url)?.slice(0, 10) === date) continue;             // already stored with its time and place
+        let ev: Extra['events'][number] = { title, url, starts: `${date} 00:00`, ends: `${date} 23:59`, timeText: null };
+        if (opened < DETAILS_PER_RUN) {
+          opened++;
+          const d = (await get(url)) ?? '';
+          const q = `['"]`;
+          const when = [...d.matchAll(new RegExp(`data-start-year=${q}(\\d{4})${q}\\s+data-start-month=${q}(\\d{2})${q}\\s+data-start-day=${q}(\\d{2})${q}\\s+data-end-year=${q}(\\d{4})${q}\\s+data-end-month=${q}(\\d{2})${q}\\s+data-end-day=${q}(\\d{2})${q}\\s+data-start-hour=${q}(\\d{1,2})${q}\\s+data-start-mins=${q}(\\d{2})${q}\\s+data-end-hour=${q}(\\d{1,2})${q}\\s+data-end-mins=${q}(\\d{2})${q}`, 'g'))]
+            .find((w) => `${w[1]}-${w[2]}-${w[3]}` === date);
+          if (when) {
+            const hm = (h: string, mi: string) => `${h.padStart(2, '0')}:${mi}`;
+            const ampm = (t: string) => `${Number(t.slice(0, 2)) % 12 || 12}:${t.slice(3)} ${Number(t.slice(0, 2)) < 12 ? 'AM' : 'PM'}`;
+            const t1 = hm(when[7], when[8]), t2 = hm(when[9], when[10]);
+            const allDay = t1 === '00:00' && (t2 === '00:00' || t2 === '23:59');
+            const place = text((d.match(/<h2 class="sub-title">Location<\/h2>([\s\S]*?)<\/div>/) ?? [])[1] ?? '').split('\n').map((x) => x.trim()).filter(Boolean).join('\n').slice(0, 300);
+            ev = { title, url, starts: `${date} ${allDay ? '00:00' : t1}`, ends: `${when[4]}-${when[5]}-${when[6]} ${allDay ? '23:59' : t2}`,
+              timeText: allDay ? null : `${ampm(t1)} - ${ampm(t2)}`, location: place || 'Fort Lauderdale, FL' };
+          }
+        }
+        events.push(ev);
+      }
+    }
+    return { news, events };
+  },
+  // Pompano Beach lists every event on one page: name, date (or a date range) and venue, no times.
+  'pompano-beach': async () => {
+    const html = (await get('https://www.pompanobeachfl.gov/events')) ?? '';
+    const today = nowEt().slice(0, 10);
+    const events: Extra['events'] = [];
+    for (const m of html.matchAll(/<div class="col-xl-2 col-lg-3 col-sm-6 all-programs ([^"]*)">\s*<a id="([^"]*)" href="(\/events\/[^"?#]+)" class="event-box[\s\S]*?<div class="event-date">([\s\S]*?)<\/div>\s*<div class="event-location">([\s\S]*?)<\/div>/g)) {
+      if (/\bclass\b/.test(m[1])) continue;                           // weekly lessons, not events
+      const title = text(m[2]);
+      const [a, b] = text(m[4]).split(/\s+-\s+/);
+      const d1 = nearDay(a ?? '', today), d2 = b ? nearDay(b, today, d1 ?? undefined) : null;
+      if (!title || !d1 || (b && !d2) || SKIP_EVENT.test(title) || (d2 ?? d1) < today) continue;
+      // A whole season or a months-long series is not something to list under today for months.
+      if (d2 && Date.parse(d2) - Date.parse(d1) > 21 * 864e5) continue;
+      const place = text(m[5]);
+      const url = `https://www.pompanobeachfl.gov${m[3]}`;
+      if (!events.some((e) => e.url === url)) events.push({ title, url, starts: `${d1} 00:00`, ends: `${d2 ?? d1} 23:59`, timeText: "Times on the city's page", location: place && !/\.\.\.$|…$/.test(place) ? place : null });
+    }
+    return { news: [], events: events.sort((x, y) => x.starts.localeCompare(y.starts)).slice(0, 40) };
   },
   'coconut-creek': async () => {
     const html = (await get('https://www.coconutcreek.gov/')) ?? '';
@@ -193,6 +255,15 @@ type City = { slug: string; name: string; website: string | null; news_feed: str
 
 /** Refreshes a handful of cities per run (keeps each run under the platform's request limits). */
 export async function refreshCityFeeds(db: D1Database, perRun = 4) {
+  // When the readers change, every city that still has no events feed is checked again right away, once.
+  const READERS = '2026-12-31';
+  const seen = await db.prepare(`SELECT value FROM import_state WHERE key = 'city_readers'`).first<{ value: string }>().catch(() => null);
+  if (seen?.value !== READERS) {
+    await db.batch([
+      db.prepare(`UPDATE cities SET feeds_checked_at = NULL WHERE events_feed IS NULL`),
+      db.prepare(`INSERT INTO import_state (key, value) VALUES ('city_readers', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(READERS),
+    ]);
+  }
   const { results: cities } = await db.prepare(`SELECT slug, name, website, news_feed, events_feed, feeds_checked_at FROM cities
     WHERE feeds_checked_at IS NULL OR feeds_checked_at < datetime('now', '-12 hours') ORDER BY feeds_checked_at IS NOT NULL, feeds_checked_at LIMIT ?`).bind(perRun).all<City>();
   let added = 0;
@@ -202,12 +273,18 @@ export async function refreshCityFeeds(db: D1Database, perRun = 4) {
     let domain = candidates[0] ?? null;
     let { news_feed: news, events_feed: events } = c;
     // Look for feeds the first time, and again weekly while a city still has none.
-    const due = !c.feeds_checked_at || (!news && !events && Date.parse(c.feeds_checked_at.replace(' ', 'T') + 'Z') < Date.now() - 7 * 864e5);
+    // Look for feeds the first time, and again weekly while a city is missing either one. (The time of the last look is
+    // kept apart from feeds_checked_at, which moves on every refresh.)
+    const lookKey = `city_feeds_looked:${c.slug}`;
+    const looked = !news || !events ? await db.prepare(`SELECT value FROM import_state WHERE key = ?`).bind(lookKey).first<{ value: string }>().catch(() => null) : null;
+    const due = !c.feeds_checked_at || ((!news || !events) && (!looked || Date.parse(looked.value) < Date.now() - 7 * 864e5));
     if (due) {
       for (const d of candidates) {
         const found = await discoverFeeds(d);
-        if (found.news || found.events) { news = found.news; events = found.events; domain = d; break; }
+        // Keep a feed that is already working if this look didn't find it again.
+        if (found.news || found.events) { news = found.news ?? news; events = found.events ?? events; domain = d; break; }
       }
+      await db.prepare(`INSERT INTO import_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2`).bind(lookKey, new Date().toISOString()).run().catch(() => {});
     }
     const kind = TOWNS[c.slug] ?? 'City';
     const source = c.slug === 'unincorporated-broward' ? 'Broward County' : `${kind} of ${c.name}`;
@@ -233,16 +310,23 @@ export async function refreshCityFeeds(db: D1Database, perRun = 4) {
           .bind(c.slug, eventTitle(i.title).slice(0, 300), i.link, source, i.location?.slice(0, 300) || null, w.starts, w.ends, w.timeText));
       }
     }
-    const extra = EXTRA[c.slug] ? await EXTRA[c.slug]().catch(() => null) : null;
+    // Events already stored with their place, so a reader that opens each event's page doesn't open it again.
+    const known = new Map<string, string>();
+    if (EXTRA[c.slug]) {
+      const { results: have } = await db.prepare(`SELECT url, starts_at FROM city_items WHERE city_slug = ? AND kind = 'event' AND location IS NOT NULL`).bind(c.slug).all<{ url: string; starts_at: string }>().catch(() => ({ results: [] as { url: string; starts_at: string }[] }));
+      for (const h of have) known.set(h.url, h.starts_at ?? '');
+    }
+    const extra = EXTRA[c.slug] ? await EXTRA[c.slug](known).catch(() => null) : null;
     for (const n of extra?.news ?? []) {
       stmts.push(db.prepare(`INSERT INTO city_items (city_slug, kind, title, url, source, published_at) VALUES (?, 'news', ?, ?, ?, ?)
         ON CONFLICT(kind, url) DO UPDATE SET title = excluded.title, source = excluded.source, fetched_at = datetime('now')`)
         .bind(c.slug, n.title.slice(0, 300), n.url, source, n.published));
     }
     for (const ev of extra?.events ?? []) {
-      stmts.push(db.prepare(`INSERT INTO city_items (city_slug, kind, title, url, source, starts_at, time_text) VALUES (?, 'event', ?, ?, ?, ?, ?)
-        ON CONFLICT(kind, url) DO UPDATE SET title = excluded.title, source = excluded.source, starts_at = excluded.starts_at, time_text = excluded.time_text, fetched_at = datetime('now')`)
-        .bind(c.slug, ev.title.slice(0, 300), ev.url, source, ev.starts, ev.timeText));
+      stmts.push(db.prepare(`INSERT INTO city_items (city_slug, kind, title, url, source, location, starts_at, ends_at, time_text) VALUES (?, 'event', ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(kind, url) DO UPDATE SET title = excluded.title, source = excluded.source, location = COALESCE(excluded.location, city_items.location), starts_at = excluded.starts_at,
+          ends_at = COALESCE(excluded.ends_at, city_items.ends_at), time_text = excluded.time_text, fetched_at = datetime('now')`)
+        .bind(c.slug, ev.title.slice(0, 300), ev.url, source, ev.location ?? null, ev.starts, ev.ends ?? null, ev.timeText));
     }
     stmts.push(db.prepare(`UPDATE cities SET website = COALESCE(website, ?), news_feed = ?, events_feed = ?, feeds_checked_at = datetime('now') WHERE slug = ?`)
       .bind(domain ? `https://${domain.replace(/^https?:\/\//, '')}` : null, news, events, c.slug));
@@ -273,7 +357,9 @@ export function pickedEvents(now = nowEt(), slug?: string | null): (CityItem & {
 function withPicks<T extends CityItem>(rows: T[], picks: T[], now: string, limit: number): T[] {
   if (!picks.length) return rows;
   const seen = new Set(rows.map((r) => r.url));
-  return [...rows, ...picks.filter((p) => !seen.has(p.url))]
+  // The same event from the city's calendar under a shorter or longer name ("Downtown Countdown") counts as listed.
+  const same = (p: T) => rows.some((r) => String(r.starts_at).slice(0, 10) === String(p.starts_at).slice(0, 10) && (p.title.toLowerCase().includes(r.title.toLowerCase()) || r.title.toLowerCase().includes(p.title.toLowerCase())));
+  return [...rows, ...picks.filter((p) => !seen.has(p.url) && !same(p))]
     .sort((x, y) => effectiveStart(x, now).localeCompare(effectiveStart(y, now)) || String(x.starts_at).localeCompare(String(y.starts_at))).slice(0, limit);
 }
 
