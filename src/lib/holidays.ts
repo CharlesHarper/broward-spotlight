@@ -193,3 +193,16 @@ export const PICK_GROUPS: { key: HolidayPick['group']; label: string }[] = [
   { key: 'kids', label: 'For kids' },
   { key: 'music', label: 'Music and a toast' },
 ];
+
+/**
+ * Photos for a guide's header and section bands, in public/art/holiday. Stock pictures under the Unsplash License
+ * (free to use, no permission needed), not pictures of the events themselves; the page says so. A holiday without an
+ * entry gets the plain dark header.
+ */
+export const HOLIDAY_ART: Record<string, { hero: string; groups: Partial<Record<HolidayPick['group'], string>>; credit: string }> = {
+  'new-years-eve': {
+    hero: '/art/holiday/fireworks.jpg',
+    groups: { fireworks: '/art/holiday/fireworks.jpg', countdown: '/art/holiday/party.jpg', kids: '/art/holiday/kids.jpg', music: '/art/holiday/toast.jpg' },
+    credit: 'Arthur Chauvineau, Pablo Heimplatz, Damiano Lingauri and Alexander Naglestad',
+  },
+};
