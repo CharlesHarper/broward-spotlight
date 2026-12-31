@@ -80,7 +80,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
         </div>
       )}
       {s.live && total > 0 && (
-        <p class="fine">{g.picks.length > 0 && <>We checked each of the {g.picks.length} featured events against its official page or listing. </>}{g.things.length > 0 && <>The {g.things.length} {g.things.length === 1 ? 'that comes' : 'that come'} from city calendars {g.things.length === 1 ? 'links' : 'link'} straight to the city. </>}Times can change, so check the source before you go.</p>
+        <p class="fine">{g.picks.length > 0 && <>We checked each of the {g.picks.length} featured events against its official page or listing. </>}{g.things.length > 0 && `The ${g.things.length} ${g.things.length === 1 ? 'that comes' : 'that come'} from city calendars ${g.things.length === 1 ? 'links' : 'link'} straight to the city. `}Times can change, so check the source before you go.</p>
       )}
     </div>
   </section>
