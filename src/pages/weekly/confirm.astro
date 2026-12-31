@@ -1,0 +1,46 @@
+---
+import Base from '../../layouts/Base.astro';
+import { env } from '../../lib/util';
+import { confirmState, confirmSubscriber } from '../../lib/newsletter';
+
+// The link in the "confirm your subscription" email lands here. Opening it shows one button; pressing the button puts
+// the person on the list. (Email security scanners open links automatically, so the link alone must not confirm anything:
+// otherwise a sign-up made with somebody else's address could confirm itself.)
+const e = env(Astro.locals);
+const t = Astro.url.searchParams.get('t') ?? '';
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+const valid = /^[a-f0-9]{40,80}$/.test(t);
+let state: 'pending' | 'on' | 'bad' | 'retry' | 'done' = 'bad';
+if (valid && Astro.request.method === 'POST') {
+  const r = await confirmSubscriber(e, t);
+  state = r === 'on' ? 'done' : r;
+} else if (valid) {
+  state = await confirmState(e.DB, t);
+}
+---
+<Base title="Confirm your subscription" noindex>
+  <div class="wrap stack-lg" style="max-width:520px">
+    <header class="stack">
+      <p class="label">This Week in Broward</p>
+      {state === 'pending' || state === 'retry' ? <h1>One tap and you're on the list</h1>
+        : state === 'done' ? <h1>You're in</h1>
+        : state === 'on' ? <h1>You're already on the list</h1>
+        : <h1>That link didn't work</h1>}
+    </header>
+    {(state === 'pending' || state === 'retry') && (
+      <>
+        {state === 'retry' && <p class="notice notice-warn">That didn't go through. Please press the button again.</p>}
+        <p class="muted">Press the button to get the free weekly email: Broward events, city news and restaurant inspections, every Thursday morning.</p>
+        <form method="post" class="panel stack">
+          <button class="btn btn-primary" type="submit">Confirm my subscription</button>
+        </form>
+        <p class="small muted">Didn't sign up? Close this page. Nothing is sent unless you press the button.</p>
+      </>
+    )}
+    {state === 'done' && <p class="notice notice-ok">You're confirmed. Look for This Week in Broward on Thursday morning.</p>}
+    {state === 'on' && <p class="notice">This address is confirmed. Look for This Week in Broward on Thursday morning.</p>}
+    {state === 'bad' && <p class="muted">The link may have been cut off, or it's an old one. <a href="/weekly">Sign up again here</a> and we'll email you a fresh one.</p>}
+    {state !== 'pending' && state !== 'retry' && <p><a href="/">Back to Broward Spotlight</a></p>}
+  </div>
+</Base>

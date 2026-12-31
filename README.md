@@ -80,6 +80,8 @@ Branch on `event`:
 | `business_submitted` | Internal notification |
 | `advertise_inquiry` | Create an opportunity in your Spotlight pipeline + notify you |
 | `correction_reported` | Internal notification |
+| `newsletter_confirm` | Email the person `verify_url` ("Confirm your subscription"). Sent when someone uses a sign-up box. No tag yet. |
+| `newsletter_signup` | Add the tag `weekly-newsletter` and send the welcome email. Sent only after the person confirms. |
 
 **Owner outreach:** Admin → "Export unclaimed (CSV for GHL)" downloads every unclaimed listing with its
 claim link. Import it into GHL and run your claim-your-listing campaign. Use only real business email

@@ -3,7 +3,8 @@ import { env, isEmail, looksLikeBot, str } from '../../lib/util';
 import { subscribe } from '../../lib/newsletter';
 import { CITY_NAMES } from '../../lib/shared';
 
-// Newsletter signup. Back to the page the form was on, with a thank-you flag.
+// Newsletter signup. Back to the page the form was on, with a flag for what to say:
+// 2 = check your email to confirm, 1 = already on the list, 0 = that didn't look like an email address.
 export const POST: APIRoute = async ({ request, locals, redirect }) => {
   const e = env(locals);
   const f = await request.formData();
@@ -16,6 +17,6 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
   // Which sign-up box to land back on: the one in the page, or the band above the footer.
   const anchor = str(f.get('anchor'), 30) === 'subscribe-band' ? 'subscribe-band' : 'subscribe';
   if (looksLikeBot(f) || !isEmail(email)) return redirect(`${back}${sep}subscribed=0#${anchor}`, 303);
-  await subscribe(e, email, city, str(f.get('source'), 40) || back);
-  return redirect(`${back}${sep}subscribed=1#${anchor}`, 303);
+  const result = await subscribe(e, email, city, str(f.get('source'), 40) || back);
+  return redirect(`${back}${sep}subscribed=${result === 'on' ? 1 : 2}#${anchor}`, 303);
 };

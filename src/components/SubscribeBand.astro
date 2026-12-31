@@ -4,7 +4,7 @@ import BotFields from './BotFields.astro';
 // Pages that already carry the full sign-up box hide this one (see .sub-band in global.css), so nobody is asked twice.
 const path = Astro.url.pathname;
 // Not on admin, owner and form-flow pages: people there are in the middle of something else.
-const skip = /^\/(admin|owner|claim|order|review|correction|thanks|add-business|share)(\/|$)|^\/blog\/(manage|write)(\/|$)/.test(path);
+const skip = /^\/(admin|owner|claim|order|review|correction|thanks|add-business|share)(\/|$)|^\/blog\/(manage|write)(\/|$)|^\/weekly\/confirm(\/|$)/.test(path);
 const state = Astro.url.searchParams.get('subscribed');
 ---
 {!skip && (
@@ -15,7 +15,8 @@ const state = Astro.url.searchParams.get('subscribed');
         <h2 id="sub-band-title">Get Broward's week in one email</h2>
         <p class="muted small">Every Thursday morning: what's on this weekend, the city news worth knowing and the latest restaurant inspections. Free. Unsubscribe any time.</p>
       </div>
-      {state === '1' ? <p class="notice notice-ok">You're in. Look for it Thursday morning.</p> : (
+      {state === '2' ? <p class="notice notice-ok">One more step: we just emailed you a link. Open it and press Confirm, and you're on the list.</p>
+      : state === '1' ? <p class="notice notice-ok">You're already on the list. Look for it Thursday morning.</p> : (
         <form method="post" action="/api/subscribe" class="sub-form">
           <BotFields />
           <input type="hidden" name="from" value={path} />

@@ -10,7 +10,8 @@ const state = Astro.url.searchParams.get('subscribed');
     <h2>{title}</h2>
     <p class="muted small">{lead || `One email every Thursday: events this weekend, city news and the latest restaurant inspections${city ? ` for ${CITY_NAMES[city]} and the rest of Broward` : ''}. Free. Unsubscribe any time.`}</p>
   </div>
-  {state === '1' ? <p class="notice">You're in. Look for it Thursday morning.</p> : (
+  {state === '2' ? <p class="notice notice-ok">One more step: we just emailed you a link. Open it and press Confirm, and you're on the list.</p>
+  : state === '1' ? <p class="notice">You're already on the list. Look for it Thursday morning.</p> : (
     <form method="post" action="/api/subscribe" class="sub-form">
       <BotFields />
       <input type="hidden" name="from" value={Astro.url.pathname} />

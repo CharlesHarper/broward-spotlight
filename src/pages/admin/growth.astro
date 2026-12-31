@@ -7,7 +7,9 @@ const db = e.DB;
 const site = e.SITE_URL.replace(/\/$/, '');
 await ensureSubscribers(db);
 const subs = await subscriberCount(db);
-const { results: recent } = await db.prepare(`SELECT email, city_slug, source, created_at FROM subscribers ORDER BY id DESC LIMIT 15`).all<any>();
+const waiting = (await db.prepare(`SELECT COUNT(*) AS n FROM subscribers WHERE pending = 1`).first<{ n: number }>().catch(() => null))?.n ?? 0;
+const { results: recent } = await db.prepare(`SELECT email, city_slug, source, created_at, pending FROM subscribers ORDER BY id DESC LIMIT 15`).all<any>()
+  .catch(() => db.prepare(`SELECT email, city_slug, source, created_at FROM subscribers ORDER BY id DESC LIMIT 15`).all<any>());
 const badge = await db.prepare(`SELECT (SELECT COUNT(*) FROM businesses WHERE claimed = 1 AND owner_email IS NOT NULL) AS owners, (SELECT COUNT(*) FROM import_state WHERE key LIKE 'badge_sent:%') AS sent`).first<any>();
 const lastMonth = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
 const msg = Astro.url.searchParams.get('msg');
@@ -21,9 +23,9 @@ const msg = Astro.url.searchParams.get('msg');
     </header>
     <section class="panel stack">
       <h2>This Week in Broward email</h2>
-      <p><b>{subs.toLocaleString()}</b> subscribers. Each signup also goes to HighLevel with the tag <code>weekly-newsletter</code>.</p>
+      <p><b>{subs.toLocaleString()}</b> subscribers. {waiting > 0 && <>{waiting.toLocaleString()} more signed up but haven't confirmed yet. </>}A signup goes to HighLevel with the tag <code>weekly-newsletter</code> once the person confirms by email.</p>
       <p class="small">HighLevel RSS email feed: <code>{site}/feeds/weekly.xml</code> · Web version: <a href="/weekly">/weekly</a></p>
-      {recent.length > 0 && <details><summary>Latest signups</summary><ul class="small">{recent.map((r) => <li>{r.email} · {r.city_slug ?? 'all'} · {r.source} · {r.created_at}</li>)}</ul></details>}
+      {recent.length > 0 && <details><summary>Latest signups</summary><ul class="small">{recent.map((r) => <li>{r.email} · {r.city_slug ?? 'all'} · {r.source} · {r.created_at}{r.pending ? ' · not confirmed yet' : ''}</li>)}</ul></details>}
     </section>
     <section class="panel stack">
       <h2>Social posts</h2>
