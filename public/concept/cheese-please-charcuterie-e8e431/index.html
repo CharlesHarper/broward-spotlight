@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cheese Please Charcuterie website concept</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600;1,700&family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: an invitation to a grazing table. Everything sits on a center line, the board spills from the plum hero onto cream paper, and arched cards and gold hairlines do the framing. Single theme by choice. */
+:root{
+  --plum:#3b1235; --plum-deep:#260a22; --cream:#faf3e3; --paper:#fffaf0; --honey:#e0a93b; --honey-deep:#855a0b; --ink:#2a1626; --mist:#dccfc0;
+  --display:"Cormorant Garamond","Iowan Old Style",Georgia,serif; --body:"Jost","Avenir Next","Segoe UI",sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--cream);color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.6;padding-bottom:78px;overflow-x:hidden}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--honey);outline-offset:4px;box-shadow:0 0 0 6px var(--plum-deep)}
+.concept{background:var(--honey);color:var(--plum-deep);font-size:13px;text-align:center;padding:8px 16px;font-weight:500}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+.top{background:radial-gradient(90% 70% at 50% 0%,#55204d 0%,var(--plum) 55%,var(--plum-deep) 100%);color:var(--cream);text-align:center}
+nav{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:20px;padding:22px 0 18px;border-bottom:1px solid rgba(224,169,59,.4)}
+nav ul{display:flex;gap:26px;list-style:none;margin:0;padding:0;font-size:13px;letter-spacing:.2em;text-transform:uppercase;font-weight:500}
+nav ul a{text-decoration:none;display:inline-block;padding:12px 0}
+nav ul a:hover{color:var(--honey)}
+.logo{font-family:var(--display);font-style:italic;font-weight:600;font-size:32px;line-height:1;text-decoration:none;display:block;text-align:center}
+.logo small{display:block;font-family:var(--body);font-style:normal;font-weight:500;font-size:10px;letter-spacing:.42em;text-transform:uppercase;color:var(--honey);margin-top:6px;padding-left:.42em}
+nav .end{justify-self:end}
+.btn{display:inline-block;background:var(--honey);color:var(--plum-deep);font-family:var(--body);font-weight:600;font-size:14px;letter-spacing:.16em;text-transform:uppercase;text-decoration:none;padding:15px 26px;min-height:48px;border:1px solid var(--honey);border-radius:999px;cursor:pointer;transition:background .15s,color .15s}
+.btn:hover{background:var(--paper);border-color:var(--paper)}
+.btn.line{background:transparent;color:var(--cream)}
+.btn.line:hover{background:var(--cream);color:var(--plum-deep)}
+.btn.plum{background:var(--plum);color:var(--cream);border-color:var(--plum)}
+.btn.plum:hover{background:var(--plum-deep)}
+.hero{padding:52px 0 0}
+.eyebrow{display:inline-flex;align-items:center;gap:14px;font-size:13px;letter-spacing:.28em;text-transform:uppercase;color:var(--honey);font-weight:500}
+.eyebrow::before,.eyebrow::after{content:"";width:34px;height:1px;background:var(--honey)}
+h1{font-family:var(--display);font-style:italic;font-weight:600;font-size:clamp(64px,19vw,170px);line-height:.86;margin:20px 0 26px;letter-spacing:-.015em}
+h1 span{display:block}
+h1 .gold{color:var(--honey)}
+.lede{max-width:31em;margin:0 auto 30px;font-size:19px;color:#f1e6d6}
+.cta-row{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+.boardart{display:block;width:100%;max-width:760px;height:auto;margin:44px auto -110px;position:relative;z-index:2;animation:settle 7s ease-in-out infinite}
+@keyframes settle{50%{transform:translateY(-7px)}}
+.after-hero{padding-top:150px}
+section{padding:0 0 92px;text-align:center}
+.orn{display:block;width:120px;height:18px;margin:0 auto 14px}
+h2{font-family:var(--display);font-style:italic;font-weight:600;font-size:clamp(42px,7vw,76px);line-height:1;margin:0 0 12px;color:var(--plum)}
+.sub{max-width:34em;margin:0 auto 14px;font-size:18px}
+.sample{display:inline-block;font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--honey-deep);border:1px dashed var(--honey-deep);border-radius:999px;padding:4px 12px;margin:0 0 34px}
+.arches{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;text-align:center}
+.arch{background:var(--paper);border:1px solid var(--honey);border-radius:999px 999px 14px 14px;padding:56px 20px 26px;position:relative}
+.arch::before{content:"";position:absolute;inset:7px;border:1px solid var(--mist);border-radius:999px 999px 9px 9px;pointer-events:none}
+.arch svg{width:58px;height:58px;display:block;margin:0 auto 14px}
+.arch h3{font-family:var(--display);font-style:italic;font-weight:600;font-size:27px;line-height:1.1;margin:0 0 6px;color:var(--plum)}
+.arch p{margin:0 0 16px;font-size:13px;letter-spacing:.06em;color:var(--honey-deep);font-weight:500}
+.ghost{display:block;height:10px;border-radius:5px;background:var(--mist);margin:0 auto 10px}
+.card{background:var(--paper);border:1px solid var(--honey);outline:1px solid var(--honey);outline-offset:6px;padding:44px 44px 34px;margin:6px;text-align:left;display:grid;grid-template-columns:1fr 1fr;gap:10px 56px}
+.card h3{grid-column:1/-1;font-family:var(--display);font-style:italic;font-weight:600;font-size:30px;margin:0;color:var(--plum);text-align:center}
+.card ul+h3{margin-top:18px}
+.card ul{list-style:none;margin:0;padding:0}
+.card li{display:flex;align-items:baseline;gap:10px;padding:13px 0}
+.card li .ghost{display:inline-block;margin:0;flex:none}
+.card li::after{content:"";order:1;flex:1;border-bottom:1px dotted var(--honey-deep);opacity:.6}
+.card li em{order:2;font-family:var(--display);font-size:22px;font-style:italic;color:var(--honey-deep)}
+.card li small{display:block}
+.owner{background:var(--plum);color:var(--cream);padding:84px 0;margin-bottom:92px}
+.owner h2{color:var(--cream)}
+.owner .sub{color:#f1e6d6;margin-bottom:44px}
+.trio{display:grid;grid-template-columns:repeat(3,1fr);list-style:none;margin:0;padding:0;text-align:center}
+.trio li{padding:6px 28px;border-left:1px solid rgba(224,169,59,.45)}
+.trio li:first-child{border-left:0}
+.trio i{display:block;font-family:var(--display);font-style:italic;font-size:54px;line-height:1;color:var(--honey);margin-bottom:10px}
+.trio b{display:block;font-family:var(--display);font-style:italic;font-weight:600;font-size:27px;line-height:1.12;margin-bottom:8px}
+.trio span{font-size:16px;color:#eadfce}
+.split{display:grid;grid-template-columns:.9fr 1.1fr;gap:48px;align-items:center;text-align:left}
+.split h2{text-wrap:balance}
+.split .sub{margin-left:0}
+.split .orn{margin-left:0}
+form{background:var(--paper);border:1px solid var(--honey);border-radius:22px;padding:34px;box-shadow:0 24px 50px -30px rgba(59,18,53,.55)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+label{display:block;font-size:12px;letter-spacing:.18em;text-transform:uppercase;font-weight:600;color:var(--plum);margin:0 0 6px}
+input,select{width:100%;font:inherit;min-height:50px;padding:11px 14px;border:1px solid #b9a79a;border-radius:10px;background:#fff;color:var(--ink);margin:0 0 18px}
+input:focus,select:focus{border-color:var(--plum)}
+form .btn{width:100%}
+.note{display:none;background:var(--plum);color:var(--cream);border-radius:12px;padding:14px 16px;margin:16px 0 0;font-size:15px}
+.note.show{display:block}
+footer{background:var(--plum-deep);color:var(--cream);padding:50px 0;font-size:15px;text-align:center;border-top:3px double var(--honey)}
+footer .logo{display:inline-block}
+footer p{margin:14px auto 0;max-width:40em}
+.hgs{color:#d9cabd}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid var(--honey);padding:10px 16px;display:flex;gap:10px;z-index:9}
+.bar a{flex:1;text-align:center;padding:14px 6px;font-size:12px;letter-spacing:.12em}
+.bar .btn.line{color:var(--plum);border-color:var(--plum)}
+@media (min-width:821px){.bar{display:none} body{padding-bottom:0}}
+@media (max-width:820px){
+  nav{grid-template-columns:1fr auto;gap:12px}
+  nav ul{display:none}
+  .logo{text-align:left;font-size:27px}
+  .logo small{font-size:9px;letter-spacing:.34em;padding-left:0}
+  nav .btn{padding:13px 16px;font-size:12px;letter-spacing:.1em}
+  .hero{padding-top:38px}
+  .boardart{margin-bottom:-56px;margin-top:36px}
+  .after-hero{padding-top:92px}
+  section{padding-bottom:68px}
+  .arches{grid-template-columns:1fr 1fr;gap:14px}
+  .arch{padding:44px 12px 20px}
+  .arch h3{font-size:23px}
+  .card{grid-template-columns:1fr;padding:30px 22px 22px;gap:0}
+  .card ul+h3{margin-top:22px}
+  .owner{padding:64px 0;margin-bottom:68px}
+  .trio{grid-template-columns:1fr}
+  .trio li{border-left:0;border-top:1px solid rgba(224,169,59,.45);padding:26px 0}
+  .trio li:first-child{border-top:0;padding-top:0}
+  .split{grid-template-columns:1fr;gap:26px;text-align:center}
+  .split .sub,.split .orn{margin-left:auto}
+  form{padding:24px;text-align:left}
+  .two{grid-template-columns:1fr}
+}
+@media (max-width:340px){.arches{grid-template-columns:1fr}.arch{border-radius:120px 120px 14px 14px;padding-top:40px}.arch::before{border-radius:114px 114px 9px 9px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="concept">Website concept by Harper Growth Systems. Not the official site of Cheese Please Charcuterie. Menu and hours are layout samples.</div>
+
+<div class="top" id="top">
+  <header class="wrap">
+    <nav>
+      <ul>
+        <li><a href="#occasions">Occasions</a></li>
+        <li><a href="#boards">Boards</a></li>
+        <li><a href="#request">Catering</a></li>
+      </ul>
+      <a class="logo" href="#top" aria-label="Cheese Please Charcuterie">Cheese Please<small>Charcuterie</small></a>
+      <a class="btn end" href="#request">Request</a>
+    </nav>
+  </header>
+
+  <div class="hero wrap">
+    <span class="eyebrow">Coming soon to Fort Lauderdale</span>
+    <h1><span>Cheese,</span><span class="gold">please.</span></h1>
+    <p class="lede">Cheese Please Charcuterie is a caterer coming soon to Fort Lauderdale, Florida, making cheese and charcuterie boards. Tell us about your occasion and ask for your date.</p>
+    <div class="cta-row">
+      <a class="btn" href="#request">Request catering</a>
+      <a class="btn line" href="#occasions">See the occasions</a>
+    </div>
+    <svg class="boardart" viewBox="0 0 760 400" role="img" aria-label="Illustration of an oval wooden board with cheese wedges, a cheese round, sliced charcuterie, grapes and crackers">
+      <ellipse cx="380" cy="372" rx="320" ry="20" fill="#000" opacity=".28"/>
+      <ellipse cx="380" cy="196" rx="366" ry="186" fill="#8f5f2c"/>
+      <ellipse cx="380" cy="188" rx="366" ry="182" fill="#bb8444"/>
+      <ellipse cx="380" cy="188" rx="340" ry="160" fill="none" stroke="#d2a05c" stroke-width="2"/>
+      <g fill="none" stroke="#a87236" stroke-width="2" opacity=".6"><path d="M70 150c160-40 420-50 620 0"/><path d="M52 210c190 34 470 34 656 0"/><path d="M110 270c150 30 400 32 540 0"/></g>
+      <!-- crackers, fanned -->
+      <g transform="translate(120 208)">
+        <g transform="rotate(-28)"><rect x="-38" y="-27" width="76" height="54" rx="9" fill="#f1dfb6" stroke="#d9bf86" stroke-width="2"/><g fill="#c9a968"><circle cx="-18" cy="-10" r="2.5"/><circle cx="0" cy="-10" r="2.5"/><circle cx="18" cy="-10" r="2.5"/><circle cx="-18" cy="10" r="2.5"/><circle cx="0" cy="10" r="2.5"/><circle cx="18" cy="10" r="2.5"/></g></g>
+        <g transform="translate(26 22) rotate(-10)"><rect x="-38" y="-27" width="76" height="54" rx="9" fill="#f6e8c6" stroke="#d9bf86" stroke-width="2"/><g fill="#c9a968"><circle cx="-18" cy="-10" r="2.5"/><circle cx="0" cy="-10" r="2.5"/><circle cx="18" cy="-10" r="2.5"/><circle cx="-18" cy="10" r="2.5"/><circle cx="0" cy="10" r="2.5"/><circle cx="18" cy="10" r="2.5"/></g></g>
+        <g transform="translate(58 50) rotate(8)"><rect x="-38" y="-27" width="76" height="54" rx="9" fill="#faf0d6" stroke="#d9bf86" stroke-width="2"/><g fill="#c9a968"><circle cx="-18" cy="-10" r="2.5"/><circle cx="0" cy="-10" r="2.5"/><circle cx="18" cy="-10" r="2.5"/><circle cx="-18" cy="10" r="2.5"/><circle cx="0" cy="10" r="2.5"/><circle cx="18" cy="10" r="2.5"/></g></g>
+      </g>
+      <!-- gold wedge with holes -->
+      <g transform="translate(228 60)">
+        <path d="M0 62L150 0v96L0 84z" fill="#c98f1c"/>
+        <path d="M0 62L150 0v74L0 62z" fill="#f0c24f"/>
+        <path d="M0 62l150 12v22L0 84z" fill="#dba632"/>
+        <g fill="#c98f1c"><circle cx="96" cy="40" r="11"/><circle cx="124" cy="22" r="6"/><circle cx="58" cy="54" r="6"/><circle cx="128" cy="58" r="8"/></g>
+      </g>
+      <!-- cheese round with a slice pulled out -->
+      <g transform="translate(470 120)">
+        <circle r="70" cy="7" fill="#d8c69a"/>
+        <circle r="70" fill="#fffaf0"/>
+        <circle r="58" fill="#f6e8c6"/>
+        <path d="M0 0L70 -22A74 74 0 0 1 60 42z" fill="#bb8444"/>
+        <path d="M0 0L70 -22M0 0l60 42" stroke="#fffaf0" stroke-width="5" stroke-linecap="round"/>
+        <g transform="translate(96 22) rotate(14)"><path d="M0 0l66-20a70 70 0 0 1-8 58z" fill="#f6e8c6" stroke="#fffaf0" stroke-width="6" stroke-linejoin="round"/></g>
+      </g>
+      <!-- charcuterie rounds -->
+      <g transform="translate(330 236)">
+        <g><circle cx="0" cy="0" r="32" fill="#a8424f"/><circle cx="0" cy="0" r="27" fill="#c9636f"/><g fill="#f3d6d2"><circle cx="-9" cy="-8" r="3.5"/><circle cx="10" cy="-4" r="3"/><circle cx="-3" cy="11" r="3.5"/><circle cx="13" cy="12" r="2.5"/></g></g>
+        <g transform="translate(40 14)"><circle r="32" fill="#a8424f"/><circle r="27" fill="#c9636f"/><g fill="#f3d6d2"><circle cx="-9" cy="-8" r="3.5"/><circle cx="10" cy="-4" r="3"/><circle cx="-3" cy="11" r="3.5"/><circle cx="13" cy="12" r="2.5"/></g></g>
+        <g transform="translate(80 26)"><circle r="32" fill="#a8424f"/><circle r="27" fill="#c9636f"/><g fill="#f3d6d2"><circle cx="-9" cy="-8" r="3.5"/><circle cx="10" cy="-4" r="3"/><circle cx="-3" cy="11" r="3.5"/><circle cx="13" cy="12" r="2.5"/></g></g>
+        <g transform="translate(120 36)"><circle r="32" fill="#a8424f"/><circle r="27" fill="#c9636f"/><g fill="#f3d6d2"><circle cx="-9" cy="-8" r="3.5"/><circle cx="10" cy="-4" r="3"/><circle cx="-3" cy="11" r="3.5"/><circle cx="13" cy="12" r="2.5"/></g></g>
+      </g>
+      <!-- grapes -->
+      <g transform="translate(590 226)">
+        <path d="M-2 -52c8-14 22-20 36-18" fill="none" stroke="#5a6b2a" stroke-width="5" stroke-linecap="round"/>
+        <g fill="#5b1f55"><circle cx="-30" cy="-22" r="19"/><circle cx="4" cy="-28" r="19"/><circle cx="36" cy="-18" r="19"/><circle cx="-14" cy="6" r="19"/><circle cx="20" cy="8" r="19"/><circle cx="52" cy="12" r="19"/><circle cx="2" cy="36" r="19"/><circle cx="36" cy="40" r="19"/><circle cx="20" cy="68" r="19"/></g>
+        <g fill="#8a4184"><circle cx="-36" cy="-28" r="6"/><circle cx="-2" cy="-34" r="6"/><circle cx="30" cy="-24" r="6"/><circle cx="-20" cy="0" r="6"/><circle cx="14" cy="2" r="6"/><circle cx="46" cy="6" r="6"/><circle cx="-4" cy="30" r="6"/><circle cx="30" cy="34" r="6"/><circle cx="14" cy="62" r="6"/></g>
+      </g>
+      <!-- small pale wedge -->
+      <g transform="translate(212 268) rotate(-8)">
+        <path d="M0 40L96 0v62L0 56z" fill="#e2cf9f"/>
+        <path d="M0 40L96 0v46L0 40z" fill="#fff6dc"/>
+      </g>
+      <!-- sprigs -->
+      <g stroke="#5a6b2a" stroke-width="4" stroke-linecap="round" fill="none"><path d="M420 318c40 14 84 14 126 2"/><path d="M440 322l-8-14M462 328l-4-16M486 330l0-16M510 328l6-14M530 324l10-12"/></g>
+    </svg>
+  </div>
+</div>
+
+<main>
+<section id="occasions" class="after-hero">
+  <div class="wrap">
+    <svg class="orn" viewBox="0 0 120 18" aria-hidden="true"><path d="M0 9h46M74 9h46" stroke="#e0a93b" stroke-width="1.5"/><path d="M60 1l8 8-8 8-8-8z" fill="#e0a93b"/></svg>
+    <h2>Occasions</h2>
+    <p class="sub">This is where people see what they can order and for how many. Each tile is yours to name and fill in.</p>
+    <span class="sample">Sample layout</span>
+    <div class="arches">
+      <div class="arch">
+        <svg viewBox="0 0 58 58" aria-hidden="true"><circle cx="29" cy="29" r="27" fill="none" stroke="#e0a93b" stroke-width="1.5"/><path d="M14 36l30-13v17l-30 2z" fill="#e0a93b"/><circle cx="34" cy="33" r="3" fill="#fffaf0"/></svg>
+        <h3>Board sizes</h3><p>Your board sizes go here</p>
+        <span class="ghost" style="width:78%"></span><span class="ghost" style="width:56%"></span><span class="ghost" style="width:66%"></span>
+      </div>
+      <div class="arch">
+        <svg viewBox="0 0 58 58" aria-hidden="true"><circle cx="29" cy="29" r="27" fill="none" stroke="#e0a93b" stroke-width="1.5"/><g fill="#3b1235"><circle cx="23" cy="24" r="6"/><circle cx="35" cy="24" r="6"/><circle cx="29" cy="34" r="6"/><circle cx="29" cy="45" r="5"/></g><path d="M29 18c2-5 6-7 10-7" stroke="#855a0b" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+        <h3>Occasions</h3><p>Your occasions go here</p>
+        <span class="ghost" style="width:64%"></span><span class="ghost" style="width:80%"></span><span class="ghost" style="width:50%"></span>
+      </div>
+      <div class="arch">
+        <svg viewBox="0 0 58 58" aria-hidden="true"><circle cx="29" cy="29" r="27" fill="none" stroke="#e0a93b" stroke-width="1.5"/><rect x="15" y="20" width="28" height="20" rx="4" fill="#e0a93b"/><g fill="#fffaf0"><circle cx="22" cy="26" r="1.6"/><circle cx="29" cy="26" r="1.6"/><circle cx="36" cy="26" r="1.6"/><circle cx="22" cy="34" r="1.6"/><circle cx="29" cy="34" r="1.6"/><circle cx="36" cy="34" r="1.6"/></g></svg>
+        <h3>Guest counts</h3><p>Your serving sizes go here</p>
+        <span class="ghost" style="width:70%"></span><span class="ghost" style="width:58%"></span><span class="ghost" style="width:74%"></span>
+      </div>
+      <div class="arch">
+        <svg viewBox="0 0 58 58" aria-hidden="true"><circle cx="29" cy="29" r="27" fill="none" stroke="#e0a93b" stroke-width="1.5"/><circle cx="29" cy="30" r="13" fill="#3b1235"/><path d="M29 22v8l6 4" stroke="#fffaf0" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+        <h3>How to order</h3><p>Your notice time goes here</p>
+        <span class="ghost" style="width:60%"></span><span class="ghost" style="width:76%"></span><span class="ghost" style="width:52%"></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="boards">
+  <div class="wrap">
+    <svg class="orn" viewBox="0 0 120 18" aria-hidden="true"><path d="M0 9h46M74 9h46" stroke="#e0a93b" stroke-width="1.5"/><path d="M60 1l8 8-8 8-8-8z" fill="#e0a93b"/></svg>
+    <h2>The boards</h2>
+    <p class="sub">Your real boards and prices go here, set out like a printed menu card. Change a price once and it changes everywhere on the site.</p>
+    <span class="sample">Your menu goes here</span>
+    <div class="card">
+      <h3>Boards</h3>
+      <ul>
+        <li><span class="ghost" style="width:128px"></span><em>$</em></li>
+        <li><span class="ghost" style="width:96px"></span><em>$</em></li>
+        <li><span class="ghost" style="width:142px"></span><em>$</em></li>
+      </ul>
+      <ul>
+        <li><span class="ghost" style="width:110px"></span><em>$</em></li>
+        <li><span class="ghost" style="width:136px"></span><em>$</em></li>
+        <li><span class="ghost" style="width:88px"></span><em>$</em></li>
+      </ul>
+      <h3>Extras</h3>
+      <ul>
+        <li><span class="ghost" style="width:104px"></span><em>$</em></li>
+        <li><span class="ghost" style="width:124px"></span><em>$</em></li>
+      </ul>
+      <ul>
+        <li><span class="ghost" style="width:132px"></span><em>$</em></li>
+        <li><span class="ghost" style="width:92px"></span><em>$</em></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<div class="owner">
+  <div class="wrap" style="text-align:center">
+    <svg class="orn" viewBox="0 0 120 18" aria-hidden="true"><path d="M0 9h46M74 9h46" stroke="#e0a93b" stroke-width="1.5"/><path d="M60 1l8 8-8 8-8-8z" fill="#e0a93b"/></svg>
+    <h2>What this site does for you.</h2>
+    <p class="sub">Catering requests come in at all hours. The site makes sure each one reaches you and that nobody is left waiting to hear back.</p>
+    <ol class="trio">
+      <li><i>i.</i><b>Every request texts your phone at once.</b><span>When someone sends the catering form, you get a text with their name, number, date and guest count.</span></li>
+      <li><i>ii.</i><b>The customer gets an instant reply.</b><span>They get a text back right away, so they know their request reached you.</span></li>
+      <li><i>iii.</i><b>Calls, texts and forms land in one list.</b><span>Everyone who reaches out is in one place, so you can answer them in order.</span></li>
+    </ol>
+  </div>
+</div>
+
+<section id="request">
+  <div class="wrap split">
+    <div>
+      <svg class="orn" viewBox="0 0 120 18" aria-hidden="true"><path d="M0 9h46M74 9h46" stroke="#e0a93b" stroke-width="1.5"/><path d="M60 1l8 8-8 8-8-8z" fill="#e0a93b"/></svg>
+      <h2>Request a board for your date.</h2>
+      <p class="sub">Tell us the occasion, the date and about how many guests. You can also ask to hear when Cheese Please Charcuterie opens for orders.</p>
+    </div>
+    <form id="cp-form" novalidate>
+      <div class="two">
+        <div><label for="cp-name">Your name</label><input id="cp-name" type="text" autocomplete="name"></div>
+        <div><label for="cp-phone">Mobile number</label><input id="cp-phone" type="tel" autocomplete="tel"></div>
+      </div>
+      <label for="cp-occasion">Occasion</label>
+      <select id="cp-occasion"><option>Tell me when you open</option><option>Wedding or shower</option><option>Birthday or family gathering</option><option>Office or work event</option><option>Something else</option></select>
+      <div class="two">
+        <div><label for="cp-date">Date of the event</label><input id="cp-date" type="date"></div>
+        <div><label for="cp-guests">About how many guests</label><input id="cp-guests" type="number" min="1" inputmode="numeric"></div>
+      </div>
+      <button class="btn plum" type="submit">Send my request</button>
+      <p class="note" id="cp-note" role="status">This is a demo, so nothing was sent. On the live site this request would text the owner right away.</p>
+    </form>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="logo" href="#top">Cheese Please<small>Charcuterie</small></a>
+    <p>Caterer. Fort Lauderdale, Florida. Coming soon, opening details to come.</p>
+    <p class="hgs">This page is a concept built by Harper Growth Systems to show what a site for Cheese Please Charcuterie could look like. It is not affiliated with or approved by the business. The only facts used are the business name, type and city from public state records.</p>
+  </div>
+</footer>
+
+<div class="bar"><a class="btn line" href="#occasions">Occasions</a><a class="btn" href="#request">Request a board</a></div>
+
+<script>
+(function(){
+  document.getElementById('cp-form').addEventListener('submit',function(e){
+    e.preventDefault();
+    document.getElementById('cp-note').className='note show';
+  });
+})();
+</script>
+</body>
+</html>

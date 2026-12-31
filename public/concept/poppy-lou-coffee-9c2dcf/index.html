@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Poppy Lou Coffee website concept</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,400..900,0..100,0..1;1,9..144,400..900,0..100,0..1&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a sunny street poster. Big wonky serif words, scattered poppies, rounded "ticket" cards. Single theme by choice. */
+:root{
+  --blush:#fde8e1; --paper:#fff8f3; --poppy:#e3321f; --poppy-deep:#b81f10; --leaf:#14382c; --yolk:#f7b733; --ink:#1d2622;
+  --display:"Fraunces",Georgia,serif; --body:"DM Sans",system-ui,sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--blush);color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.55;padding-bottom:76px}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--leaf);outline-offset:3px;border-radius:6px}
+.concept{background:var(--leaf);color:var(--paper);font-size:13px;text-align:center;padding:8px 16px;letter-spacing:.02em}
+.concept b{color:var(--yolk)}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 0;flex-wrap:wrap}
+.logo{font-family:var(--display);font-weight:900;font-size:26px;font-variation-settings:"SOFT" 100,"WONK" 1;color:var(--poppy);text-decoration:none;display:flex;align-items:center;gap:8px}
+.logo svg{width:34px;height:34px}
+nav ul{display:flex;gap:22px;list-style:none;margin:0;padding:0;font-weight:500;font-size:15px}
+nav ul a{text-decoration:none;border-bottom:2px solid transparent;padding-bottom:2px}
+nav ul a:hover{border-color:var(--poppy)}
+.btn{display:inline-block;background:var(--poppy);color:var(--paper);font-weight:700;text-decoration:none;padding:14px 24px;border-radius:999px;border:0;font-family:var(--body);font-size:16px;cursor:pointer;box-shadow:0 4px 0 var(--poppy-deep);transition:transform .12s,box-shadow .12s}
+.btn:hover{transform:translateY(2px);box-shadow:0 2px 0 var(--poppy-deep)}
+.btn.alt{background:var(--leaf);box-shadow:0 4px 0 #0a1f18}
+.hero{position:relative;padding:36px 0 70px;overflow:hidden}
+.hero-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:32px;align-items:center}
+.tag{display:inline-flex;align-items:center;gap:8px;background:var(--yolk);color:var(--leaf);font-weight:700;font-size:13px;letter-spacing:.08em;text-transform:uppercase;padding:7px 14px;border-radius:999px;transform:rotate(-2deg)}
+.tag i{width:8px;height:8px;border-radius:50%;background:var(--poppy);display:block;animation:pulse 1.8s infinite}
+@keyframes pulse{50%{transform:scale(1.7);opacity:.4}}
+h1{font-family:var(--display);font-weight:900;font-variation-settings:"SOFT" 100,"WONK" 1;font-size:clamp(52px,10vw,118px);line-height:.92;margin:18px 0 20px;color:var(--leaf);letter-spacing:-.02em;text-wrap:balance}
+h1 em{color:var(--poppy);font-style:italic}
+.lede{font-size:20px;max-width:30em;margin:0 0 28px}
+.cta-row{display:flex;gap:14px;flex-wrap:wrap}
+.truck{width:100%;height:auto;display:block;animation:bob 4s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-8px)}}
+.petal-bg{position:absolute;pointer-events:none;opacity:.9}
+.marquee{background:var(--poppy);color:var(--paper);font-family:var(--display);font-style:italic;font-weight:700;font-size:24px;white-space:nowrap;overflow:hidden;padding:12px 0;transform:rotate(-1.2deg) scale(1.03);margin:0 0 70px}
+.marquee div{display:inline-block;animation:slide 26s linear infinite}
+.marquee span{margin:0 22px}
+@keyframes slide{to{transform:translateX(-50%)}}
+section{padding:0 0 84px}
+h2{font-family:var(--display);font-weight:900;font-variation-settings:"SOFT" 100,"WONK" 1;font-size:clamp(34px,5.4vw,58px);line-height:1;color:var(--leaf);margin:0 0 10px;text-wrap:balance}
+.sub{max-width:36em;margin:0 0 30px;font-size:18px}
+.sample{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;border:1.5px dashed var(--leaf);border-radius:999px;padding:3px 10px;margin-left:8px;vertical-align:middle;font-family:var(--body);color:var(--leaf)}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:10px}
+.day{background:var(--paper);border-radius:18px;padding:16px 12px;min-height:150px;border:2px solid var(--leaf);display:flex;flex-direction:column;gap:6px;position:relative}
+.day b{font-family:var(--display);font-size:22px;color:var(--poppy)}
+.day small{font-size:13px;line-height:1.35;color:#4b5a53}
+.day.today{background:var(--leaf);color:var(--paper);transform:rotate(-2deg) translateY(-6px)}
+.day.today b{color:var(--yolk)} .day.today small{color:#d8e6df}
+.day.off{border-style:dashed;background:transparent}
+.board{background:var(--leaf);color:var(--paper);border-radius:28px;padding:38px;display:grid;grid-template-columns:repeat(3,1fr);gap:34px;position:relative}
+.board h3{font-family:var(--display);font-style:italic;font-size:28px;margin:0 0 14px;color:var(--yolk)}
+.board ul{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.board li{display:flex;align-items:baseline;gap:8px;font-size:16px}
+.board li span:first-child{flex:none}
+.board li::after{content:"";order:1;flex:1;border-bottom:2px dotted rgba(255,248,243,.35)}
+.board li span:last-child{order:2;opacity:.7}
+.ghost{display:inline-block;height:12px;border-radius:6px;background:rgba(255,248,243,.28)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:34px;align-items:start}
+.ticket{background:var(--paper);border-radius:28px;padding:32px;border:2px solid var(--leaf);box-shadow:8px 8px 0 var(--yolk)}
+label{display:block;font-weight:700;font-size:14px;margin:0 0 6px}
+input,select,textarea{width:100%;font:inherit;padding:13px 14px;border-radius:12px;border:2px solid var(--leaf);background:#fff;margin:0 0 16px;color:var(--ink)}
+.note{background:var(--yolk);border-radius:14px;padding:14px 16px;font-size:15px;display:none;margin-top:14px}
+.note.show{display:block}
+.perks{display:grid;gap:18px;margin:26px 0 0;padding:0;list-style:none}
+.perks li{display:flex;gap:14px;align-items:flex-start}
+.perks svg{flex:none;width:34px;height:34px}
+footer{background:var(--leaf);color:var(--paper);padding:44px 0;font-size:15px}
+footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
+footer .logo{color:var(--yolk)}
+.hgs{max-width:30em;opacity:.85}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:2px solid var(--leaf);padding:10px 16px;display:flex;gap:10px;z-index:9}
+.bar a{flex:1;text-align:center;padding:12px 8px;font-size:15px}
+@media (min-width:821px){.bar{display:none} body{padding-bottom:0}}
+@media (max-width:820px){
+  .hero-grid,.split,.board{grid-template-columns:1fr}
+  nav ul{display:none}
+  .week{grid-template-columns:repeat(2,1fr)}
+  .day{min-height:0}
+  .board{padding:26px}
+  section{padding-bottom:60px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="concept"><b>Website concept</b> by Harper Growth Systems. Not the official site of Poppy Lou Coffee. Menu, stops and hours are layout samples.</div>
+
+<header class="wrap">
+  <nav>
+    <a class="logo" href="#top" aria-label="Poppy Lou Coffee">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><g fill="#e3321f"><circle cx="20" cy="10" r="9"/><circle cx="30" cy="20" r="9"/><circle cx="20" cy="30" r="9"/><circle cx="10" cy="20" r="9"/></g><circle cx="20" cy="20" r="6" fill="#14382c"/><circle cx="20" cy="20" r="2.2" fill="#f7b733"/></svg>
+      Poppy Lou
+    </a>
+    <ul>
+      <li><a href="#stops">Find the truck</a></li>
+      <li><a href="#menu">Menu</a></li>
+      <li><a href="#book">Book us</a></li>
+    </ul>
+    <a class="btn" href="#book">Book the truck</a>
+  </nav>
+</header>
+
+<main id="top">
+<div class="hero wrap">
+  <div class="hero-grid">
+    <div>
+      <span class="tag"><i></i>Rolling into Plantation soon</span>
+      <h1>Coffee that <em>comes to you.</em></h1>
+      <p class="lede">Poppy Lou Coffee is a coffee truck on its way to Plantation, Florida. See where we're parked, check the menu, or bring the truck to your event.</p>
+      <div class="cta-row">
+        <a class="btn" href="#stops">See this week's stops</a>
+        <a class="btn alt" href="#book">Book the truck</a>
+      </div>
+    </div>
+    <svg class="truck" viewBox="0 0 520 380" role="img" aria-label="Illustration of a red coffee truck with a striped awning and poppies">
+      <ellipse cx="260" cy="340" rx="230" ry="16" fill="#14382c" opacity=".12"/>
+      <g>
+        <rect x="50" y="110" width="330" height="190" rx="26" fill="#e3321f"/>
+        <path d="M380 170h62c14 0 26 8 32 21l22 50c3 7 4 12 4 19v40H380z" fill="#b81f10"/>
+        <path d="M398 188h40c8 0 14 4 17 11l16 37h-73z" fill="#fde8e1"/>
+        <rect x="96" y="150" width="200" height="86" rx="12" fill="#14382c"/>
+        <rect x="104" y="158" width="184" height="70" rx="8" fill="#fff8f3"/>
+        <path d="M84 150h224l14-36H70z" fill="#fff8f3"/>
+        <g fill="#f7b733"><path d="M70 114h32l-6 36H84z"/><path d="M134 114h32l-2 36h-28z"/><path d="M198 114h32l2 36h-28z"/><path d="M262 114h32l14 36h-28z"/></g>
+        <rect x="86" y="236" width="220" height="12" rx="6" fill="#14382c"/>
+        <g transform="translate(150 172)"><path d="M0 8h44v22a16 16 0 0 1-16 16H16A16 16 0 0 1 0 30z" fill="#e3321f"/><path d="M44 14h8a9 9 0 0 1 0 18h-8" fill="none" stroke="#e3321f" stroke-width="6"/><path d="M12 0c-4 4 4 6 0 10M24 -4c-4 4 4 6 0 10" stroke="#14382c" stroke-width="3" fill="none" stroke-linecap="round"/></g>
+        <text x="228" y="204" font-family="Fraunces,serif" font-style="italic" font-weight="800" font-size="24" fill="#14382c">hello!</text>
+        <g transform="translate(336 262)"><g fill="#fff8f3"><circle cx="0" cy="-11" r="10"/><circle cx="11" cy="0" r="10"/><circle cx="0" cy="11" r="10"/><circle cx="-11" cy="0" r="10"/></g><circle r="6" fill="#f7b733"/></g>
+        <rect x="40" y="290" width="466" height="18" rx="9" fill="#14382c"/>
+        <g><circle cx="130" cy="312" r="34" fill="#14382c"/><circle cx="130" cy="312" r="14" fill="#f7b733"/><circle cx="420" cy="312" r="34" fill="#14382c"/><circle cx="420" cy="312" r="14" fill="#f7b733"/></g>
+      </g>
+      <g transform="translate(456 70) rotate(12)"><g fill="#e3321f"><circle cx="0" cy="-20" r="18"/><circle cx="20" cy="0" r="18"/><circle cx="0" cy="20" r="18"/><circle cx="-20" cy="0" r="18"/></g><circle r="11" fill="#14382c"/></g>
+      <g transform="translate(36 60) rotate(-18) scale(.7)"><g fill="#f7b733"><circle cx="0" cy="-20" r="18"/><circle cx="20" cy="0" r="18"/><circle cx="0" cy="20" r="18"/><circle cx="-20" cy="0" r="18"/></g><circle r="11" fill="#14382c"/></g>
+    </svg>
+  </div>
+</div>
+
+<div class="marquee" aria-hidden="true"><div>
+  <span>Coffee on wheels</span>✿<span>Plantation, Florida</span>✿<span>Coming soon</span>✿<span>Book the truck</span>✿<span>Coffee on wheels</span>✿<span>Plantation, Florida</span>✿<span>Coming soon</span>✿<span>Book the truck</span>✿
+</div></div>
+
+<section id="stops" class="wrap">
+  <h2>Where's the truck? <span class="sample">Sample layout</span></h2>
+  <p class="sub">One glance tells people where you are today. You update it from your phone in under a minute, and today's stop highlights itself.</p>
+  <div class="week" id="week"></div>
+</section>
+
+<section id="menu" class="wrap">
+  <h2>The menu board <span class="sample">Your drinks go here</span></h2>
+  <p class="sub">Your real drinks and prices, laid out to read fast in a line of people. Change a price once and it changes everywhere.</p>
+  <div class="board">
+    <div><h3>Hot</h3><ul>
+      <li><span class="ghost" style="width:96px"></span><span>$</span></li>
+      <li><span class="ghost" style="width:70px"></span><span>$</span></li>
+      <li><span class="ghost" style="width:118px"></span><span>$</span></li>
+      <li><span class="ghost" style="width:84px"></span><span>$</span></li></ul></div>
+    <div><h3>Iced</h3><ul>
+      <li><span class="ghost" style="width:110px"></span><span>$</span></li>
+      <li><span class="ghost" style="width:78px"></span><span>$</span></li>
+      <li><span class="ghost" style="width:92px"></span><span>$</span></li>
+      <li><span class="ghost" style="width:64px"></span><span>$</span></li></ul></div>
+    <div><h3>This month only</h3><ul>
+      <li><span class="ghost" style="width:124px"></span><span>$</span></li>
+      <li><span class="ghost" style="width:88px"></span><span>$</span></li>
+      <li><span class="ghost" style="width:102px"></span><span>$</span></li></ul></div>
+  </div>
+</section>
+
+<section id="book" class="wrap">
+  <div class="split">
+    <div>
+      <h2>Bring Poppy Lou to your event.</h2>
+      <p class="sub">Office mornings, school events, markets, weddings, open houses. Tell us the date and we'll text you back.</p>
+      <ul class="perks">
+        <li><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#f7b733"/><path d="M11 21l6 6 12-13" stroke="#14382c" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>Every request reaches your phone.</b> The form sends you a text the second someone asks, so no booking sits in an inbox.</span></li>
+        <li><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#f7b733"/><path d="M11 21l6 6 12-13" stroke="#14382c" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>They get an answer right away.</b> An automatic text thanks them and says when you'll confirm.</span></li>
+        <li><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#f7b733"/><path d="M11 21l6 6 12-13" stroke="#14382c" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>One list of every lead.</b> Calls, texts and forms in one place.</span></li>
+      </ul>
+    </div>
+    <form class="ticket" id="bookform" novalidate>
+      <label for="b-name">Your name</label><input id="b-name" autocomplete="name">
+      <label for="b-phone">Mobile number</label><input id="b-phone" type="tel" autocomplete="tel">
+      <label for="b-kind">Kind of event</label>
+      <select id="b-kind"><option>Office or workplace</option><option>School or team</option><option>Market or festival</option><option>Wedding or party</option><option>Something else</option></select>
+      <label for="b-date">Date you have in mind</label><input id="b-date" type="date">
+      <button class="btn" type="submit">Ask about my date</button>
+      <p class="note" id="b-note" role="status">This is a demo, so nothing was sent. On the live site this request would text the owner straight away.</p>
+    </form>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div><a class="logo" href="#top">Poppy Lou Coffee</a><p>Mobile coffee truck · Plantation, Florida<br>Opening details to come.</p></div>
+    <p class="hgs">This page is a concept built by Harper Growth Systems to show what a site for Poppy Lou Coffee could look like. It is not affiliated with or approved by the business. The only facts used are the business name, type and city from public state records.</p>
+  </div>
+</footer>
+
+<div class="bar"><a class="btn alt" href="#stops">Find the truck</a><a class="btn" href="#book">Book us</a></div>
+
+<script>
+(function(){
+  var names=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], w=document.getElementById('week'), t=(new Date().getDay()+6)%7;
+  var stops=['Your stop here','Your stop here','Private event','Your stop here','Your stop here','Weekend market','Day off'];
+  names.forEach(function(n,i){
+    var d=document.createElement('div');
+    d.className='day'+(i===t?' today':'')+(stops[i]==='Day off'?' off':'');
+    d.innerHTML='<b>'+n+'</b><small>'+(i===t?'<strong>Today</strong><br>':'')+stops[i]+(stops[i]==='Day off'?'':'<br>Hours here')+'</small>';
+    w.appendChild(d);
+  });
+  document.getElementById('bookform').addEventListener('submit',function(e){e.preventDefault();document.getElementById('b-note').classList.add('show')});
+})();
+</script>
+</body>
+</html>

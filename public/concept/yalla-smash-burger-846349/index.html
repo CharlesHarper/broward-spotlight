@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yalla Smash Burger website concept</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Barlow:ital,wght@0,400;0,500;0,700;1,700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a race-day poster. Slab capitals leaning forward, slanted red panels, hazard stripes and speed lines, a departure board for the truck. Single theme by choice. */
+:root{
+  --paper:#f6ead2; --cream:#fff8e8; --ink:#17120f; --red:#d92414; --mustard:#ffc21a; --bun:#e39a36;
+  --display:"Alfa Slab One","Rockwell","Arial Black",serif; --body:"Barlow","Helvetica Neue",Arial,sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);font-size:18px;line-height:1.5;padding-bottom:78px;overflow-x:hidden}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.dark :focus-visible,.redband :focus-visible,footer :focus-visible{outline-color:var(--mustard)}
+.concept{background:var(--ink);color:var(--cream);font-size:13px;text-align:center;padding:8px 16px;line-height:1.4}
+.concept b{color:var(--mustard)}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+nav{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 0}
+.logo{font-family:var(--display);font-size:24px;line-height:.95;text-decoration:none;text-transform:uppercase;transform:skewX(-8deg);display:inline-block;min-height:44px;padding:4px 0}
+.logo span{color:var(--red)}
+.logo small{display:block;font-family:var(--body);font-weight:700;font-style:italic;font-size:12px;letter-spacing:.3em;margin-top:4px}
+nav ul{display:flex;gap:26px;list-style:none;margin:0;padding:0;font-weight:700;font-size:15px;text-transform:uppercase;letter-spacing:.08em}
+nav ul a{text-decoration:none;padding:12px 0;border-bottom:3px solid transparent}
+nav ul a:hover{border-color:var(--red)}
+.btn{display:inline-block;background:var(--mustard);color:var(--ink);font-family:var(--body);font-weight:700;font-style:italic;font-size:17px;text-transform:uppercase;letter-spacing:.06em;text-decoration:none;padding:14px 26px;min-height:48px;border:3px solid var(--ink);cursor:pointer;transform:skewX(-8deg);box-shadow:-6px 6px 0 var(--ink);transition:transform .12s,box-shadow .12s}
+.btn:hover{transform:skewX(-8deg) translate(-3px,3px);box-shadow:-3px 3px 0 var(--ink)}
+.btn.red{background:var(--red);color:var(--cream)}
+.btn.ink{background:var(--ink);color:var(--mustard);box-shadow:-6px 6px 0 var(--red)}
+.btn.ink:hover{box-shadow:-3px 3px 0 var(--red)}
+
+.hero{position:relative;overflow:hidden}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:28px;align-items:center;padding:26px 0 64px}
+.flag{display:inline-flex;align-items:center;gap:10px;background:var(--ink);color:var(--mustard);font-weight:700;font-style:italic;font-size:14px;letter-spacing:.12em;text-transform:uppercase;padding:8px 16px;transform:skewX(-8deg)}
+.flag i{width:10px;height:10px;background:var(--red);border-radius:50%;display:block;animation:blink 1.2s steps(2) infinite}
+@keyframes blink{50%{opacity:.25}}
+h1{font-family:var(--display);font-weight:400;font-size:clamp(60px,10vw,112px);line-height:.86;margin:20px 0 6px;text-transform:uppercase;letter-spacing:-.01em;color:var(--red);transform:skewX(-6deg);transform-origin:left bottom;overflow-wrap:break-word}
+h1 span{display:block;color:var(--ink);font-size:.56em;line-height:.95;margin-top:.12em}
+.means{font-weight:700;font-style:italic;font-size:15px;letter-spacing:.14em;text-transform:uppercase;margin:14px 0 18px;display:flex;align-items:center;gap:12px}
+.means::before{content:"";width:46px;height:4px;background:var(--red);flex:none}
+.lede{font-size:21px;font-weight:500;max-width:28em;margin:0 0 30px}
+.cta-row{display:flex;gap:22px 26px;flex-wrap:wrap;padding-left:8px}
+.panel{position:relative;background:var(--red);clip-path:polygon(9% 0,100% 0,91% 100%,0 100%);padding:26px 9% 20px}
+.panel::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(100deg,transparent 0 46px,rgba(23,18,15,.09) 46px 52px)}
+.burger{position:relative;display:block;width:100%;height:auto}
+.stack{transform-origin:240px 400px;animation:land 2.6s cubic-bezier(.3,1.5,.5,1) infinite}
+@keyframes land{0%,100%{transform:rotate(-5deg) translateY(0)}50%{transform:rotate(-5deg) translateY(-9px)}}
+.zoom line{stroke-dasharray:70 40;animation:zoom .7s linear infinite}
+.zoom line:nth-child(2n){animation-duration:.5s}
+.zoom line:nth-child(3n){animation-duration:.95s}
+@keyframes zoom{to{stroke-dashoffset:-110}}
+
+.hazard{height:22px;background:repeating-linear-gradient(-60deg,var(--ink) 0 20px,var(--mustard) 20px 40px)}
+.ticker{background:var(--ink);color:var(--mustard);font-family:var(--display);font-size:26px;text-transform:uppercase;white-space:nowrap;overflow:hidden;padding:12px 0}
+.ticker div{display:inline-block;animation:slide 22s linear infinite}
+.ticker span{margin:0 20px}
+.ticker i{font-style:normal;color:var(--red)}
+@keyframes slide{to{transform:translateX(-50%)}}
+
+section{padding:76px 0}
+h2{font-family:var(--display);font-weight:400;font-size:clamp(36px,6.6vw,74px);line-height:.94;text-transform:uppercase;margin:0 0 14px;transform:skewX(-6deg);transform-origin:left bottom;overflow-wrap:break-word}
+h2 b{font-weight:400;color:var(--red)}
+.dark h2 b,.redband h2 b{color:var(--mustard)}
+.sub{max-width:34em;margin:0 0 32px;font-size:19px;font-weight:500}
+.sample{display:inline-block;font-family:var(--body);font-size:12px;font-weight:700;font-style:italic;letter-spacing:.14em;text-transform:uppercase;border:2px dashed currentColor;padding:4px 10px;margin:0 0 16px}
+
+.dark{background:var(--ink);color:var(--cream)}
+.board{list-style:none;margin:0;padding:0;border-top:3px solid var(--mustard)}
+.row{display:grid;grid-template-columns:110px minmax(0,1fr) 190px 96px;gap:8px 20px;align-items:center;padding:16px 14px;border-bottom:1px solid #3a302a}
+.row b{font-family:var(--display);font-weight:400;font-size:28px;text-transform:uppercase;color:var(--mustard);line-height:1}
+.row small{display:block;font-size:14px;color:#cdbfa8;margin-top:7px;font-weight:500}
+.ghost{display:block;height:14px;background:#4a3e36;border-radius:2px;max-width:100%}
+.pill{font-style:italic;font-weight:700;font-size:13px;letter-spacing:.12em;text-transform:uppercase;background:var(--red);color:var(--cream);padding:6px 10px;text-align:center;transform:skewX(-8deg);visibility:hidden}
+.row.today{background:var(--mustard);color:var(--ink);border-bottom-color:var(--mustard)}
+.row.today b{color:var(--ink)}
+.row.today small{color:#3b2f22}
+.row.today .ghost{background:rgba(23,18,15,.3)}
+.row.today .pill{visibility:visible}
+.row.off .ghost{visibility:hidden}
+
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+.card{background:var(--cream);border:3px solid var(--ink)}
+.card h3{font-family:var(--display);font-weight:400;font-size:26px;text-transform:uppercase;margin:0;padding:14px 20px;background:var(--mustard);border-bottom:3px solid var(--ink);display:flex;justify-content:space-between;align-items:center;gap:10px}
+.card h3 i{font-style:normal;font-family:var(--body);font-weight:700;font-size:13px;letter-spacing:.14em}
+.card.hot h3{background:var(--red);color:var(--cream)}
+.card ul{list-style:none;margin:0;padding:8px 20px 14px}
+.card li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 14px;align-items:center;padding:15px 0;border-bottom:2px dotted #cbbb9c}
+.card li:last-child{border-bottom:0}
+.card .ghost{background:#dccdb0}
+.card .ghost.s{height:9px;background:#e8dcc4}
+.card em{font-style:normal;font-family:var(--display);font-size:24px;color:var(--red);grid-row:span 2}
+
+.redband{background:var(--red);color:var(--cream);clip-path:polygon(0 34px,100% 0,100% calc(100% - 34px),0 100%);padding:110px 0}
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px;counter-reset:n}
+.steps li{counter-increment:n;border-top:4px solid var(--ink);padding-top:16px}
+.steps li::before{content:counter(n);display:block;font-family:var(--display);font-size:74px;line-height:.9;color:var(--mustard);transform:skewX(-6deg);margin-bottom:12px}
+.steps strong{display:block;font-size:22px;line-height:1.2;margin-bottom:8px}
+.steps span{font-weight:500}
+
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:44px;align-items:start}
+form{background:var(--cream);border:3px solid var(--ink);box-shadow:-10px 10px 0 var(--red)}
+form .hazard{height:16px}
+.fields{padding:26px 26px 30px}
+label{display:block;font-weight:700;font-style:italic;font-size:14px;letter-spacing:.1em;text-transform:uppercase;margin:0 0 6px}
+input,select{display:block;width:100%;font:inherit;font-size:17px;min-height:50px;padding:11px 12px;border:3px solid var(--ink);border-radius:0;background:#fff;color:var(--ink);margin:0 0 18px}
+form .btn{margin-left:6px}
+.note{display:none;background:var(--ink);color:var(--cream);padding:14px 16px;font-size:16px;margin:22px 0 0;border-left:8px solid var(--mustard)}
+.note.show{display:block}
+
+footer{background:var(--ink);color:#d9ccb6;padding:44px 0;font-size:15px}
+footer .wrap{display:flex;justify-content:space-between;gap:26px;flex-wrap:wrap}
+footer .logo{color:var(--cream)}
+footer .logo span{color:var(--mustard)}
+footer p{margin:10px 0 0}
+footer .hgs{max-width:34em;margin:0}
+
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:9;display:flex;gap:10px;background:var(--ink);padding:10px 16px;border-top:3px solid var(--mustard)}
+.bar a{flex:1;text-align:center;padding:12px 6px;font-size:15px;transform:none;box-shadow:none;border-color:var(--mustard)}
+.bar a:hover{transform:none;box-shadow:none}
+@media (min-width:821px){.bar{display:none} body{padding-bottom:0}}
+@media (max-width:820px){
+  nav ul{display:none}
+  h1{font-size:clamp(60px,17vw,130px)}
+  nav .btn{padding:11px 16px;font-size:14px;box-shadow:-4px 4px 0 var(--ink)}
+  .hero-grid,.cards,.steps,.split{grid-template-columns:minmax(0,1fr)}
+  .hero-grid{padding:14px 0 44px}
+  .lede{font-size:19px}
+  .panel{max-width:460px;width:100%;margin:0 auto}
+  section{padding:56px 0}
+  .redband{padding:84px 0;clip-path:polygon(0 22px,100% 0,100% calc(100% - 22px),0 100%)}
+  .row{grid-template-columns:70px minmax(0,1fr);padding:14px 10px}
+  .row b{font-size:22px;grid-row:span 2}
+  .row .pill{grid-column:2;justify-self:start;display:none}
+  .row.today .pill{display:block}
+  .fields{padding:22px 18px 26px}
+  form{box-shadow:-6px 6px 0 var(--red);margin-left:6px}
+  .ticker{font-size:20px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important} html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="concept"><b>Website concept</b> by Harper Growth Systems. Not the official site of Yalla Smash Burger. Menu and hours are layout samples.</div>
+
+<header class="wrap">
+  <nav>
+    <a class="logo" href="#top" aria-label="Yalla Smash Burger">Yalla <span>Smash</span><small>Burger</small></a>
+    <ul>
+      <li><a href="#truck">Find the truck</a></li>
+      <li><a href="#menu">Menu</a></li>
+      <li><a href="#book">Book us</a></li>
+    </ul>
+    <a class="btn" href="#book">Book us</a>
+  </nav>
+</header>
+
+<main id="top">
+<div class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="flag"><i></i>Coming soon to Pembroke Pines</span>
+      <h1>Yalla!<span>Let's smash.</span></h1>
+      <p class="means">Yalla means let's go</p>
+      <p class="lede">Yalla Smash Burger is a smash burger truck on its way to Pembroke Pines, Florida. See where the truck will park, look over the menu, or ask us to roll up to your event.</p>
+      <div class="cta-row">
+        <a class="btn red" href="#truck">Where's the truck</a>
+        <a class="btn" href="#book">Tell me when you open</a>
+      </div>
+    </div>
+    <div class="panel">
+      <svg class="burger" viewBox="0 0 480 440" role="img" aria-label="Illustration of a double smash burger with melted cheese, leaning forward with speed lines behind it">
+        <circle cx="262" cy="214" r="176" fill="#ffc21a"/>
+        <circle cx="262" cy="214" r="176" fill="none" stroke="#17120f" stroke-width="6"/>
+        <g class="zoom" stroke="#fff8e8" stroke-width="8" stroke-linecap="round">
+          <line x1="0" y1="118" x2="120" y2="118"/>
+          <line x1="20" y1="168" x2="96" y2="168"/>
+          <line x1="0" y1="222" x2="84" y2="222"/>
+          <line x1="30" y1="276" x2="100" y2="276"/>
+          <line x1="0" y1="326" x2="130" y2="326"/>
+        </g>
+        <ellipse cx="258" cy="392" rx="150" ry="12" fill="#17120f" opacity=".28"/>
+        <g class="stack" stroke="#17120f" stroke-width="6" stroke-linejoin="round">
+          <path d="M112 318h296v18c0 20-16 36-36 36H148c-20 0-36-16-36-36z" fill="#e39a36"/>
+          <g fill="#4a2413">
+            <rect x="92" y="278" width="336" height="40" rx="18"/>
+            <circle cx="98" cy="300" r="12"/><circle cx="424" cy="296" r="13"/>
+          </g>
+          <path d="M96 262h328l-26 26-30-18-34 32-32-30-36 24-36-24-38 28-30-24-28 14z" fill="#ffc21a"/>
+          <g fill="#4a2413">
+            <rect x="86" y="224" width="348" height="40" rx="18"/>
+            <circle cx="94" cy="242" r="13"/><circle cx="430" cy="246" r="12"/>
+          </g>
+          <path d="M92 208h336l-24 26-32-18-32 34-34-32-36 26-36-26-36 30-32-26-30 14z" fill="#ffc21a"/>
+          <path d="M104 208c0-150 312-150 312 0z" fill="#e39a36"/>
+          <path d="M150 150c22-38 70-56 116-56" fill="none" stroke="#fff8e8" stroke-width="7" stroke-linecap="round" opacity=".55"/>
+          <g fill="#fff8e8" stroke-width="3">
+            <ellipse cx="226" cy="124" rx="9" ry="5" transform="rotate(-20 226 124)"/>
+            <ellipse cx="286" cy="118" rx="9" ry="5" transform="rotate(14 286 118)"/>
+            <ellipse cx="338" cy="146" rx="9" ry="5" transform="rotate(34 338 146)"/>
+            <ellipse cx="256" cy="158" rx="9" ry="5" transform="rotate(-6 256 158)"/>
+            <ellipse cx="196" cy="168" rx="9" ry="5" transform="rotate(-30 196 168)"/>
+            <ellipse cx="312" cy="180" rx="9" ry="5" transform="rotate(10 312 180)"/>
+          </g>
+        </g>
+        <g fill="#17120f">
+          <path d="M408 62l10 24 26 4-20 16 6 26-22-14-22 14 6-26-20-16 26-4z"/>
+        </g>
+      </svg>
+    </div>
+  </div>
+</div>
+
+<div class="hazard" aria-hidden="true"></div>
+<div class="ticker" aria-hidden="true"><div>
+  <span>Yalla</span><i>/</i><span>Smash burgers</span><i>/</i><span>Pembroke Pines</span><i>/</i><span>Coming soon</span><i>/</i><span>Book the truck</span><i>/</i><span>Yalla</span><i>/</i><span>Smash burgers</span><i>/</i><span>Pembroke Pines</span><i>/</i><span>Coming soon</span><i>/</i><span>Book the truck</span><i>/</i>
+</div></div>
+
+<section id="truck" class="dark">
+  <div class="wrap">
+    <span class="sample">Sample layout</span>
+    <h2>Where's the <b>truck?</b></h2>
+    <p class="sub">One look tells people where you are parked today. You change a stop from your phone in under a minute, and today's row lights up by itself.</p>
+    <ul class="board" id="board">
+      <li class="row"><b>Mon</b><span><i class="ghost" style="width:62%"></i><small>Your stop here</small></span><span><i class="ghost" style="width:70%"></i><small>Hours here</small></span><em class="pill">Today</em></li>
+      <li class="row"><b>Tue</b><span><i class="ghost" style="width:48%"></i><small>Your stop here</small></span><span><i class="ghost" style="width:70%"></i><small>Hours here</small></span><em class="pill">Today</em></li>
+      <li class="row"><b>Wed</b><span><i class="ghost" style="width:70%"></i><small>Your stop here</small></span><span><i class="ghost" style="width:70%"></i><small>Hours here</small></span><em class="pill">Today</em></li>
+      <li class="row"><b>Thu</b><span><i class="ghost" style="width:54%"></i><small>Private event</small></span><span><i class="ghost" style="width:70%"></i><small>Hours here</small></span><em class="pill">Today</em></li>
+      <li class="row"><b>Fri</b><span><i class="ghost" style="width:66%"></i><small>Your stop here</small></span><span><i class="ghost" style="width:70%"></i><small>Hours here</small></span><em class="pill">Today</em></li>
+      <li class="row"><b>Sat</b><span><i class="ghost" style="width:58%"></i><small>Weekend stop here</small></span><span><i class="ghost" style="width:70%"></i><small>Hours here</small></span><em class="pill">Today</em></li>
+      <li class="row off"><b>Sun</b><span><i class="ghost" style="width:40%"></i><small>Day off, or your stop here</small></span><span><i class="ghost" style="width:70%"></i><small>To be set</small></span><em class="pill">Today</em></li>
+    </ul>
+  </div>
+</section>
+
+<section id="menu">
+  <div class="wrap">
+    <span class="sample">Your menu goes here</span>
+    <h2>The <b>menu</b> board</h2>
+    <p class="sub">Your real burgers and prices, set big enough to read from the back of the line. Change a price once and it changes everywhere.</p>
+    <div class="cards">
+      <div class="card hot"><h3>Smash burgers <i>01</i></h3><ul>
+        <li><span class="ghost" style="width:72%"></span><em>$</em><span class="ghost s" style="width:90%"></span></li>
+        <li><span class="ghost" style="width:56%"></span><em>$</em><span class="ghost s" style="width:78%"></span></li>
+        <li><span class="ghost" style="width:80%"></span><em>$</em><span class="ghost s" style="width:64%"></span></li>
+        <li><span class="ghost" style="width:60%"></span><em>$</em><span class="ghost s" style="width:84%"></span></li></ul></div>
+      <div class="card"><h3>On the side <i>02</i></h3><ul>
+        <li><span class="ghost" style="width:58%"></span><em>$</em><span class="ghost s" style="width:74%"></span></li>
+        <li><span class="ghost" style="width:70%"></span><em>$</em><span class="ghost s" style="width:60%"></span></li>
+        <li><span class="ghost" style="width:46%"></span><em>$</em><span class="ghost s" style="width:82%"></span></li></ul></div>
+      <div class="card"><h3>Drinks <i>03</i></h3><ul>
+        <li><span class="ghost" style="width:64%"></span><em>$</em><span class="ghost s" style="width:52%"></span></li>
+        <li><span class="ghost" style="width:50%"></span><em>$</em><span class="ghost s" style="width:70%"></span></li>
+        <li><span class="ghost" style="width:76%"></span><em>$</em><span class="ghost s" style="width:58%"></span></li></ul></div>
+    </div>
+  </div>
+</section>
+
+<section class="redband">
+  <div class="wrap">
+    <h2>Built so no request <b>gets missed.</b></h2>
+    <p class="sub">What this site would do for the owner while the truck is busy.</p>
+    <ol class="steps">
+      <li><strong>Every request texts your phone at once.</strong><span>When someone asks to book the truck, you get a text that second. Nothing waits in an inbox.</span></li>
+      <li><strong>The customer hears back right away.</strong><span>They get an instant reply that thanks them and says you will be in touch.</span></li>
+      <li><strong>Everything lands in one list.</strong><span>Calls, texts and forms sit together, so you can see who asked and who still needs an answer.</span></li>
+    </ol>
+  </div>
+</section>
+
+<section id="book">
+  <div class="wrap split">
+    <div>
+      <h2>Yalla, bring <b>the truck.</b></h2>
+      <p class="sub">Want smash burgers at your office, party or game day? Or just want to know the day we open? Leave your name and number and we will text you back.</p>
+      <p class="sub" style="margin-bottom:0">Yalla Smash Burger is coming soon to Pembroke Pines, Florida.</p>
+    </div>
+    <form id="bookform" novalidate>
+      <div class="hazard" aria-hidden="true"></div>
+      <div class="fields">
+        <label for="y-name">Your name</label><input id="y-name" autocomplete="name">
+        <label for="y-phone">Mobile number</label><input id="y-phone" type="tel" autocomplete="tel">
+        <label for="y-kind">What do you need</label>
+        <select id="y-kind"><option>Tell me when you open</option><option>Truck at my office or workplace</option><option>Truck at a party or private event</option><option>Truck at a market or festival</option><option>Something else</option></select>
+        <label for="y-date">Date you have in mind</label><input id="y-date" type="date">
+        <button class="btn red" type="submit">Send it, yalla</button>
+        <p class="note" id="y-note" role="status">This is a demo, so nothing was sent. On the live site this request would text the owner right away.</p>
+      </div>
+    </form>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div><a class="logo" href="#top">Yalla <span>Smash</span><small>Burger</small></a><p>Food truck. Pembroke Pines, Florida.<br>Coming soon.</p></div>
+    <p class="hgs">This page is a concept built by Harper Growth Systems to show what a site for Yalla Smash Burger could look like. It is not affiliated with or approved by the business. The only facts used are the business name, type and city from public state records.</p>
+  </div>
+</footer>
+
+<div class="bar"><a class="btn" href="#truck">Find the truck</a><a class="btn red" href="#book">Book us</a></div>
+
+<script>
+(function(){
+  var rows=document.getElementById('board').children, t=(new Date().getDay()+6)%7;
+  if(rows[t]){rows[t].className+=' today';}
+  document.getElementById('bookform').addEventListener('submit',function(e){
+    e.preventDefault();
+    document.getElementById('y-note').className='note show';
+  });
+})();
+</script>
+</body>
+</html>

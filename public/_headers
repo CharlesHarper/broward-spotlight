@@ -1,3 +1,7 @@
 # Stylesheets under /_astro/ get a new name whenever they change, so a browser can keep each one for a year without asking again.
 /_astro/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Hand-built concept websites for new businesses (Harper Growth Systems). Shown by link only, never offered to search engines.
+/concept/*
+  X-Robots-Tag: noindex, nofollow

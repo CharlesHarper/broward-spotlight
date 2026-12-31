@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tacos Don Jorge website concept</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Work+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a street-party flyer. Papel picado strung across the top, chunky letters with a hard shadow, tilted sticker cards. Single theme by choice. */
+:root{
+  --masa:#fff3d6; --rosa:#ff2e7e; --cempa:#ffa51f; --agua:#00a39b; --noche:#22123a; --crema:#fffaf0;
+  --display:"Bowlby One","Arial Black",sans-serif; --body:"Work Sans",system-ui,sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--masa);color:var(--noche);font-family:var(--body);font-size:17px;line-height:1.55;padding-bottom:78px}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--noche);outline-offset:3px}
+.concept{background:var(--noche);color:var(--crema);font-size:13px;text-align:center;padding:8px 16px}
+.concept b{color:var(--cempa)}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+.picado{display:flex;justify-content:center;gap:0;overflow:hidden;border-top:3px solid var(--noche);margin-top:-1px}
+.picado svg{flex:none;width:92px;height:84px;transform-origin:top center;animation:sway 3.4s ease-in-out infinite}
+.picado svg:nth-child(even){animation-delay:-1.7s}
+@keyframes sway{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 0 0;flex-wrap:wrap}
+.logo{font-family:var(--display);font-size:22px;text-decoration:none;line-height:1;text-transform:uppercase}
+.logo span{color:var(--rosa)}
+nav ul{display:flex;gap:22px;list-style:none;margin:0;padding:0;font-weight:700;font-size:15px}
+nav ul a{text-decoration:none} nav ul a:hover{color:var(--rosa)}
+.btn{display:inline-block;background:var(--rosa);color:var(--crema);font-family:var(--display);font-size:17px;text-transform:uppercase;text-decoration:none;padding:14px 24px;border:3px solid var(--noche);border-radius:14px;box-shadow:5px 5px 0 var(--noche);cursor:pointer;transition:transform .1s,box-shadow .1s;letter-spacing:.02em}
+.btn:hover{transform:translate(3px,3px);box-shadow:2px 2px 0 var(--noche)}
+.btn.teal{background:var(--agua)} .btn.sun{background:var(--cempa);color:var(--noche)}
+.hero{padding:34px 0 60px;text-align:left}
+.hero-grid{display:grid;grid-template-columns:1.2fr .8fr;gap:30px;align-items:center}
+.stamp{display:inline-block;background:var(--agua);color:var(--crema);font-weight:700;font-size:13px;letter-spacing:.12em;text-transform:uppercase;padding:8px 14px;border:3px solid var(--noche);border-radius:999px;transform:rotate(-3deg)}
+h1{font-family:var(--display);font-size:clamp(54px,12vw,138px);line-height:.88;margin:22px 0 22px;text-transform:uppercase;color:var(--rosa);text-shadow:4px 4px 0 var(--noche);letter-spacing:-.01em}
+h1 span{display:block;color:var(--cempa)}
+.lede{font-size:20px;max-width:30em;margin:0 0 28px;font-weight:500}
+.cta-row{display:flex;gap:16px;flex-wrap:wrap}
+.taco{width:100%;height:auto;animation:wobble 5s ease-in-out infinite}
+@keyframes wobble{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
+.zig{height:22px;background:linear-gradient(135deg,var(--noche) 25%,transparent 25%) 0 0/22px 22px,linear-gradient(225deg,var(--noche) 25%,transparent 25%) 0 0/22px 22px}
+.band{background:var(--agua);color:var(--crema);padding:64px 0 70px}
+.band.pink{background:var(--rosa)}
+section{padding:70px 0}
+h2{font-family:var(--display);font-size:clamp(34px,6vw,64px);line-height:.95;text-transform:uppercase;margin:0 0 12px;text-wrap:balance}
+.sub{max-width:36em;margin:0 0 30px;font-size:18px;font-weight:500}
+.sample{display:inline-block;font-family:var(--body);font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;border:2px dashed currentColor;border-radius:999px;padding:3px 10px;vertical-align:middle;margin-left:8px}
+.find{display:grid;grid-template-columns:1fr 1fr;gap:26px}
+.sticker{background:var(--crema);color:var(--noche);border:3px solid var(--noche);border-radius:22px;padding:26px;box-shadow:7px 7px 0 var(--noche)}
+.sticker.tilt{transform:rotate(-1.5deg)} .sticker.tilt2{transform:rotate(1.2deg)}
+.sticker h3{font-family:var(--display);font-size:24px;text-transform:uppercase;margin:0 0 10px;color:var(--rosa)}
+.now{display:flex;align-items:center;gap:10px;font-weight:700;margin-bottom:12px}
+.now i{width:14px;height:14px;border-radius:50%;background:#27c24c;border:2px solid var(--noche);animation:blink 1.4s infinite}
+@keyframes blink{50%{opacity:.25}}
+.ghost{display:block;height:13px;border-radius:7px;background:#e9dcc0;margin:9px 0}
+.rows{list-style:none;margin:0;padding:0}
+.rows li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:2px dotted #cdbf9f;font-weight:500}
+.rows li b{font-family:var(--display);font-size:15px;text-transform:uppercase}
+.menu{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.card{background:var(--crema);border:3px solid var(--noche);border-radius:22px;padding:22px;box-shadow:6px 6px 0 var(--cempa)}
+.card:nth-child(2){box-shadow:6px 6px 0 var(--rosa)} .card:nth-child(3){box-shadow:6px 6px 0 var(--agua)}
+.card h3{font-family:var(--display);text-transform:uppercase;font-size:22px;margin:0 0 6px}
+.line{display:flex;align-items:center;gap:10px;padding:8px 0}
+.line .ghost{flex:1;margin:0} .line b{font-family:var(--display);color:var(--rosa)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:34px;align-items:start}
+form{display:grid;gap:4px}
+label{font-weight:700;font-size:14px;margin-top:10px}
+input,select{font:inherit;padding:13px;border:3px solid var(--noche);border-radius:12px;background:#fff;width:100%;color:var(--noche)}
+form .btn{margin-top:18px;justify-self:start}
+.note{display:none;background:var(--cempa);border:3px solid var(--noche);border-radius:12px;padding:12px 14px;font-size:15px;margin:14px 0 0;font-weight:500}
+.note.show{display:block}
+.wins{list-style:none;margin:24px 0 0;padding:0;display:grid;gap:14px}
+.wins li{background:rgba(255,250,240,.16);border:2px solid var(--crema);border-radius:16px;padding:14px 16px}
+footer{background:var(--noche);color:var(--crema);padding:40px 0;font-size:14px}
+footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
+footer p{max-width:34em;margin:0;opacity:.85}
+footer .logo{color:var(--cempa)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--masa);border-top:3px solid var(--noche);padding:10px 14px 12px;display:flex;gap:12px;z-index:9}
+.bar a{flex:1;text-align:center;padding:11px 6px;font-size:14px;box-shadow:3px 3px 0 var(--noche)}
+@media (min-width:821px){.bar{display:none} body{padding-bottom:0}}
+@media (max-width:820px){
+  nav ul{display:none}
+  .hero-grid,.find,.menu,.split{grid-template-columns:1fr}
+  .taco{max-width:300px;margin:0 auto;display:block}
+  .picado svg{width:66px;height:60px}
+  section{padding:54px 0} .band{padding:50px 0 56px}
+  h1{text-shadow:3px 3px 0 var(--noche)}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important} html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="concept"><b>Website concept</b> by Harper Growth Systems. Not the official site of Tacos Don Jorge. Menu, stops and hours are layout samples.</div>
+<div class="picado" id="picado" aria-hidden="true"></div>
+
+<header class="wrap"><nav>
+  <a class="logo" href="#top">Tacos <span>Don Jorge</span></a>
+  <ul><li><a href="#find">Find the truck</a></li><li><a href="#menu">Menu</a></li><li><a href="#catering">Catering</a></li></ul>
+  <a class="btn sun" href="#catering">Book the truck</a>
+</nav></header>
+
+<main id="top">
+<div class="hero wrap"><div class="hero-grid">
+  <div>
+    <span class="stamp">Coming soon · Deerfield Beach</span>
+    <h1>Tacos <span>Don Jorge</span></h1>
+    <p class="lede">A taco truck on its way to Deerfield Beach, Florida. Find out where we're parked, see what's on the menu, or book the truck for your party.</p>
+    <div class="cta-row"><a class="btn" href="#find">Where's the truck?</a><a class="btn teal" href="#menu">See the menu</a></div>
+  </div>
+  <svg class="taco" viewBox="0 0 400 320" role="img" aria-label="Illustration of a taco">
+    <ellipse cx="200" cy="296" rx="150" ry="12" fill="#22123a" opacity=".15"/>
+    <g stroke="#22123a" stroke-width="6" stroke-linejoin="round">
+      <path d="M70 250c0-80 58-150 130-150s130 70 130 150z" fill="#00a39b"/>
+      <g fill="#ff2e7e"><circle cx="130" cy="150" r="26"/><circle cx="270" cy="150" r="26"/><circle cx="200" cy="118" r="30"/></g>
+      <g fill="#7ed957"><path d="M92 196q20-40 44-8q18-38 44-6q22-40 46-4q20-36 46 2q22-30 38 16v20H92z"/></g>
+      <path d="M40 256c0-92 72-128 160-128s160 36 160 128z" fill="#ffa51f"/>
+    </g>
+    <g fill="#22123a" opacity=".28"><circle cx="120" cy="200" r="6"/><circle cx="180" cy="176" r="5"/><circle cx="250" cy="190" r="7"/><circle cx="300" cy="222" r="5"/><circle cx="210" cy="226" r="6"/><circle cx="150" cy="234" r="4"/></g>
+    <g transform="translate(330 60)" fill="#ff2e7e" stroke="#22123a" stroke-width="5"><path d="M0-34l9 22 24 2-18 16 6 24L0 17l-21 13 6-24-18-16 24-2z"/></g>
+    <g transform="translate(56 76) scale(.6)" fill="#ffa51f" stroke="#22123a" stroke-width="7"><path d="M0-34l9 22 24 2-18 16 6 24L0 17l-21 13 6-24-18-16 24-2z"/></g>
+  </svg>
+</div></div>
+
+<div class="zig" aria-hidden="true"></div>
+<div class="band" id="find"><div class="wrap">
+  <h2>Where's the truck? <span class="sample">Sample layout</span></h2>
+  <p class="sub">The first thing people ask a food truck. Here it's the first thing they see, and you change it from your phone.</p>
+  <div class="find">
+    <div class="sticker tilt">
+      <h3>Right now</h3>
+      <div class="now"><i></i><span>Serving today</span></div>
+      <span class="ghost" style="width:80%"></span><span class="ghost" style="width:56%"></span>
+      <p style="margin:16px 0 0"><a class="btn teal" href="#find">Get directions</a></p>
+    </div>
+    <div class="sticker tilt2">
+      <h3>This week</h3>
+      <ul class="rows" id="rows"></ul>
+    </div>
+  </div>
+</div></div>
+
+<section id="menu"><div class="wrap">
+  <h2>El menú <span class="sample">Your food goes here</span></h2>
+  <p class="sub">Your real tacos and prices, big enough to read from the back of the line. Sold out of something? Cross it off in one tap.</p>
+  <div class="menu">
+    <div class="card"><h3>Tacos</h3>
+      <div class="line"><span class="ghost"></span><b>$</b></div><div class="line"><span class="ghost"></span><b>$</b></div><div class="line"><span class="ghost"></span><b>$</b></div><div class="line"><span class="ghost"></span><b>$</b></div></div>
+    <div class="card"><h3>Plates</h3>
+      <div class="line"><span class="ghost"></span><b>$</b></div><div class="line"><span class="ghost"></span><b>$</b></div><div class="line"><span class="ghost"></span><b>$</b></div></div>
+    <div class="card"><h3>Drinks</h3>
+      <div class="line"><span class="ghost"></span><b>$</b></div><div class="line"><span class="ghost"></span><b>$</b></div><div class="line"><span class="ghost"></span><b>$</b></div></div>
+  </div>
+</div></section>
+
+<div class="band pink" id="catering"><div class="wrap split">
+  <div>
+    <h2>Tacos for your party</h2>
+    <p class="sub">Birthdays, quinceañeras, job sites, office lunches. Tell us when and how many, and we'll text you back.</p>
+    <ul class="wins">
+      <li><b>Every request lands on your phone.</b> No booking gets lost in a DM or an inbox.</li>
+      <li><b>The customer hears back in seconds.</b> An automatic text says you got it.</li>
+      <li><b>One list of every lead.</b> Calls, texts and forms together.</li>
+    </ul>
+  </div>
+  <form class="sticker" id="cater" novalidate>
+    <label for="t-name">Your name</label><input id="t-name" autocomplete="name">
+    <label for="t-phone">Mobile number</label><input id="t-phone" type="tel" autocomplete="tel">
+    <label for="t-guests">How many people</label>
+    <select id="t-guests"><option>Up to 25</option><option>25 to 50</option><option>50 to 100</option><option>More than 100</option></select>
+    <label for="t-date">Date</label><input id="t-date" type="date">
+    <button class="btn" type="submit">Ask about my date</button>
+    <p class="note" id="t-note" role="status">This is a demo, so nothing was sent. On the live site this request would text the owner right away.</p>
+  </form>
+</div></div>
+</main>
+
+<footer><div class="wrap">
+  <div><a class="logo" href="#top">Tacos Don Jorge</a><p>Food truck · Deerfield Beach, Florida<br>Opening details to come.</p></div>
+  <p>This page is a concept built by Harper Growth Systems to show what a site for Tacos Don Jorge could look like. It is not affiliated with or approved by the business. The only facts used are the business name, type and city from public state records.</p>
+</div></footer>
+
+<div class="bar"><a class="btn teal" href="#find">Find us</a><a class="btn" href="#catering">Book us</a></div>
+
+<script>
+(function(){
+  var cols=['#ff2e7e','#ffa51f','#00a39b','#22123a'], p=document.getElementById('picado'), n=Math.ceil(Math.max(innerWidth,360)/66)+1, h='';
+  for(var i=0;i<n;i++){var c=cols[i%4];
+    h+='<svg viewBox="0 0 92 84"><path fill="'+c+'" fill-rule="evenodd" d="M4 0h84v56l-10 12-11-12-10 12-11-12-10 12-11-12-10 12-11-12zM46 12l10 14-10 14-10-14zM20 14a6 6 0 1 0 .1 0zM72 14a6 6 0 1 0 .1 0zM20 36a5 5 0 1 0 .1 0zM72 36a5 5 0 1 0 .1 0z"/></svg>';}
+  p.innerHTML=h;
+  var days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], r=document.getElementById('rows'), t=(new Date().getDay()+6)%7;
+  days.forEach(function(d,i){var li=document.createElement('li');li.innerHTML='<b>'+d+(i===t?' · today':'')+'</b><span>'+(i===0?'Day off':'Your stop and hours')+'</span>';r.appendChild(li)});
+  document.getElementById('cater').addEventListener('submit',function(e){e.preventDefault();document.getElementById('t-note').classList.add('show')});
+})();
+</script>
+</body>
+</html>
