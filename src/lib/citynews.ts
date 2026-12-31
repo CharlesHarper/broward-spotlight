@@ -3,6 +3,8 @@
 // Others publish WordPress feeds. Feeds are found automatically and re-checked weekly.
 
 import { CITY_NAMES } from './shared';
+import { PICKS } from '../data/holiday-picks';
+import { CITY_PICKS } from '../data/city-picks';
 
 // Official sites. Where a city has used more than one address, both are listed and the first that answers wins.
 export const CITY_SITES: Record<string, string | string[]> = {
@@ -253,12 +255,35 @@ export async function refreshCityFeeds(db: D1Database, perRun = 4) {
   return { read: cities.length, kept: added, note: notes.join(' ') || 'nothing due' };
 }
 
+/**
+ * Hand-checked events (holiday picks and city picks) in the shape of calendar rows, so a city's page shows them beside
+ * whatever its official calendar feed carries. Finished events are left out. Ids are negative: they are not database rows.
+ */
+export function pickedEvents(now = nowEt(), slug?: string | null): (CityItem & { city_name: string | null })[] {
+  const rows = [
+    ...PICKS.map((p) => ({ city: p.city, title: p.title, url: p.links[0].url, source: p.links[0].label, location: [p.venue, p.address].filter(Boolean).join('\n'), starts: p.starts, ends: p.ends ?? null, when: [p.when.split('.')[0], p.free ? 'Free' : null].filter(Boolean).join(' · ') })),
+    ...CITY_PICKS.map((p) => ({ city: p.city, title: p.title, url: p.url, source: p.source, location: p.location, starts: p.starts, ends: p.ends ?? null, when: p.when })),
+  ];
+  return rows.filter((r) => (!slug || r.city === slug) && (r.ends ?? r.starts) >= now.slice(0, 16)).map((r, n) => ({
+    id: -1 - n, city_slug: r.city, kind: 'event', title: r.title, url: r.url, source: r.source, summary: null, published_at: null,
+    starts_at: r.starts, ends_at: r.ends, time_text: r.when, location: r.location, city_name: CITY_NAMES[r.city] ?? null,
+  }));
+}
+/** Calendar rows plus hand-checked picks, soonest first, without listing the same page twice. */
+function withPicks<T extends CityItem>(rows: T[], picks: T[], now: string, limit: number): T[] {
+  if (!picks.length) return rows;
+  const seen = new Set(rows.map((r) => r.url));
+  return [...rows, ...picks.filter((p) => !seen.has(p.url))]
+    .sort((x, y) => effectiveStart(x, now).localeCompare(effectiveStart(y, now)) || String(x.starts_at).localeCompare(String(y.starts_at))).slice(0, limit);
+}
+
 export async function cityItems(db: D1Database, slug: string, kind: 'news' | 'event', limit = 6) {
+  const now = nowEt();
   const st = kind === 'event'
-    ? db.prepare(`SELECT * FROM city_items WHERE city_slug = ?2 AND kind = 'event' AND COALESCE(ends_at, starts_at) >= ?1 ORDER BY ${EFFECTIVE_START}, starts_at LIMIT ?3`).bind(nowEt(), slug, limit)
+    ? db.prepare(`SELECT * FROM city_items WHERE city_slug = ?2 AND kind = 'event' AND COALESCE(ends_at, starts_at) >= ?1 ORDER BY ${EFFECTIVE_START}, starts_at LIMIT ?3`).bind(now, slug, limit)
     : db.prepare(`SELECT * FROM city_items WHERE city_slug = ? AND kind = 'news' ORDER BY published_at DESC LIMIT ?`).bind(slug, limit);
   const { results } = await st.all<CityItem>().catch(() => ({ results: [] as CityItem[] }));
-  return results;
+  return kind === 'event' ? withPicks(results, pickedEvents(now, slug) as CityItem[], now, limit) : results;
 }
 /** Government meetings, and offices shut for a holiday. Useful on a city's own page, but not what people mean by "what's on this week". */
 export const CIVIC = /\b(board|committee|commission(?:ers?)?|council|meeting|workshop|hearing|agenda|budget|trustees?|advisory|magistrate|zoning|pension|quorum|task force|subcommittee|code enforcement|special session|c\.?r\.?a\.?|hbcra|offices?\s+(?:are\s+|will be\s+)?closed|(?:city|town|village)\s+hall\s+(?:is\s+|will be\s+)?closed|in observance of)\b/i;
@@ -278,7 +303,8 @@ export async function browardItems(db: D1Database, kind: 'news' | 'event', limit
         ${city ? 'AND i.city_slug = ?3' : ''} ORDER BY ${EFFECTIVE_START.replace(/starts_at/g, 'i.starts_at')}, i.starts_at LIMIT ?2`).bind(...(city ? [now, take, city] : [now, take]))
     : db.prepare(`SELECT i.*, c.name AS city_name FROM city_items i LEFT JOIN cities c ON c.slug = i.city_slug WHERE i.kind = 'news' ${city ? 'AND i.city_slug = ?2' : ''} ORDER BY i.published_at DESC LIMIT ?1`).bind(...(city ? [take, city] : [take]));
   type Row = CityItem & { city_name: string | null };
-  const { results } = await st.all<Row>().catch(() => ({ results: [] as Row[] }));
+  const { results: fromDb } = await st.all<Row>().catch(() => ({ results: [] as Row[] }));
+  const results = kind === 'event' ? withPicks(fromDb, pickedEvents(now, city) as Row[], now, take) : fromDb;
   if (!forPeople) return results;
   if (kind === 'news') return results.filter((n) => !(n.city_slug === 'broward' && OUTSIDE.test(n.title))).slice(0, limit);
   const perCity: Record<string, number> = {};

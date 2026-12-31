@@ -8,6 +8,9 @@ import { cityItems } from '../../../lib/citynews';
 import { env } from '../../../lib/util';
 import { cityPhotoUrl } from '../../../data/cities';
 import Subscribe from '../../../components/Subscribe.astro';
+import { PICKS } from '../../../data/holiday-picks';
+import { holidayBySlug } from '../../../lib/holidays';
+import { nowEt } from '../../../lib/citynews';
 
 const e = env(Astro.locals);
 const slug = Astro.params.slug!;
@@ -18,6 +21,9 @@ const page = Number(Astro.url.searchParams.get('page') ?? 1) || 1;
 // This address is also the "Events & venues" category for the city (DJs, venues, rentals), so both live here.
 const [items, venues] = await Promise.all([cityItems(e.DB, slug, KIND, 60), listBusinesses(e.DB, { city: slug, category: 'events', page })]);
 const site = e.SITE_URL.replace(/\/$/, '');
+// A holiday guide that has something in this city right now (New Year's Eve, on the day).
+const nowLocal = nowEt().slice(0, 16);
+const guides = [...new Set(PICKS.filter((p) => p.city === slug && (p.ends ?? p.starts) >= nowLocal).map((p) => p.holiday))].map((x) => holidayBySlug(x)).filter((h) => h && !h.external);
 const where = `${city.name}, FL`;
 const title = KIND === 'event' ? `Events in ${where}: this week and coming up` : `${city.name} news and city updates`;
 const description = KIND === 'event'
@@ -53,6 +59,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=900');
     </header>
     {items.length ? <section class="panel"><CityItems items={items} kind={KIND} full /></section>
       : <p class="notice">No upcoming events posted right now. We check the official {city.name} website every day. <a href="/news">See events across Broward</a>.</p>}
+    {guides.map((h) => <p class="notice">More for {h!.name} in {city.name} and nearby: <a href={`/holidays/${h!.slug}`}>the {h!.name} guide for Broward</a>.</p>)}
     {venues.total > 0 && (
       <section class="stack">
         <div class="section-head"><h2>Event venues, DJs &amp; planners in {city.name} <span class="muted small">({venues.total.toLocaleString()})</span></h2></div>
