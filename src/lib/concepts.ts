@@ -12,8 +12,8 @@
  * The email address comes from the state's plan record (see lib/openings.ts), read here and nowhere else. It is used only
  * when that address belongs to this one business; an address shared by several is an architect's or a permit company's.
  */
-import { ensureHgs, cleanEmail, hgsWebhook, quietDay, mailServer } from './hgs';
-import { ensureOpenings } from './openings';
+import { ensureHgs, cleanEmail, hgsWebhook, quietDay, mailServer, BIG_NAMES } from './hgs';
+import { ensureOpenings, openingLeads, kindLabel } from './openings';
 import { CITY_NAMES } from './shared';
 import { trackerScript } from './previewact';
 import { sendPreview } from './hgspreview';
@@ -91,12 +91,14 @@ export async function conceptRows(db: D1Database): Promise<ConceptRow[]> {
   return results;
 }
 
-export interface ConceptSettings { on: boolean; per_day: number }
+/** `per_week` is how many new concept sites get built each week (0 pauses building). Charles, Dec 31, 2026: start at 5, later 10, then 20; only he raises it. */
+export interface ConceptSettings { on: boolean; per_day: number; per_week: number }
 export async function conceptSettings(db: D1Database): Promise<ConceptSettings> {
   const v = await db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_concepts'`).first<{ value: string }>().catch(() => null);
-  let s = { on: false, per_day: 2 };
+  let s = { on: false, per_day: 2, per_week: 5 };
   try { if (v) s = { ...s, ...JSON.parse(v.value) }; } catch { /* keep it off */ }
-  return { on: s.on === true, per_day: Math.max(1, Math.min(5, Number(s.per_day) || 2)) };
+  const w = Number(s.per_week);
+  return { on: s.on === true, per_day: Math.max(1, Math.min(5, Number(s.per_day) || 2)), per_week: Number.isFinite(w) ? Math.max(0, Math.min(20, Math.round(w))) : 5 };
 }
 export async function saveConceptSettings(db: D1Database, s: ConceptSettings) {
   await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_concepts', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(JSON.stringify(s)).run();
@@ -109,6 +111,8 @@ export async function saveConceptSettings(db: D1Database, s: ConceptSettings) {
 export async function conceptAutopilot(env: Env, perRun = 2, now = new Date()): Promise<{ read: number; kept: number; note: string }> {
   const db = env.DB;
   await ensureConcepts(db);
+  // New concept folders added since the last run join the list here, so nobody has to open the admin page first.
+  await seedConcepts(db).catch((err) => console.log('concept seed failed', String(err)));
   const s = await conceptSettings(db);
   if (!s.on || !(await hgsWebhook(db))) return { read: 0, kept: 0, note: 'concept emails off' };
   const et = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hour12: false }).formatToParts(now);
@@ -175,4 +179,24 @@ export function conceptPage(html: string, token: string, name: string, me: boole
   const tail = `${bar('end')}<script>${inScript(js)}</script>${me ? '' : `<script>${inScript(trackerScript(token))}</script>`}`;
   const at = open.index + open[0].length;
   return `${html.slice(0, at)}${css}${bar('top')}${html.slice(at, close)}${tail}${html.slice(close)}`;
+}
+
+export interface ConceptCandidate { name: string; city: string; kind: string; stage: string }
+/**
+ * Which places should get a concept site next, and how many to build this week. A place qualifies when it is on the
+ * coming-soon list or was licensed in the last 30 days, has an email of its own on the state record (the address itself
+ * never leaves the database), is not a chain, and has no concept yet. Newest first. Only facts the public page already
+ * shows are returned.
+ */
+export async function conceptNext(db: D1Database): Promise<{ per_week: number; built_last_7_days: number; build_now: number; candidates: ConceptCandidate[] }> {
+  await ensureConcepts(db);
+  await seedConcepts(db).catch(() => {});
+  const s = await conceptSettings(db);
+  const built = Number((await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE concept IS NOT NULL AND picked_at >= datetime('now', '-150 hours')`).first<{ n: number }>())?.n ?? 0);
+  const leads = await openingLeads(db);
+  const has = (name: string, city: string) => CONCEPTS.some((c) => CITY_NAMES[c.city_slug] === city && name.toLowerCase().startsWith(c.match));
+  const candidates = leads
+    .filter((l) => l.email && Number(l.shared) <= 1 && cleanEmail(l.email) && !BIG_NAMES.test(l.name) && !has(l.name, l.city))
+    .slice(0, 30).map((l) => ({ name: l.name, city: l.city, kind: kindLabel(l.kind, l.work), stage: l.licensed_on ? 'licensed' : 'plans on file' }));
+  return { per_week: s.per_week, built_last_7_days: built, build_now: Math.max(0, Math.min(s.per_week - built, candidates.length)), candidates };
 }
