@@ -21,7 +21,7 @@ a{color:inherit}
 :focus-visible{outline:3px solid var(--noche);outline-offset:3px}
 .concept{background:var(--noche);color:var(--crema);font-size:13px;text-align:center;padding:8px 16px}
 .concept b{color:var(--cempa)}
-.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+.wrap{max-width:1080px;margin:0 auto;padding-left:20px;padding-right:20px}
 .picado{display:flex;justify-content:center;gap:0;overflow:hidden;border-top:3px solid var(--noche);margin-top:-1px}
 .picado svg{flex:none;width:92px;height:84px;transform-origin:top center;animation:sway 3.4s ease-in-out infinite}
 .picado svg:nth-child(even){animation-delay:-1.7s}
@@ -92,6 +92,11 @@ footer .logo{color:var(--cempa)}
   h1{text-shadow:3px 3px 0 var(--noche)}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important} html{scroll-behavior:auto}}
+
+/* gutters always hold, and nothing scrolls sideways */
+.wrap{padding-left:20px!important;padding-right:20px!important}
+html,body{overflow-x:clip}
+@media (max-width:820px){nav>.btn{display:none}}
 </style>
 </head>
 <body>

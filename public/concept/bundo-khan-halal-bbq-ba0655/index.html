@@ -20,7 +20,7 @@ body{margin:0;background:var(--coal);color:var(--bone);font-family:var(--body);f
 a{color:inherit}
 :focus-visible{outline:2px solid var(--flame);outline-offset:3px}
 .concept{background:var(--brass);color:var(--coal);font-size:13px;text-align:center;padding:8px 16px;font-weight:600}
-.wrap{max-width:1100px;margin:0 auto;padding:0 20px}
+.wrap{max-width:1100px;margin:0 auto;padding-left:20px;padding-right:20px}
 header{position:absolute;left:0;right:0;z-index:3}
 nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 0}
 .logo{font-family:var(--display);font-weight:900;font-size:26px;letter-spacing:.06em;text-decoration:none;text-transform:uppercase;line-height:1}
@@ -99,6 +99,10 @@ footer p{max-width:34em;margin:0}
   h1 span{-webkit-text-stroke-width:1.2px}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* gutters always hold, and nothing scrolls sideways */
+.wrap{padding-left:20px!important;padding-right:20px!important}
+html,body{overflow-x:clip}
 </style>
 </head>
 <body>

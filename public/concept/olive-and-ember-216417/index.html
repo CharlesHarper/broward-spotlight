@@ -21,7 +21,7 @@ a{color:inherit}
 :focus-visible{outline:2px solid var(--copper-deep);outline-offset:4px}
 .groveband :focus-visible,footer :focus-visible,.concept :focus-visible{outline-color:var(--glow)}
 .concept{background:var(--grove);color:#e4e0cf;font-size:13px;text-align:center;padding:8px 16px;line-height:1.45}
-.wrap{max-width:1100px;margin:0 auto;padding:0 24px}
+.wrap{max-width:1100px;margin:0 auto;padding-left:24px;padding-right:24px}
 header{border-bottom:1px solid #cfc7b4}
 nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0}
 .logo{font-family:var(--display);font-weight:500;font-size:27px;line-height:1;text-decoration:none;display:inline-block;padding:6px 0;min-height:44px}
@@ -149,6 +149,10 @@ footer .hgs{max-width:36em;margin:0}
   footer{margin-top:64px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important} html{scroll-behavior:auto}}
+
+/* gutters always hold, and nothing scrolls sideways */
+.wrap{padding-left:24px!important;padding-right:24px!important}
+html,body{overflow-x:clip}
 </style>
 </head>
 <body>

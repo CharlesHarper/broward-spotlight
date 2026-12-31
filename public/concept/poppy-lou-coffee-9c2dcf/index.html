@@ -21,7 +21,7 @@ a{color:inherit}
 :focus-visible{outline:3px solid var(--leaf);outline-offset:3px;border-radius:6px}
 .concept{background:var(--leaf);color:var(--paper);font-size:13px;text-align:center;padding:8px 16px;letter-spacing:.02em}
 .concept b{color:var(--yolk)}
-.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+.wrap{max-width:1080px;margin:0 auto;padding-left:20px;padding-right:20px}
 nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 0;flex-wrap:wrap}
 .logo{font-family:var(--display);font-weight:900;font-size:26px;font-variation-settings:"SOFT" 100,"WONK" 1;color:var(--poppy);text-decoration:none;display:flex;align-items:center;gap:8px}
 .logo svg{width:34px;height:34px}
@@ -91,6 +91,11 @@ footer .logo{color:var(--yolk)}
   section{padding-bottom:60px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto}}
+
+/* gutters always hold, and nothing scrolls sideways */
+.wrap{padding-left:20px!important;padding-right:20px!important}
+html,body{overflow-x:clip}
+section{margin-bottom:0}
 </style>
 </head>
 <body>
@@ -135,7 +140,7 @@ footer .logo{color:var(--yolk)}
         <g fill="#f7b733"><path d="M70 114h32l-6 36H84z"/><path d="M134 114h32l-2 36h-28z"/><path d="M198 114h32l2 36h-28z"/><path d="M262 114h32l14 36h-28z"/></g>
         <rect x="86" y="236" width="220" height="12" rx="6" fill="#14382c"/>
         <g transform="translate(150 172)"><path d="M0 8h44v22a16 16 0 0 1-16 16H16A16 16 0 0 1 0 30z" fill="#e3321f"/><path d="M44 14h8a9 9 0 0 1 0 18h-8" fill="none" stroke="#e3321f" stroke-width="6"/><path d="M12 0c-4 4 4 6 0 10M24 -4c-4 4 4 6 0 10" stroke="#14382c" stroke-width="3" fill="none" stroke-linecap="round"/></g>
-        <text x="228" y="204" font-family="Fraunces,serif" font-style="italic" font-weight="800" font-size="24" fill="#14382c">hello!</text>
+        <text x="222" y="202" font-family="Fraunces,serif" font-style="italic" font-weight="800" font-size="17" fill="#14382c">hello!</text>
         <g transform="translate(336 262)"><g fill="#fff8f3"><circle cx="0" cy="-11" r="10"/><circle cx="11" cy="0" r="10"/><circle cx="0" cy="11" r="10"/><circle cx="-11" cy="0" r="10"/></g><circle r="6" fill="#f7b733"/></g>
         <rect x="40" y="290" width="466" height="18" rx="9" fill="#14382c"/>
         <g><circle cx="130" cy="312" r="34" fill="#14382c"/><circle cx="130" cy="312" r="14" fill="#f7b733"/><circle cx="420" cy="312" r="34" fill="#14382c"/><circle cx="420" cy="312" r="14" fill="#f7b733"/></g>
