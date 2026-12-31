@@ -427,7 +427,7 @@ details.panel[open] > summary::after { content: "–"; }
 .plain-links a { font-size: 15px; }
 
 /* Holiday guides: photo hero, the day at a glance, photo section bands, event cards. */
-main:has(> .hol-hero:first-child) { padding-top: 0; }
+main:has(> .hol-hero) { padding-top: 0; }
 .hol-hero { position: relative; isolation: isolate; overflow: hidden; background: var(--night); color: #fff; margin-bottom: 24px; }
 .hol-hero > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; }
 .hol-hero::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(8,20,25,.5) 0%, rgba(8,20,25,.7) 55%, rgba(8,20,25,.95) 100%); }
