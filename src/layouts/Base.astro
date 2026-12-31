@@ -128,6 +128,10 @@ const fullTitle = title === 'Broward Spotlight' ? title : `${title} | Broward Sp
         </nav>
       </div>
       <p class="fine">Broward Spotlight is independent and is not affiliated with the Florida Department of Business and Professional Regulation or any government agency. Records can lag behind real-world fixes; always check the official source linked on each listing.</p>
+      {/* Home page only: one link is enough, and the same badge on every page would read as a link scheme. */}
+      {Astro.url.pathname === '/' && (
+        <p style="margin:18px 0 0"><a href="https://harpergrowthsystems.com/" target="_blank" rel="noopener" title="Harper Growth Systems" style="display:inline-flex;align-items:center;gap:7px;height:41px;box-sizing:border-box;padding:0 10px 0 8px;border-radius:8px;background:#111c2e;border:1px solid #23395d;text-decoration:none;font-family:Arial,Helvetica,sans-serif;line-height:1.2;text-align:left"><span style="display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:5px;background:#1d4ed8;color:#fff;font-weight:700;font-size:14px">H</span><span><span style="display:block;color:#fff;font-size:9px;font-weight:700">Website by</span><span style="display:block;color:#93c5fd;font-size:10px;font-weight:700;white-space:nowrap">Harper Growth Systems</span></span></a></p>
+      )}
     </div>
   </footer>
   <script>
