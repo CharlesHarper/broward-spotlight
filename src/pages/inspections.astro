@@ -5,7 +5,7 @@ import Status from '../components/Status.astro';
 import Subscribe from '../components/Subscribe.astro';
 import { recentFlagged } from '../lib/db';
 import { env, fmtDate } from '../lib/util';
-import { plainDisposition, inspectionOutcome, type Tone } from '../lib/shared';
+import { plainDisposition, inspectionOutcome, SPOTLESS_SQL, type Tone } from '../lib/shared';
 // The results Broward inspections most often end with, in the state's words, explained.
 const LEGEND: { state: string; tone: Tone }[] = [
   { state: 'Inspection Completed - No Further Action', tone: 'ok' },
@@ -23,6 +23,9 @@ const r = await recentFlagged(env(Astro.locals).DB, 14, 200);
 // A page per city: the same records, one city at a time.
 const cities = (await env(Astro.locals).DB.prepare(`SELECT c.slug, c.name, COUNT(*) AS n FROM inspections i JOIN businesses b ON b.id = i.business_id JOIN cities c ON c.slug = b.city_slug
   WHERE i.date >= date('now', '-90 days') GROUP BY c.slug HAVING n >= 5 ORDER BY c.name`).all<{ slug: string; name: string; n: number }>().catch(() => ({ results: [] }))).results;
+// Good news too: routine visits in the same period that found no violations at all (the site-wide "spotless" test).
+const spotless = (await env(Astro.locals).DB.prepare(`SELECT i.date, b.name, b.slug, b.city FROM inspections i JOIN businesses b ON b.id = i.business_id
+  WHERE i.date >= ? AND b.status = 'active' AND ${SPOTLESS_SQL('i')} ORDER BY i.date DESC, b.name LIMIT 60`).bind(r.since).all<{ date: string; name: string; slug: string; city: string | null }>().catch(() => ({ results: [] }))).results;
 // Counted by how each visit ended (see inspectionOutcome), never by the colour of a badge.
 const total = r.counts.total;
 const COUNTED: Record<string, string> = { passed: 'Counted as passed or fixed', flagged: 'Counted as a warning or follow-up', closed: 'Counted as closed by state order', unknown: 'Not counted in any group' };
@@ -36,7 +39,14 @@ const faq = [
   ...(total ? [{ q: 'How many Broward restaurants passed inspection recently?', a: `Since ${fmtDate(r.since)}, Florida inspectors made ${total.toLocaleString()} food service inspections in Broward County. ${r.counts.passed.toLocaleString()} passed or had every problem fixed on the follow-up visit, ${r.counts.flagged.toLocaleString()} ended with a warning or follow-up, and ${r.closed.toLocaleString()} ${r.closed === 1 ? 'business was' : 'businesses were'} ordered closed.` }] : []),
   { q: 'What does "Emergency Order recommended" mean?', a: plainDisposition('Emergency Order recommended')?.long ?? 'The inspector found conditions serious enough to order the business closed until it passes a follow-up inspection.' },
   { q: 'What does "Warning Issued" mean?', a: plainDisposition('Warning Issued')?.long ?? 'The inspector found violations and set a deadline to fix them before a follow-up visit.' },
-];
+  { q: 'Does Florida give restaurants a letter grade or a score?', a: 'No. Florida does not grade or rate restaurants. The state treats each inspection as a snapshot of one day, so every visit ends with a result, such as a pass, a warning or an emergency order, and a list of violations by priority.' },
+  { q: 'How often are restaurants inspected in Florida?', a: "Between one and four times a year, without notice. The state sets the number by the restaurant's risk level. Inspectors also come after a complaint and to check that earlier problems were fixed." },
+  { q: 'What is a high priority violation?', a: 'Something that could directly make someone sick if not fixed, such as food held at the wrong temperature. Florida uses three levels. Intermediate violations could lead to a food safety risk if left alone. Basic violations are good-practice items, such as cleaning, repairs or paperwork.' },
+  { q: 'Why would a restaurant be ordered closed?', a: 'The state orders a business to stop operating when inspectors find an immediate threat to the public. It stays closed until a state inspection shows the problems behind the closure are fixed. The state says it makes that inspection within 24 hours.' },
+  { q: 'Is a restaurant with a warning unsafe to eat at?', a: "A warning describes one visit on one day, and many problems are fixed quickly. Look at the history on the business's page. One warning among clean inspections reads differently from the same problem found again and again." },
+  { q: 'How do I report a restaurant in Broward County?', a: 'Complaints go to the Florida Department of Business and Professional Regulation, Division of Hotels and Restaurants, through its online complaint form or its customer contact center.', href: 'https://www2.myfloridalicense.com/hotels-restaurants/food-lodging/complaints/', link: "The state's complaint page" },
+  { q: 'Where does this information come from, and how current is it?', a: 'From public inspection records published by the State of Florida. Broward Spotlight updates weekly, so a record can lag behind a fix made at the restaurant. Broward Spotlight is independent and is not part of any government agency.' },
+] as { q: string; a: string; href?: string; link?: string }[];
 const jsonld = {
   '@context': 'https://schema.org',
   '@graph': [
@@ -52,11 +62,11 @@ const jsonld = {
 };
 Astro.response.headers.set('Cache-Control', 'public, max-age=600');
 ---
-<Base title="Broward restaurant inspection report" description={desc} canonical={`${site}/inspections`} jsonld={jsonld} search>
+<Base title="Broward County restaurant inspections" description={desc} canonical={`${site}/inspections`} jsonld={jsonld} search>
   <div class="wrap stack-lg">
     <header class="stack" style="max-width:760px">
       <p class="label">Updated weekly from state records</p>
-      <h1>Broward inspection report</h1>
+      <h1>Broward County restaurant inspections</h1>
       <p>Every restaurant and food service inspection in Broward since {fmtDate(r.since)} that ended in a warning, a follow-up problem or a closure. Most inspections pass; those are counted below but not listed. Each result is in plain words; the state's exact wording is on each business page and in the guide below.</p>
     </header>
     <div class="stats">
@@ -65,10 +75,11 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
       <div class="stat"><b>{r.counts.flagged.toLocaleString()}</b><span>Warnings and follow-ups</span></div>
       <div class="stat"><b>{r.closed.toLocaleString()}</b><span>Businesses ordered closed</span></div>
     </div>
+    {total > 0 && <p class="small muted">How the {total.toLocaleString()} visits ended: {r.counts.passed.toLocaleString()} passed or had everything fixed on a recheck, {r.counts.flagged.toLocaleString()} ended with a warning or a follow-up still open, and {r.counts.closed.toLocaleString()} ended with the business closed by state order{r.counts.unknown > 0 && <>, and {r.counts.unknown.toLocaleString()} ended with a result that fits none of these groups</>}. A business that was closed and then rechecked can appear more than once in the list below.</p>}
     <p class="small"><a href={`/inspections/${new Date().toISOString().slice(0, 7)}`}>This month's full report</a> · <a href={`/inspections/${new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 1, 1)).toISOString().slice(0, 7)}`}>Last month</a> · <a href="/hotel-inspections">Hotel and motel inspections</a> · <a href="/press">For reporters</a></p>
     {cities.length > 0 && (
       <nav class="stack" aria-label="Inspections by city" style="gap:8px">
-        <h2 style="font-size:20px">Restaurant inspections by city</h2>
+        <h2 style="font-size:20px">Restaurant inspections by city, last 90 days</h2>
         <div class="chips" style="flex-wrap:wrap;overflow:visible">
           {cities.map((c) => <a class="chip" href={`/city/${c.slug}/inspections`}>{c.name} <span class="n">{c.n}</span></a>)}
         </div>
@@ -100,9 +111,18 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
       </section>
     ))}
     {r.items.length === 0 && <p class="notice">No warnings or emergency orders in this period's records.</p>}
+    {spotless.length > 0 && (
+      <section class="stack" id="spotless">
+        <h2>Spotless: zero violations</h2>
+        <p class="small muted">These Broward food businesses had zero violations on a routine state inspection in this period.</p>
+        <ul class="cols" style="columns:2 260px;padding-left:18px">
+          {spotless.map((i) => <li><a href={`/business/${i.slug}`}>{i.name}</a> <span class="small muted">{[i.city, fmtDate(i.date)].filter(Boolean).join(' · ')}</span></li>)}
+        </ul>
+      </section>
+    )}
     <section class="stack" id="faq" style="max-width:780px">
       <h2>Questions people ask</h2>
-      {faq.map((f) => <details class="panel"><summary><strong>{f.q}</strong></summary><p style="margin-top:8px">{f.a}</p></details>)}
+      {faq.map((f) => <details class="panel"><summary><strong>{f.q}</strong></summary><p style="margin-top:8px">{f.a}{f.href && <> <a href={f.href} target="_blank" rel="noopener">{f.link}</a>.</>}</p></details>)}
     </section>
     <p class="small muted">Source: Florida Department of Business and Professional Regulation, Division of Hotels and Restaurants, food service inspection data. Records can lag behind corrections; see each listing for its full history.</p>
     <Subscribe source="inspections" title="Broward restaurant inspections, by email"
