@@ -231,12 +231,11 @@ export async function sendPreview(env: Env, businessId: number): Promise<'sent' 
   // A concept's follow-ups are worded for a place with no website, and only lib/followups.ts has those words. HighLevel's
   // own fixed follow-up talks about "your site", so a concept is never sent while HighLevel would still send that one.
   if (r.concept && !own) return 'failed';
-  const cityName = r.city_slug && CITY_NAMES[r.city_slug] ? CITY_NAMES[r.city_slug] : 'Broward';
   const ok = await hgsPost(db, 'hgs_preview', {
-    email, first_name: r.first_name ?? '', business_name: displayName(r.name), city: cityName, category: categoryLabel(r.category),
+    email, first_name: r.first_name ?? '', business_name: displayName(r.name), city: r.city_slug ? CITY_NAMES[r.city_slug] : 'Broward', category: categoryLabel(r.category),
     phone: r.phone ?? '', website: r.website ?? '', preview_url: `${site}/p/${r.token}`, problem: topPitch(issues),
     problems: issues.map((i) => ISSUES[i]?.label ?? i).join(', '), has_website: r.site_status === 'none' ? 'no' : 'yes', kind: 'preview',
-    ...outreachCopy('preview', displayName(r.name)), ...(r.concept ? conceptCopy(cityName === 'Broward' ? 'Broward County' : cityName) : {}), ...(own ? NO_BUILT_IN_FOLLOWUP : {}),
+    ...outreachCopy('preview', displayName(r.name)), ...(r.concept ? conceptCopy(r.city_slug && CITY_NAMES[r.city_slug] ? CITY_NAMES[r.city_slug] : 'Broward County') : {}), ...(own ? NO_BUILT_IN_FOLLOWUP : {}),
     tags: r.concept ? ['hgs-preview', 'hgs-concept', 'broward-prospect'] : ['hgs-preview', 'broward-prospect'],
   });
   if (!ok) return 'failed';
