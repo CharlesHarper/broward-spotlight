@@ -5,7 +5,7 @@ import Featured from '../../../components/Featured.astro';
 import Status from '../../../components/Status.astro';
 import Pager from '../../../components/Pager.astro';
 import Ad from '../../../components/Ad.astro';
-import { listBusinesses, featured, cityStats, cityRow, activeAd, spotsTaken, FEATURED_SPOTS } from '../../../lib/db';
+import { listBusinesses, listOutcomeCounts, type ListResult, featured, cityStats, cityRow, activeAd, spotsTaken, FEATURED_SPOTS } from '../../../lib/db';
 import { CATEGORIES, CITY_NAMES, categoryLabel, passRate } from '../../../lib/shared';
 import { findSubcat, subcatWhere, subcatCityCounts, tradeName, isLocalTrade, subcatsFor, TRADE_PAGE_MIN, cachedTradeCounts, cityTradeLinks } from '../../../lib/subcats';
 import { env, fmtDate } from '../../../lib/util';
@@ -36,8 +36,18 @@ const sub = category && parts[1] ? findSubcat(category, parts[1]) : null;
 if (parts[1] && (!sub || !isLocalTrade(category!, sub))) return Astro.rewrite('/404');
 const trade = sub ? tradeName(category!, sub) : null;
 const page = Number(Astro.url.searchParams.get('page') ?? 1) || 1;
+// Restaurant and food truck lists open on the list itself, newest inspection first, and can be narrowed by how that inspection ended.
+const food = category === 'restaurants' || category === 'food-trucks';
+const RESULTS: { key: ListResult; label: string }[] = [
+  { key: 'passed', label: 'Passed or all fixed' },
+  { key: 'flagged', label: 'Something still open' },
+  { key: 'closed', label: 'Closed by state order' },
+];
+const result = food ? RESULTS.find((r) => r.key === Astro.url.searchParams.get('result'))?.key ?? null : null;
+const byName = food && Astro.url.searchParams.get('sort') === 'name';
+const outcomes = food ? await listOutcomeCounts(db, { city: slug, category, sub }).catch(() => null) : null;
 const [list, feat, stats, ad] = await Promise.all([
-  listBusinesses(db, { city: slug, category, sub, page }),
+  listBusinesses(db, { city: slug, category, sub, page, result, sort: food ? (byName ? 'name' : 'recent') : null }),
   featured(db, { city: slug, category, limit: 3 }),
   cityStats(db, slug),
   activeAd(db, 'city', slug),
@@ -101,6 +111,14 @@ const info = CITY_INFO[slug] ?? null;
 const photo = cityPhotoUrl(slug);
 const site = env(Astro.locals).SITE_URL;
 const selfPath = `/city/${slug}${category ? `/${category}` : ''}${sub ? `/${sub.slug}` : ''}`;
+// Links for the filter chips and the sort line; each keeps the other choice and starts again at page one.
+const listHref = (r: ListResult | null, name: boolean) => {
+  const q = new URLSearchParams();
+  if (r) q.set('result', r);
+  if (name) q.set('sort', 'name');
+  const qs = q.toString();
+  return `${selfPath}${qs ? `?${qs}` : ''}#list`;
+};
 const jsonld = {
   '@context': 'https://schema.org',
   '@graph': [
@@ -128,13 +146,13 @@ const desc = sub
 // A list of names with nothing behind them (no phone, website, license, inspection or owner on at least three) stays on
 // the site for visitors but is not offered to search engines. See src/lib/hubquality.ts.
 const enoughToShow = !category || !hf || hf.info === undefined || hf.info >= HUB_INFO_MIN;
-const indexable = page === 1 && (sub ? list.total >= TRADE_PAGE_MIN : category ? list.total >= 5 : stats.listings > 0) && enoughToShow;
+const indexable = page === 1 && !result && !byName && (sub ? list.total >= TRADE_PAGE_MIN : category ? list.total >= 5 : stats.listings > 0) && enoughToShow;
 Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 ---
 <Base title={title} description={desc} image={photo ? `${site.replace(/\/$/, '')}${photo}` : null} search city={slug} noindex={!indexable} canonical={`${site}${selfPath}`} jsonld={jsonld}>
-  <div class="wrap stack-lg">
+  <div class:list={['wrap', 'stack-lg', { 'list-first': food }]}>
     {photo && info?.photo && (
-      <figure class="city-hero">
+      <figure class="city-hero below-list">
         <img src={photo} srcset={`${cityPhotoUrl(slug, 640)} 640w, ${cityPhotoUrl(slug, 960)} 960w, ${photo} 1280w`} sizes="(max-width: 1200px) 100vw, 1200px" alt={info.photo.alt} width="1280" height="720" fetchpriority={category ? 'auto' : 'high'} decoding="async" />
         <figcaption>Photo: {info.photo.credit}, <a href={`https://commons.wikimedia.org/wiki/File:${encodeURIComponent(info.photo.file.replace(/ /g, '_'))}`} target="_blank" rel="noopener">{info.photo.license}</a>, via Wikimedia Commons</figcaption>
       </figure>
@@ -142,23 +160,33 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
     <header class="stack">
       <p class="label"><a href="/cities">Cities</a> / {category ? <a href={`/city/${slug}`}>{city.name}</a> : 'Broward County'}{sub && <> / <a href={`/city/${slug}/${category}`}>{categoryLabel(category!)}</a></>}</p>
       <h1>{sub ? `${trade} in ${city.name}` : category ? `${categoryLabel(category)} in ${city.name}` : city.name}</h1>
-      {!sub && city.intro && <p style="max-width:65ch">{city.intro}</p>}
-      <p style="max-width:70ch">{sub ? subFacts : category ? catFacts : facts}</p>
+      {food
+        ? <p style="max-width:70ch">{(outcomes?.total ?? list.total).toLocaleString()} {(outcomes?.total ?? list.total) === 1 ? 'place' : 'places'}, each with its latest state inspection in plain words.</p>
+        : <>
+          {!sub && city.intro && <p style="max-width:65ch">{city.intro}</p>}
+          <p style="max-width:70ch">{sub ? subFacts : category ? catFacts : facts}</p>
+        </>}
       {category === 'hotels' && <p class="small"><a href="/hotel-inspections">Broward hotel and motel inspection report</a></p>}
     </header>
+    {food && (
+      <div class="stack below-list">
+        {!sub && city.intro && <p style="max-width:65ch">{city.intro}</p>}
+        <p style="max-width:70ch">{sub ? subFacts : catFacts}</p>
+      </div>
+    )}
 
     {sub && subStats && (
-      <section aria-label={`${trade} in ${city.name} by the numbers`}>
-        <div class="stats">
+      <section class="below-list" aria-label={`${trade} in ${city.name} by the numbers`}>
+        <div class:list={['stats', { 'stats-3': !subStats.claimed }]}>
           <div class="stat"><b>{subStats.n.toLocaleString()}</b><span>Listings</span></div>
           <div class="stat"><b>{subStats.phones.toLocaleString()}</b><span>With a phone number</span></div>
           <div class="stat"><b>{subStats.sites.toLocaleString()}</b><span>With a website</span></div>
-          <div class="stat"><b>{subStats.claimed}</b><span>Verified by the owner</span></div>
+          {subStats.claimed > 0 && <div class="stat"><b>{subStats.claimed}</b><span>Verified by the owner</span></div>}
         </div>
       </section>
     )}
 
-    {!sub && <section aria-label={`${city.name} by the numbers`}>
+    {!sub && <section class="below-list" aria-label={`${city.name} by the numbers`}>
       <div class="stats">
         <div class="stat"><b>{stats.listings.toLocaleString()}</b><span>Listed businesses</span></div>
         <div class="stat"><b>{stats.inspected90.toLocaleString()}</b><span>State inspections, last 90 days</span></div>
@@ -196,7 +224,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
       </nav>
     )}
 
-    {!sub && <nav class="chips" aria-label="Categories">
+    {!sub && <nav class="chips below-list" aria-label="Categories">
       <a class="chip" href={`/city/${slug}`} aria-current={!category ? 'page' : undefined}>All</a>
       {stats.categories.map((c) => (
         <a class="chip" href={`/city/${slug}/${c.category}`} aria-current={category === c.category ? 'page' : undefined}>
@@ -216,7 +244,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 
     <Featured items={feat} />
     {category && !sub && list.total >= 5 && (
-      <aside class="panel spot-open">
+      <aside class="panel spot-open below-list">
         {taken < FEATURED_SPOTS ? <>
           <p><strong>{FEATURED_SPOTS - taken} of {FEATURED_SPOTS} Featured {FEATURED_SPOTS - taken === 1 ? 'spot' : 'spots'} open</strong> for {categoryLabel(category).toLowerCase()} in {city.name}. Your business at the top of this page, labeled Featured, for $79 a month.</p>
           <a class="btn btn-spot btn-sm" href={`/claim?for=featured&city=${slug}&category=${category}`}>Get this spot</a>
@@ -227,14 +255,32 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
       </aside>
     )}
 
-    <section>
+    <section id="list">
       <div class="section-head">
         <h2>{sub ? trade : category ? categoryLabel(category) : 'All businesses'} <span class="muted small">({list.total.toLocaleString()})</span></h2>
       </div>
-      {list.items.length ? <div class="grid">{list.items.map((b) => <ListingCard b={b} />)}</div>
+      {food && outcomes && outcomes.total > 0 && (
+        <div class="list-tools">
+          <nav class="chips" aria-label="Show by latest inspection result">
+            <a class="chip" href={listHref(null, byName)} aria-current={!result ? 'true' : undefined} rel="nofollow">All <span class="n">{outcomes.total.toLocaleString()}</span></a>
+            {RESULTS.filter((r) => outcomes[r.key] > 0 || result === r.key).map((r) => (
+              <a class="chip" href={listHref(r.key, byName)} aria-current={result === r.key ? 'true' : undefined} rel="nofollow">{r.label} <span class="n">{outcomes[r.key].toLocaleString()}</span></a>
+            ))}
+          </nav>
+          <p class="small sort-line">
+            <span>Sort:</span>
+            <a href={listHref(result, false)} aria-current={!byName ? 'true' : undefined} rel="nofollow">Newest inspection</a>
+            <a href={listHref(result, true)} aria-current={byName ? 'true' : undefined} rel="nofollow">A to Z</a>
+          </p>
+        </div>
+      )}
+      {list.items.length ? <div class="grid">{list.items.map((b) => <ListingCard b={b} scan={food} />)}</div>
+        : result ? <p class="notice">No places with that result right now. <a href={listHref(null, byName)}>Show all</a>.</p>
         : <p class="notice">No listings here yet. <a href="/add-business">Add a business in {city.name}</a>.</p>}
       <Pager page={list.page} total={list.total} base={Astro.url} />
     </section>
+
+    <div class="stack-lg after-list">
 
     {sub && otherCities.length > 0 && (
       <section class="stack">
@@ -306,5 +352,6 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
         </div>
       </section>
     )}
+    </div>
   </div>
 </Base>

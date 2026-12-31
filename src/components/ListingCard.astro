@@ -5,18 +5,21 @@ import Icon from './Icon.astro';
 import CategoryIcon from './CategoryIcon.astro';
 import { fmtDate } from '../lib/util';
 import { hasActiveLicense } from '../lib/statelicense';
-interface Props { b: Business & { photo_key?: string | null; review_n?: number; review_avg?: number | null }; featured?: boolean }
-const { b, featured = false } = Astro.props;
+/** `scan` is for long food lists: a coloured edge for the latest inspection result, and a store number in small type after the name. */
+interface Props { b: Business & { photo_key?: string | null; review_n?: number; review_avg?: number | null }; featured?: boolean; scan?: boolean }
+const { b, featured = false, scan = false } = Astro.props;
+const storeNo = scan ? b.name.match(/^(.*?\S)\s+((?:PC\s?)?#\s?\d+|\d{3,})$/i) : null;
+const edge = scan && b.last_inspection_disposition && b.last_inspection_tone && b.last_inspection_tone !== 'neutral' ? `edge-${b.last_inspection_tone}` : null;
 const type = b.subtype ?? '';
 const licensed = hasActiveLicense(b.state_licenses);
 ---
-<a class:list={['card', 'lcard', { 'is-featured': featured }]} href={`/business/${b.slug}`}>
+<a class:list={['card', 'lcard', edge, { 'is-featured': featured }]} href={`/business/${b.slug}`}>
   <span class:list={['thumb', `tint-${b.category}`]}>
     {b.photo_key ? <img src={`/photo/${b.photo_key}.jpg`} alt="" width="56" height="56" loading="lazy" decoding="async" /> : <CategoryIcon slug={b.category} size={26} />}
   </span>
   <span class="lcard-body">
     {featured && <span class="badge badge-featured" style="justify-self:start">Featured</span>}
-    <span class="lcard-name">{b.name}{b.claimed ? <span class="verified" title="Owner verified"><Icon name="check" /><span class="sr">Owner verified</span></span> : null}</span>
+    <span class="lcard-name">{storeNo ? <>{storeNo[1]} <small class="store-no">{storeNo[2]}</small></> : b.name}{b.claimed ? <span class="verified" title="Owner verified"><Icon name="check" /><span class="sr">Owner verified</span></span> : null}</span>
     <span class="meta">{[type, b.city].filter(Boolean).join(' · ')}</span>
     {b.source === 'unverified' && <span class="meta muted">Not yet confirmed</span>}
     {(b.review_n || b.last_inspection_disposition || b.phone || b.website || licensed) && (

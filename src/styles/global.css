@@ -485,3 +485,17 @@ main:has(> .hol-hero) { padding-top: 0; }
 .hol-tips h3 { font-size: 17px; line-height: 22px; }
 .hol-credit { font-size: 12px; line-height: 18px; color: var(--ink-muted); }
 .hol-stat[hidden] { display: none; }
+
+/* Food lists on a city page: the list comes first, with filter chips and a sort line above it. */
+.list-first > .below-list { order: 1; }
+.list-first > .after-list { order: 2; }
+.list-tools { display: grid; gap: 8px; margin-bottom: 14px; }
+.chip[aria-current="true"] { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+.sort-line { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; color: var(--ink-muted); }
+.sort-line a { display: inline-flex; align-items: center; min-height: 36px; }
+.sort-line a[aria-current="true"] { color: var(--ink); font-weight: 700; text-decoration: none; }
+.lcard.edge-ok { border-left: 4px solid var(--ok); }
+.lcard.edge-warn { border-left: 4px solid #D99A00; }
+.lcard.edge-alert { border-left: 4px solid var(--alert); }
+.store-no { font: 500 12px/1 var(--font-body); color: var(--ink-muted); }
+@media (min-width: 720px) { .stats.stats-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

@@ -92,19 +92,39 @@ export async function featured(db: D1Database, opts: { city?: string | null; cat
   return results;
 }
 
+/** How a food list can be narrowed (by how the latest state inspection ended) and ordered. */
+export type ListResult = 'passed' | 'flagged' | 'closed';
+export type ListSort = 'recent' | 'name';
+
+/** For a list's filter chips: how many of its listings' latest inspections ended each way. `total` is every listing in the list. */
+export async function listOutcomeCounts(db: D1Database, opts: { city?: string | null; category?: string | null; sub?: Subcat | null }) {
+  const where = [`b.status = 'active'`];
+  const binds: unknown[] = [];
+  if (opts.city) { where.push(`b.city_slug = ?${binds.length + 1}`); binds.push(opts.city); }
+  if (opts.category) { where.push(`b.category = ?${binds.length + 1}`); binds.push(opts.category); }
+  if (opts.sub) { const sw = subcatWhere(opts.sub, binds.length + 1); where.push(sw.sql); binds.push(...sw.binds); }
+  const { results } = await db.prepare(`SELECT ${outcomeSql('b.last_inspection_disposition')} AS outcome, COUNT(*) AS n FROM businesses b WHERE ${where.join(' AND ')} GROUP BY outcome`).bind(...binds).all();
+  return countOutcomes(results);
+}
+
 export async function listBusinesses(
   db: D1Database,
-  opts: { city?: string | null; category?: string | null; sub?: Subcat | null; page?: number },
+  opts: { city?: string | null; category?: string | null; sub?: Subcat | null; page?: number; result?: ListResult | null; sort?: ListSort | null },
 ) {
   const where = [`b.status = 'active'`];
   const binds: unknown[] = [];
   if (opts.city) { where.push(`b.city_slug = ?${binds.length + 1}`); binds.push(opts.city); }
   if (opts.category) { where.push(`b.category = ?${binds.length + 1}`); binds.push(opts.category); }
   if (opts.sub) { const sw = subcatWhere(opts.sub, binds.length + 1); where.push(sw.sql); binds.push(...sw.binds); }
+  // Only the three fixed words reach the SQL text, never anything a visitor typed.
+  if (opts.result === 'passed' || opts.result === 'flagged' || opts.result === 'closed') where.push(`${outcomeSql('b.last_inspection_disposition')} = '${opts.result}'`);
   const page = Math.max(1, opts.page ?? 1);
   const w = where.join(' AND ');
+  const order = opts.sort === 'name' ? `b.name COLLATE NOCASE`
+    : opts.sort === 'recent' ? `b.claimed DESC, (b.last_inspection_date IS NULL), b.last_inspection_date DESC, b.name COLLATE NOCASE`
+    : `b.claimed DESC, (b.website IS NOT NULL OR b.phone IS NOT NULL) DESC, (b.state_licenses IS NOT NULL) DESC, (b.last_inspection_date IS NOT NULL) DESC, b.name COLLATE NOCASE`;
   const [rows, count] = await db.batch([
-    db.prepare(`SELECT b.*, ${CARD_EXTRAS} FROM businesses b WHERE ${w} ORDER BY b.claimed DESC, (b.website IS NOT NULL OR b.phone IS NOT NULL) DESC, (b.state_licenses IS NOT NULL) DESC, (b.last_inspection_date IS NOT NULL) DESC, b.name COLLATE NOCASE LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`).bind(...binds),
+    db.prepare(`SELECT b.*, ${CARD_EXTRAS} FROM businesses b WHERE ${w} ORDER BY ${order} LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`).bind(...binds),
     db.prepare(`SELECT COUNT(*) AS n FROM businesses b WHERE ${w}`).bind(...binds),
   ]);
   return { items: rows.results as unknown as Business[], total: (count.results[0] as { n: number }).n, page };
