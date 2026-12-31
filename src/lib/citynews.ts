@@ -289,8 +289,10 @@ export async function refreshCityFeeds(db: D1Database, perRun = 4) {
     const kind = TOWNS[c.slug] ?? 'City';
     const source = c.slug === 'unincorporated-broward' ? 'Broward County' : `${kind} of ${c.name}`;
     const stmts: D1PreparedStatement[] = [];
+    let gotNews = 0, gotEvents = 0;                                   // what each feed answered with, for the run log
     if (news) {
       const items = parseRss((await get(news)) ?? '').slice(0, 25);
+      gotNews = items.length;
       for (const i of items) {
         const pub = i.pubDate && !Number.isNaN(Date.parse(i.pubDate)) ? new Date(i.pubDate).toISOString().slice(0, 19).replace('T', ' ') : null;
         const summary = i.description.replace(/\s+/g, ' ').slice(0, 240) || null;
@@ -301,6 +303,7 @@ export async function refreshCityFeeds(db: D1Database, perRun = 4) {
     }
     if (events) {
       const items = parseRss((await get(events)) ?? '').slice(0, 60);
+      gotEvents = items.length;
       for (const i of items) {
         if (SKIP_EVENT.test(i.title)) continue;
         const w = eventWhen(i);
@@ -332,7 +335,7 @@ export async function refreshCityFeeds(db: D1Database, perRun = 4) {
       .bind(domain ? `https://${domain.replace(/^https?:\/\//, '')}` : null, news, events, c.slug));
     await db.batch(stmts);
     added += stmts.length - 1;
-    notes.push(`${c.slug}:${news ? 'N' : '-'}${events ? 'E' : '-'}${extra ? `+${extra.news.length + extra.events.length}` : ''}`);
+    notes.push(`${c.slug}:${news ? `N${gotNews}` : '-'}${events ? `E${gotEvents}` : '-'}${extra ? `+${extra.news.length + extra.events.length}` : ''}`);
   }
   // Drop news older than 6 months and events that have finished.
   await db.prepare(`DELETE FROM city_items WHERE (kind = 'news' AND published_at < datetime('now', '-180 days')) OR (kind = 'event' AND COALESCE(ends_at, starts_at) < datetime('now', '-1 day'))`).run();
