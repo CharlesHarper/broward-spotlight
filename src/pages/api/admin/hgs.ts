@@ -50,10 +50,10 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     await ensureConcepts(db);
     const cur = await conceptSettings(db);
     const on = f.get('on') === '1';
-    const per = Math.max(1, Math.min(10, Number(str(f.get('per_day'))) || cur.per_day));
+    const per = Math.max(1, Math.min(5, Number(str(f.get('per_day'))) || cur.per_day));
     if (on && !(await followSettings(db)).v2) return back('These can\'t be switched on while HighLevel still sends its own fixed follow-up: that one talks about "your site", and these places have none.');
     await saveConceptSettings(db, { on, per_day: per });
-    return back(on ? `New food business emails on: up to ${per} each weekday morning.` : 'New food business emails off. Nothing will be sent on its own.');
+    return back(on ? `New food business emails on: up to ${per} each weekday morning, inside your daily follow-up limit.` : 'New food business emails off. Nothing will be sent on its own.');
   }
   if (action === 'concept_skip' || action === 'concept_unskip') {
     await ensureConcepts(db);

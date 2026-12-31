@@ -17,7 +17,7 @@ import { ensureOpenings } from './openings';
 import { CITY_NAMES } from './shared';
 import { trackerScript } from './previewact';
 import { sendPreview } from './hgspreview';
-import { ensureFollowups } from './followups';
+import { ensureFollowups, followSettings } from './followups';
 
 /** `dir` is the folder under public/concept/. `match` is how the place's name starts on the state record, in lower case. */
 export interface Concept { dir: string; name: string; city_slug: string; match: string }
@@ -94,9 +94,9 @@ export async function conceptRows(db: D1Database): Promise<ConceptRow[]> {
 export interface ConceptSettings { on: boolean; per_day: number }
 export async function conceptSettings(db: D1Database): Promise<ConceptSettings> {
   const v = await db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_concepts'`).first<{ value: string }>().catch(() => null);
-  let s = { on: false, per_day: 5 };
+  let s = { on: false, per_day: 2 };
   try { if (v) s = { ...s, ...JSON.parse(v.value) }; } catch { /* keep it off */ }
-  return { on: s.on === true, per_day: Math.max(1, Math.min(10, Number(s.per_day) || 5)) };
+  return { on: s.on === true, per_day: Math.max(1, Math.min(5, Number(s.per_day) || 2)) };
 }
 export async function saveConceptSettings(db: D1Database, s: ConceptSettings) {
   await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_concepts', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(JSON.stringify(s)).run();
@@ -104,7 +104,7 @@ export async function saveConceptSettings(db: D1Database, s: ConceptSettings) {
 
 /**
  * Weekday mornings (9 to noon Eastern), never on a quiet day: sends the first email for a few concepts, up to the day's
- * limit, oldest first. Off unless switched on in admin.
+ * limit, oldest first, and always inside the day's follow-up limit. Off unless switched on in admin.
  */
 export async function conceptAutopilot(env: Env, perRun = 2, now = new Date()): Promise<{ read: number; kept: number; note: string }> {
   const db = env.DB;
@@ -115,8 +115,12 @@ export async function conceptAutopilot(env: Env, perRun = 2, now = new Date()): 
   const hour = Number(et.find((p) => p.type === 'hour')?.value) % 24, day = et.find((p) => p.type === 'weekday')?.value ?? '';
   if (['Sat', 'Sun'].includes(day) || hour < 9 || hour >= 12) return { read: 0, kept: 0, note: 'outside sending hours' };
   if (quietDay(now)) return { read: 0, kept: 0, note: 'holiday: nothing sent today' };
-  const today = await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE concept IS NOT NULL AND sent_at >= datetime('now', '-14 hours')`).first<{ n: number }>();
-  let room = Math.min(perRun, Math.max(0, s.per_day - (today?.n ?? 0)));
+  // These share the day's follow-up limit (Charles, Dec 31, 2026: "include those with the other five... daily"): a first
+  // email here and a follow-up each take one of the same few sends a day, so the two together never go past that limit.
+  const today = await db.prepare(`SELECT COALESCE(SUM(concept IS NOT NULL AND sent_at >= datetime('now', '-14 hours')), 0) AS n,
+    COALESCE(SUM(fu_last_at >= datetime('now', '-14 hours')), 0) AS fu FROM hgs_prospects`).first<{ n: number; fu: number }>();
+  const dayLimit = (await followSettings(db)).per_day;
+  let room = Math.min(perRun, Math.max(0, s.per_day - Number(today?.n ?? 0)), Math.max(0, dayLimit - Number(today?.n ?? 0) - Number(today?.fu ?? 0)));
   if (!room) return { read: 0, kept: 0, note: 'daily limit reached' };
   const { results } = await db.prepare(`SELECT h.business_id, h.email, b.name FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
     WHERE h.concept IS NOT NULL AND h.sent_at IS NULL AND h.skip = 0 AND h.email IS NOT NULL AND h.token IS NOT NULL ORDER BY h.picked_at, h.business_id LIMIT 8`).all<{ business_id: number; email: string; name: string }>();

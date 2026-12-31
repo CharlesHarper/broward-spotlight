@@ -337,8 +337,9 @@ export async function runFollowups(env: Env, perRun = 5, now = new Date()): Prom
   if (!s.on || !(await hgsWebhook(db))) return { read: 0, kept: 0, note: 'follow-ups off' };
   if (quietDay(now)) return { read: 0, kept: 0, note: 'holiday: no follow-ups today' };
   if (!inFollowupHours(now)) return { read: 0, kept: 0, note: 'outside follow-up hours' };
-  const today = await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE fu_last_at >= datetime('now', '-14 hours')`).first<{ n: number }>();
-  let room = Math.min(perRun, Math.max(0, s.per_day - (today?.n ?? 0)));
+  // First emails for hand-built concepts (lib/concepts.ts) count toward the same daily limit.
+  const today = await db.prepare(`SELECT COALESCE(SUM(fu_last_at >= datetime('now', '-14 hours')), 0) + COALESCE(SUM(concept IS NOT NULL AND sent_at >= datetime('now', '-14 hours')), 0) AS n FROM hgs_prospects`).first<{ n: number }>();
+  let room = Math.min(perRun, Math.max(0, s.per_day - Number(today?.n ?? 0)));
   if (!room) return { read: 0, kept: 0, note: 'daily follow-up limit reached' };
   const leadOn = await leadEmailOn(db);
   const { results } = await db.prepare(CANDIDATES).bind(200).all<any>();
