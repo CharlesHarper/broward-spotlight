@@ -202,8 +202,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
       {art && s.live && <p class="hol-credit">Photos are stock pictures from Unsplash, not from these events: {art.credit}.</p>}
     </section>
   </div>
-  {midnight && (
-    <script is:inline>
+  <script is:inline>
       (function () {
         var box = document.getElementById('hol-cd'); if (!box) return;
         var num = box.querySelector('b'), lab = box.querySelector('span'), end = Date.parse(box.dataset.end);
@@ -216,6 +215,5 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=600');
         }
         tick(); setInterval(tick, 30000);
       })();
-    </script>
-  )}
+  </script>
 </Base>
