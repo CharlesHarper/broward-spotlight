@@ -356,10 +356,10 @@ export function pickedEvents(now = nowEt(), slug?: string | null): (CityItem & {
 /** Calendar rows plus hand-checked picks, soonest first, without listing the same page twice. */
 function withPicks<T extends CityItem>(rows: T[], picks: T[], now: string, limit: number): T[] {
   if (!picks.length) return rows;
-  const seen = new Set(rows.map((r) => r.url));
-  // The same event from the city's calendar under a shorter or longer name ("Downtown Countdown") counts as listed.
-  const same = (p: T) => rows.some((r) => String(r.starts_at).slice(0, 10) === String(p.starts_at).slice(0, 10) && (p.title.toLowerCase().includes(r.title.toLowerCase()) || r.title.toLowerCase().includes(p.title.toLowerCase())));
-  return [...rows, ...picks.filter((p) => !seen.has(p.url) && !same(p))]
+  // A hand-checked pick carries the street, the cost and the checked times, so it replaces the calendar's row for the same
+  // event: same page, or the same day under a shorter or longer name ("Downtown Countdown").
+  const same = (r: T, p: T) => r.url === p.url || (String(r.starts_at).slice(0, 10) === String(p.starts_at).slice(0, 10) && (p.title.toLowerCase().includes(r.title.toLowerCase()) || r.title.toLowerCase().includes(p.title.toLowerCase())));
+  return [...rows.filter((r) => !picks.some((p) => same(r, p))), ...picks]
     .sort((x, y) => effectiveStart(x, now).localeCompare(effectiveStart(y, now)) || String(x.starts_at).localeCompare(String(y.starts_at))).slice(0, limit);
 }
 
