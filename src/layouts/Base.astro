@@ -1,6 +1,7 @@
 ---
 import '../styles/global.css';
 import SearchBar from '../components/SearchBar.astro';
+import SubscribeBand from '../components/SubscribeBand.astro';
 interface Props {
   title: string;
   description?: string;
@@ -93,6 +94,7 @@ const fullTitle = title === 'Broward Spotlight' ? title : `${title} | Broward Sp
   <main>
     <slot />
   </main>
+  <SubscribeBand />
   <footer class="site-foot">
     <div class="wrap">
       <div class="foot-grid">

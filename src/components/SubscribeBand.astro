@@ -1,0 +1,32 @@
+---
+import BotFields from './BotFields.astro';
+// The weekly email sign-up, shown above the footer on every public page.
+// Pages that already carry the full sign-up box hide this one (see .sub-band in global.css), so nobody is asked twice.
+const path = Astro.url.pathname;
+// Not on admin, owner and form-flow pages: people there are in the middle of something else.
+const skip = /^\/(admin|owner|claim|order|review|correction|thanks|add-business|share)(\/|$)|^\/blog\/(manage|write)(\/|$)/.test(path);
+const state = Astro.url.searchParams.get('subscribed');
+---
+{!skip && (
+  <aside class="sub-band" id="subscribe-band" aria-labelledby="sub-band-title">
+    <div class="wrap sub-band-in">
+      <div class="stack" style="gap:6px">
+        <p class="label">Free weekly email</p>
+        <h2 id="sub-band-title">Get Broward's week in one email</h2>
+        <p class="muted small">Every Thursday morning: what's on this weekend, the city news worth knowing and the latest restaurant inspections. Free. Unsubscribe any time.</p>
+      </div>
+      {state === '1' ? <p class="notice notice-ok">You're in. Look for it Thursday morning.</p> : (
+        <form method="post" action="/api/subscribe" class="sub-form">
+          <BotFields />
+          <input type="hidden" name="from" value={path} />
+          <input type="hidden" name="source" value="page-band" />
+          <input type="hidden" name="anchor" value="subscribe-band" />
+          <label class="sr" for="sub-email-band">Email</label>
+          <input id="sub-email-band" type="email" name="email" required placeholder="you@email.com" autocomplete="email" />
+          <button class="btn btn-primary" type="submit">Subscribe</button>
+          {state === '0' && <p class="small" style="grid-column:1/-1;color:var(--alert,#b42318)">That email didn't look right. Try again?</p>}
+        </form>
+      )}
+    </div>
+  </aside>
+)}

@@ -414,6 +414,16 @@ details.panel[open] > summary::after { content: "–"; }
 .sub-form { display: grid; gap: 8px; grid-template-columns: 1fr; }
 @media (min-width: 720px) { .sub-form { grid-template-columns: 1fr 200px auto; } .subscribe.compact .sub-form { grid-template-columns: 1fr auto; } }
 .sub-form input[type=email], .sub-form select { min-height: 44px; }
+/* Sign-up band above the footer on every public page. Hidden where the page already has the full sign-up box. */
+.sub-band { background: var(--surface-sunk); border-top: 1px solid var(--line); padding-block: 28px; margin-top: 32px; }
+.sub-band + .site-foot { margin-top: 0; }
+.sub-band-in { display: grid; gap: 16px; align-items: center; }
+.sub-band-in > * { min-width: 0; }
+.sub-band h2 { font-size: 20px; line-height: 26px; }
+.sub-band .sub-form { grid-template-columns: 1fr; }
+@media (min-width: 480px) { .sub-band .sub-form { grid-template-columns: 1fr auto; } }
+@media (min-width: 860px) { .sub-band-in { grid-template-columns: 1fr 1fr; gap: 32px; } }
+main:has(#subscribe) ~ .sub-band { display: none; }
 .spot-open { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; border-style: dashed; }
 .spot-open p { margin: 0; max-width: 70ch; }
 

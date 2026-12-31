@@ -13,7 +13,9 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
   const from = str(f.get('from'), 200);
   const back = from.startsWith('/') && !from.startsWith('//') ? from.split('#')[0] : '/';
   const sep = back.includes('?') ? '&' : '?';
-  if (looksLikeBot(f) || !isEmail(email)) return redirect(`${back}${sep}subscribed=0#subscribe`, 303);
+  // Which sign-up box to land back on: the one in the page, or the band above the footer.
+  const anchor = str(f.get('anchor'), 30) === 'subscribe-band' ? 'subscribe-band' : 'subscribe';
+  if (looksLikeBot(f) || !isEmail(email)) return redirect(`${back}${sep}subscribed=0#${anchor}`, 303);
   await subscribe(e, email, city, str(f.get('source'), 40) || back);
-  return redirect(`${back}${sep}subscribed=1#subscribe`, 303);
+  return redirect(`${back}${sep}subscribed=1#${anchor}`, 303);
 };
