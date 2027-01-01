@@ -35,7 +35,7 @@ import { matchAlcoholLicenses, ALCOHOL_MATCH_VERSION } from '../../src/lib/alcoh
 import { sweepQueues, announceUpdates } from '../../src/lib/autopilot';
 import { queueSocial } from '../../src/lib/social';
 import { hgsAutopilot } from '../../src/lib/hgspreview';
-import { runFollowups } from '../../src/lib/followups';
+import { runFollowups, runNudges } from '../../src/lib/followups';
 import { conceptAutopilot } from '../../src/lib/concepts';
 import { importOpenings } from './openings';
 
@@ -355,6 +355,8 @@ export async function runAll(env: Env) {
 }
 
 const WEEKLY_DBPR = '17 11 * * 2';
+/** Every five minutes: nothing but the HGS "what did you think?" note, so it lands minutes after someone reads their preview. */
+const NUDGE_TICK = '*/5 * * * *';
 
 async function countySlice(env: Env) {
   const started = new Date().toISOString().replace('T', ' ').slice(0, 19);
@@ -608,6 +610,15 @@ async function routine(env: Env) {
 export default {
   async scheduled(c: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (c.cron === WEEKLY_DBPR) return ctx.waitUntil(runAll(env));
+    if (c.cron === NUDGE_TICK) {
+      return ctx.waitUntil((async () => {
+        try {
+          const n = await runNudges(env);
+          // Logged only when there was someone to look at, so the run list isn't filled with empty ticks.
+          if (n.read) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('hgs-nudges', datetime('now'), datetime('now'), ?, ?, ?)`).bind(n.read, n.kept, n.note.slice(0, 400)).run();
+        } catch (e) { console.log('hgs nudges failed', String(e)); }
+      })());
+    }
     // First run after deploy: load state records once right away instead of waiting for Tuesday.
     const done = await env.DB.prepare(`SELECT 1 FROM import_runs WHERE kind = 'dbpr-inspections' AND finished_at IS NOT NULL AND note NOT LIKE 'FAILED%' LIMIT 1`).first();
     const running = await env.DB.prepare(`SELECT 1 FROM import_runs WHERE finished_at IS NULL AND started_at > datetime('now', '-30 minutes') LIMIT 1`).first();

@@ -21,11 +21,16 @@
 // which won't email that contact again. Nothing goes out on Christmas Eve, Christmas Day, New Year's Day, July 4 or
 // Thanksgiving.
 //
+// One more, outside the day count (added Jan 1, 2027, at Charles's request): the "what did you think?" note. About five
+// minutes after a real person has opened their preview and scrolled it, they get one short email asking what they think.
+// It goes out once per business, takes the place of their next follow-up (so nobody ever gets more than three), and the
+// day-3/7/14 notes carry on after it, at least three days later. See runNudges at the bottom.
+//
 // Voice (Charles's rules for HGS outreach): short, one useful point, a lowercase subject tied to their site, one easy
 // question at the end, no sign-off, no urgency, no guarantees, nothing invented.
 import { hgsPost, hgsWebhook, cleanEmail, checkSite, scoreOf, ISSUES, quietDay } from './hgs';
 import { displayName, previewProblemsFor } from './hgspreview';
-import { activityOf, ensureActivity } from './previewact';
+import { activityOf, ensureActivity, summarize } from './previewact';
 import { ensurePreviewLeads, leadEmailOn } from './previewlive';
 import { CITY_NAMES } from './shared';
 
@@ -44,31 +49,33 @@ export const STATE_WORDS: Record<FollowState, string> = {
 const ready = new WeakSet<object>();
 export async function ensureFollowups(db: D1Database) {
   if (ready.has(db)) return;
-  for (const col of ['fu_count INTEGER NOT NULL DEFAULT 0', 'fu_last_at TEXT', 'fu_log TEXT', 'fu_stop TEXT', 'fu_hl INTEGER', 'sent_kind TEXT', 'wants_at TEXT', 'wants_phone TEXT', 'replied_at TEXT', 'bounced_at TEXT', 'concept TEXT'])
+  for (const col of ['fu_count INTEGER NOT NULL DEFAULT 0', 'fu_last_at TEXT', 'fu_log TEXT', 'fu_stop TEXT', 'fu_hl INTEGER', 'sent_kind TEXT', 'wants_at TEXT', 'wants_phone TEXT', 'replied_at TEXT', 'bounced_at TEXT', 'concept TEXT', 'fu_nudge_at TEXT'])
     await db.prepare(`ALTER TABLE hgs_prospects ADD COLUMN ${col}`).run().catch(() => {});
   await ensureActivity(db);
   await ensurePreviewLeads(db);
   ready.add(db);
 }
 
-export interface FollowSettings { on: boolean; per_day: number; ready: boolean; v2: boolean }
+export interface FollowSettings { on: boolean; per_day: number; ready: boolean; v2: boolean; /** The "what did you think?" note (on unless switched off in admin; only ever sends while follow-ups are on). */ nudge: boolean }
 /**
  * `ready` means the HGS workflow in HighLevel has the email step for the "hgs_followup" event. Until it does, the switch
  * can't be turned on: an event the workflow doesn't know could be handled as something else.
  */
 export async function followSettings(db: D1Database): Promise<FollowSettings> {
-  const [a, b, c] = await db.batch([
+  const [a, b, c, d] = await db.batch([
     db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_followups'`),
     db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_followups_ready'`),
     db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_fu_v2'`),
-  ]).catch(() => [{ results: [] }, { results: [] }, { results: [] }] as any);
+    db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_nudge'`),
+  ]).catch(() => [{ results: [] }, { results: [] }, { results: [] }, { results: [] }] as any);
   let s = { on: false, per_day: 30 };
   try { const v = (a.results[0] as { value?: string } | undefined)?.value; if (v) s = { ...s, ...JSON.parse(v) }; } catch { /* keep the defaults */ }
   const ready = (b.results[0] as { value?: string } | undefined)?.value === '1';
   // v2 (Dec 24, 2026): the HGS workflow in HighLevel no longer sends its own day-3 follow-up (unless a first email asks
   // it to with followup_by = "highlevel"), and has the "Last note" email with separate lines for the three answers.
   const v2 = (c?.results?.[0] as { value?: string } | undefined)?.value === '1';
-  return { on: !!s.on && ready, per_day: Math.max(1, Math.min(60, Number(s.per_day) || 30)), ready, v2 };
+  const nudge = (d?.results?.[0] as { value?: string } | undefined)?.value !== '0';
+  return { on: !!s.on && ready, per_day: Math.max(1, Math.min(60, Number(s.per_day) || 30)), ready, v2, nudge };
 }
 export async function saveFollowSettings(db: D1Database, s: { on: boolean; per_day: number }) {
   await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_followups', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(JSON.stringify(s)).run();
@@ -133,7 +140,9 @@ function pick<T>(seed: number, slot: number, options: T[]): T {
 export interface FollowCopy { subject: string; preheader: string; p1: string; p2: string; close: string; variant: string; list?: string[] }
 export interface CopyInput { step: number; state: FollowState; kind: FollowKind; name: string; host: string | null; issues: string[]; hasPhone: boolean; leadOn: boolean; parked?: boolean; seed?: number;
   /** A hand-built concept for a place with no website (lib/concepts.ts): nothing may mention "your current site" or their own photos. */
-  concept?: boolean }
+  concept?: boolean;
+  /** They already had the "what did you think?" note in place of follow-up 1. */
+  afterNudge?: boolean }
 
 /**
  * The words of one follow-up. Pure: same input, same email. Every claim in it comes from something on file.
@@ -142,7 +151,8 @@ export interface CopyInput { step: number; state: FollowState; kind: FollowKind;
  * or for one business in three a shorter sign-off.
  */
 export function followCopy(i: CopyInput): FollowCopy {
-  const { step, name } = i;
+  const { name } = i;
+  let step = i.step;
   const seed = i.seed ?? 0;
   const re = `Re: quick idea for ${name}`;
   const make = (variant: string, subject: string, p1: string, close: string): FollowCopy => ({ variant, subject, preheader: close, p1, p2: '', close });
@@ -160,7 +170,10 @@ export function followCopy(i: CopyInput): FollowCopy {
     return make('down-3', `last one about ${host}`,
       `Last one from me. When I checked just now ${host} was still ${now}, so I wanted to flag it one more time. If you've already got somebody on it, ignore me. If not, here's what I'd put up:`, 'Should I leave it with you?');
   }
-  if (i.concept) return conceptFollowCopy(i, re, make);
+  // Someone whose first follow-up was the "what did you think?" note never got the first note written for what they did
+  // on the preview (how it works and the price, or "saw your test come through"), so their second follow-up is that one.
+  if (i.afterNudge && step === 2) step = 1;
+  if (i.concept) return conceptFollowCopy({ ...i, step }, re, make);
   // The problems worth naming, biggest first. "No tap-to-call" is only raised when the concept can actually show their number.
   const ranked = i.issues.filter((k) => FIXED[k] && ISSUES[k] && k !== 'none' && (k !== 'no_call' || i.hasPhone)).sort((a, b) => ISSUES[b].weight - ISSUES[a].weight);
   const [i1, i2] = ranked;
@@ -262,6 +275,26 @@ export function inlineList(c: FollowCopy): string {
   return `${c.p1} ${items.slice(0, -1).join(', ')}, or ${items[items.length - 1]}. ${c.p2}`;
 }
 
+/**
+ * The "what did you think?" note. It never says "I saw you looking": it asks the question and puts the link back in front
+ * of them. Two exceptions say what happened, because the person did it on purpose and knows they did: a test sent through
+ * the form or chat, and a tap on Email.
+ */
+export function nudgeCopy(i: { state: FollowState; name: string; seed?: number; concept?: boolean }): FollowCopy {
+  const { name } = i, seed = i.seed ?? 0;
+  const re = `Re: quick idea for ${name}`;
+  const base = { step: 1, kind: 'preview' as FollowKind, name, host: null, issues: [], hasPhone: false, leadOn: false, seed };
+  // A hand-built concept's form is a demo, so "saw a test come through" would promise something it doesn't do.
+  if (i.state === 'tried' && !i.concept) return { ...followCopy({ ...base, state: 'tried' }), variant: 'nudge-tried' };
+  if (i.state === 'reached') return { ...followCopy({ ...base, state: 'reached' }), variant: 'nudge-reached' };
+  const [p1, close] = pick(seed, 8, [
+    [`Quick one: what do you think of the site I mocked up for ${name}? Here it is again so it's handy:`, "Anything you'd change?"],
+    [`Curious what you think of the ${name} mockup so far. Good, bad, not for you, all useful to hear. Here's the link again:`, "What's your take?"],
+    [`Wanted to ask what you think of the site I put together for ${name}. Here it is again:`, "What's the first thing you'd change?"],
+  ]);
+  return { variant: 'nudge-think', subject: re, preheader: close, p1, p2: '', close };
+}
+
 const ms = (t: string | null | undefined) => (t ? Date.parse(String(t).replace(' ', 'T') + 'Z') : NaN);
 const hostOf = (u: string | null | undefined) => { try { return u ? new URL(/^https?:/i.test(u) ? u : `https://${u}`).hostname.replace(/^www\./, '').toLowerCase() : null; } catch { return null; } };
 
@@ -296,9 +329,13 @@ function kindOnFile(r: Record<string, any>): FollowKind | null {
   return kind;
 }
 
+/** Did this prospect's follow-ups so far include the plain "what did you think?" note? */
+function hadThinkNudge(r: Record<string, any>): boolean {
+  try { return (JSON.parse(r.fu_log ?? '[]') as { variant?: string }[]).some((x) => x?.variant === 'nudge-think'); } catch { return false; }
+}
 function copyFor(r: Record<string, any>, step: number, kind: FollowKind, leadOn: boolean, issues: string[]) {
   const state = followState(r);
-  return { state, copy: followCopy({ step, state, kind, name: displayName(r.name), host: hostOf(r.final_url ?? r.website), issues, hasPhone: !!(r.phone || r.site_phone), leadOn, parked: issues.includes('parked'), seed: Number(r.business_id) || 0, concept: !!r.concept && kind === 'preview' }) };
+  return { state, copy: followCopy({ step, state, kind, name: displayName(r.name), host: hostOf(r.final_url ?? r.website), issues, hasPhone: !!(r.phone || r.site_phone), leadOn, parked: issues.includes('parked'), seed: Number(r.business_id) || 0, concept: !!r.concept && kind === 'preview', afterNudge: hadThinkNudge(r) }) };
 }
 
 export interface PlannedFollowup { business_id: number; name: string; city: string; sent_at: string; step: number; state: FollowState; kind: FollowKind; subject: string; body: string; due: boolean; dueAt: number }
@@ -398,4 +435,127 @@ export async function runFollowups(env: Env, perRun = 5, now = new Date()): Prom
     notes.push(`${r.name}: #${n.step} (${STATE_WORDS[state]})`);
   }
   return { read, kept: sent, note: `follow-ups sent ${sent}${notes.length ? `; ${notes.slice(0, 6).join(' | ')}` : ''}`.slice(0, 400) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The "what did you think?" note
+
+/** Minutes after their last activity on the preview before the note goes (so it never lands while they are still reading). */
+export const NUDGE_WAIT_MIN = 5;
+/** After this long the moment has passed: the ordinary follow-ups, which are also written for what they did, take over. */
+const NUDGE_MAX_HOURS = 40;
+/** How far down the page counts as "actually scrolled" (25 = past the top part). */
+export const NUDGE_MIN_DEPTH = 25;
+/** A ceiling for one day. Real readers are rare; many at once would mean scanners are being mistaken for people. */
+const NUDGE_PER_DAY = 10;
+
+/** 9 am to 7 pm Eastern, any day of the week: the hours Charles set for emails to owners. */
+export function inNudgeHours(now = new Date()) {
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: false }).format(now)) % 24;
+  return hour >= 9 && hour < 19;
+}
+
+/**
+ * Has a real person opened this preview and scrolled it, recently enough and long enough ago, with a follow-up still
+ * unsent and no note of this kind sent before? `from` is when this feature was switched on: earlier visits never count.
+ */
+export function nudgeDue(r: Record<string, any>, now = Date.now(), from = 0): { due: boolean; why: string } {
+  const no = (why: string) => ({ due: false, why });
+  if (r.fu_nudge_at) return no('already had one');
+  if (r.fu_stop || r.wants_at || r.replied_at || r.bounced_at) return no('stopped');
+  const a = activityOf(r);
+  if (!a || !a.last_at) return no('no real visit');
+  const touched = Object.values(a.taps).some((n) => (n ?? 0) > 0);
+  if (a.depth < NUDGE_MIN_DEPTH && !touched) return no('saw the top only');
+  const last = ms(a.last_at), sent = ms(r.sent_at);
+  if (!Number.isFinite(last) || !Number.isFinite(sent) || last < sent) return no('no real visit');
+  if (last < from) return no('visit was before this was switched on');
+  if (now - sent > MAX_AGE_DAYS * 864e5) return no('first email is too old');
+  if (now - last < NUDGE_WAIT_MIN * 60_000) return no('still on the page');
+  if (now - last > NUDGE_MAX_HOURS * 3600_000) return no('too long ago');
+  const done = (r.fu_hl == null ? 1 : Number(r.fu_hl)) + Number(r.fu_count ?? 0);
+  if (done >= FOLLOW_DAYS.length) return no('all follow-ups sent');
+  return { due: true, why: '' };
+}
+
+const NUDGE_CANDIDATES = `SELECT h.*, b.name, b.slug, b.city_slug, b.category, b.subtype, b.phone, b.website, b.contact_email,
+    (SELECT COALESCE(SUM(l.delivered), 0) FROM preview_leads l WHERE l.business_id = h.business_id) AS lead_count
+  FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id
+  WHERE h.sent_at IS NOT NULL AND h.sent_at >= ?1 AND h.fu_nudge_at IS NULL
+    AND h.fu_stop IS NULL AND h.wants_at IS NULL AND (b.status = 'active' OR h.concept IS NOT NULL) AND h.email IS NOT NULL AND h.token IS NOT NULL
+    AND COALESCE(h.act_visits, 0) > 0 AND h.act_last_at IS NOT NULL
+    AND h.act_last_at <= ?2 AND h.act_last_at >= ?3
+    AND (COALESCE(h.fu_hl, 1) + COALESCE(h.fu_count, 0)) < ${FOLLOW_DAYS.length}
+  ORDER BY h.act_last_at DESC LIMIT 20`;
+
+/**
+ * Sends the "what did you think?" note to anyone who is due one. Runs every five minutes, so it lands about five to ten
+ * minutes after they stop looking. Only while follow-ups are on, 9 am to 7 pm Eastern, never on a holiday. Each visit is
+ * judged person-or-scanner once more right before sending, and the note is claimed first so it can only go once.
+ */
+export async function runNudges(env: Env, now = new Date()): Promise<{ read: number; kept: number; note: string }> {
+  const db = env.DB;
+  await ensureFollowups(db);
+  const s = await followSettings(db);
+  if (!s.on || !s.nudge || !(await hgsWebhook(db))) return { read: 0, kept: 0, note: 'off' };
+  // The first run marks the start: a visit from before this existed never triggers a note.
+  let from = (await db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_nudge_from'`).first<{ value: string }>())?.value ?? null;
+  if (!from) {
+    from = now.toISOString();
+    await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_nudge_from', ?1) ON CONFLICT(key) DO NOTHING`).bind(from).run();
+  }
+  if (quietDay(now)) return { read: 0, kept: 0, note: 'holiday' };
+  if (!inNudgeHours(now)) return { read: 0, kept: 0, note: 'outside hours' };
+  // Every time below is worked out from `now`, in the database's own "YYYY-MM-DD HH:MM:SS" (UTC) form.
+  const at = (msAgo: number) => new Date(now.getTime() - msAgo).toISOString().replace('T', ' ').slice(0, 19);
+  const nowSql = at(0);
+  const { results } = await db.prepare(NUDGE_CANDIDATES).bind(at(MAX_AGE_DAYS * 864e5), at(NUDGE_WAIT_MIN * 60_000), at(NUDGE_MAX_HOURS * 3600_000)).all<any>();
+  if (!results.length) return { read: 0, kept: 0, note: 'nobody due' };
+  const today = await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE fu_nudge_at >= ?`).bind(at(24 * 3600_000)).first<{ n: number }>();
+  let room = Math.max(0, NUDGE_PER_DAY - (today?.n ?? 0));
+  const site = env.SITE_URL.replace(/\/$/, '');
+  const fromMs = Date.parse(from);
+  let read = 0, sent = 0;
+  const notes: string[] = [];
+  for (const row of results) {
+    read++;
+    if (!room) { notes.push('daily limit reached'); break; }
+    // Judge the visits again with everything known now: a scanner can look like a person for its first half minute.
+    const sum = await summarize(db, row.business_id, row.sent_at).catch(() => null);
+    if (!sum) continue;
+    const r = { ...row, act_visits: sum.visits, act_secs: sum.secs, act_depth: sum.depth, act_taps: JSON.stringify(sum.taps), act_sections: JSON.stringify(sum.sections), act_last_at: sum.last_at };
+    const d = nudgeDue(r, now.getTime(), Number.isFinite(fromMs) ? fromMs : 0);
+    if (!d.due) continue;
+    const email = cleanEmail(r.email);
+    if (!email || !kindOnFile(r)) continue;
+    const n = nextStep(r, now.getTime());
+    if (!n) continue;
+    // Claim it first: two runs landing together can't both send, and it can never go twice. The claim also marks "an
+    // email just went to this business", so the ordinary follow-up run can't send its own in the same minutes; and it
+    // waits if one of those went out in the last half hour.
+    const claim = await db.prepare(`UPDATE hgs_prospects SET fu_nudge_at = ?1, fu_last_at = ?1 WHERE business_id = ?2 AND fu_nudge_at IS NULL AND fu_stop IS NULL AND wants_at IS NULL
+      AND (fu_last_at IS NULL OR fu_last_at <= ?3)`).bind(nowSql, r.business_id, at(30 * 60_000)).run();
+    if ((claim.meta?.changes ?? 0) !== 1) continue;
+    const state = followState(r);
+    const copy = nudgeCopy({ state, name: displayName(r.name), seed: Number(r.business_id) || 0, concept: !!r.concept });
+    const first = String(r.first_name ?? '').trim();
+    const ok = await hgsPost(db, 'hgs_followup', {
+      email, first_name: first, greeting: first ? `Hey ${first},` : 'Hey,', business_name: displayName(r.name), city: r.city_slug ? CITY_NAMES[r.city_slug] : 'Broward',
+      preview_url: `${site}/p/${r.token}`, subject: copy.subject, preheader: copy.preheader, p1: copy.p1, p2: '', close: copy.close, l1: '', l2: '', l3: '',
+      step: n.step, state, kind: 'preview', variant: copy.variant, tags: ['hgs-followup', `hgs-followup-${n.step}`, 'hgs-nudge'],
+    });
+    if (!ok) {
+      await db.prepare(`UPDATE hgs_prospects SET fu_nudge_at = NULL, fu_last_at = ? WHERE business_id = ?`).bind(row.fu_last_at ?? null, r.business_id).run();
+      notes.push(`${r.name}: HighLevel didn't accept it`);
+      break;
+    }
+    // It takes the place of their next follow-up, and the one after waits at least three days from now.
+    let log: unknown[] = [];
+    try { log = JSON.parse(r.fu_log ?? '[]'); } catch { /* start over */ }
+    log.push({ n: n.step, at: now.toISOString(), state, kind: 'preview', variant: copy.variant, subject: copy.subject });
+    await db.prepare(`UPDATE hgs_prospects SET fu_count = COALESCE(fu_count, 0) + 1, fu_log = ? WHERE business_id = ?`).bind(JSON.stringify(log.slice(-6)), r.business_id).run();
+    sent++; room--;
+    notes.push(`${r.name}: asked what they think (${STATE_WORDS[state]})`);
+  }
+  return { read, kept: sent, note: `"what did you think?" notes sent ${sent}${notes.length ? `; ${notes.slice(0, 6).join(' | ')}` : ''}`.slice(0, 400) };
 }

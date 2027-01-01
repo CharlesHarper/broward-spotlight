@@ -77,6 +77,12 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     await saveFollowSettings(db, { on, per_day: per });
     return back(on ? `Follow-ups on: up to ${per} a day, weekdays 10 to 4.` : 'Follow-ups off. Nothing more will be sent on its own.', 'sent');
   }
+  // The "what did you think?" note that goes out minutes after a real person reads their preview.
+  if (action === 'nudge') {
+    const on = f.get('on') === '1';
+    await db.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_nudge', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(on ? '1' : '0').run();
+    return back(on ? 'The "what did you think?" note is on.' : 'The "what did you think?" note is off.', 'sent');
+  }
   // Set once, after the "hgs_followup" email step exists in the HGS workflow in HighLevel. Without it the switch stays locked.
   if (action === 'followups_ready') {
     const yes = str(f.get('confirm')) === 'highlevel-step-added';
