@@ -339,7 +339,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
     : me ? 'Your view (me=1): requests are not emailed to the business.' : 'Try the form or the chat: on the live site, every request goes straight to your inbox.'}</div>
 
   <div class="yesbar" id="yesbar">
-    <span><b>Like it?</b> We make it live for {r.name} with your real details and your domain: $97 a month, nothing upfront.</span>
+    <span><b>Like it?</b> We make it live for {r.name} with your real details and your domain: $197 a month, nothing upfront.</span>
     <button class="yesbtn" type="button" data-yes>Yes, I want this</button>
   </div>
   <button class="yesbtn yespill" type="button" id="yespill" data-yes hidden>Want this site live? Yes</button>
@@ -511,7 +511,7 @@ const mapSrc = e.GOOGLE_MAPS_KEY ? `https://www.google.com/maps/embed/v1/place?k
         <h2>What this concept fixes{host ? ` compared with ${host}` : ''}</h2>
         <ul>{(fixes.length ? fixes : ['A faster, cleaner site built around getting the phone to ring.']).map((x) => <li>{x}</li>)}<li>Every request lands in one inbox with an instant text-back, so leads don't go cold.</li></ul>
         {live && <p>This preview already works. Send yourself a test request above, or ask the chat a question: it arrives in your inbox the same way a real customer's would.</p>}
-        <p><strong>Want it live?</strong> We build it with your real services, photos and reviews, connect your domain, host it and keep it updated for $97 a month. Nothing upfront.</p>
+        <p><strong>Want it live?</strong> We build it with your real services, photos and reviews, connect your domain, host it and keep it updated for $197 a month. Nothing upfront.</p>
         <div class="actions"><button class="yesbtn" type="button" data-yes>Yes, I want this</button> <a class="btn" href={`mailto:charles@tryharpergrowth.com?subject=${encodeURIComponent(`Website for ${r.name}`)}`}>Email Charles</a></div>
         <p class="muted" style="font-size:13px;margin-bottom:0">{sd ? `Text and photos above come from ${host ?? 'your current website'} and belong to ${r.name}. ` : ''}Not interested? No problem: just ignore this, and this preview link stops working in 60 days.</p>
       </div>

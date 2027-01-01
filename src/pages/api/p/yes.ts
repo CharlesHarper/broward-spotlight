@@ -29,7 +29,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const site = e.SITE_URL.replace(/\/$/, '');
   const city = r.city_slug && CITY_NAMES[r.city_slug] ? CITY_NAMES[r.city_slug] : 'Broward County';
   const alerted = await ghl(e, 'hgs_preview_yes', { name: r.name, email: (r.email ?? '').toLowerCase(), phone: newPhone ? phone : (r.phone ?? ''), business_name: r.name,
-    interest: firstYes ? 'YES: tapped "I want this" on their preview website ($97/month offer). Call or email them today.' : 'Added a phone number after tapping "I want this" on their preview website.',
+    interest: firstYes ? 'YES: tapped "I want this" on their preview website ($197/month offer). Call or email them today.' : 'Added a phone number after tapping "I want this" on their preview website.',
     target: `${city} · best number: ${newPhone ? phone : 'not given yet'} · listing phone: ${r.phone || 'none'} · preview: ${site}/p/${r.token}?me=1`,
     tags: ['hgs-interest', 'hgs-yes'] });
   return json({ ok: true, alerted });

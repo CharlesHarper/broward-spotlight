@@ -187,7 +187,7 @@ export function followCopy(i: CopyInput): FollowCopy {
     if (i.state === 'reached') return make('reached-1', re,
       `If you tried to email me from the ${name} mockup and it didn't go through, replying here gets me directly. It's still up:`, 'What can I answer for you?');
     if (i.state === 'read') return make('read-1', re,
-      `If you got a chance to go through the ${name} mockup, here's how it works if you want it: I finish it with your real info, hook up your domain, host it and keep it updated. $97 a month, nothing upfront. Still here:`, 'Any questions I can answer?');
+      `If you got a chance to go through the ${name} mockup, here's how it works if you want it: I finish it with your real info, hook up your domain, host it and keep it updated. $197 a month, nothing upfront. Still here:`, 'Any questions I can answer?');
     if (i.state === 'glanced') return i1
       ? make('glanced-1', re, `In case you only skimmed the mockup I sent: ${lowerFirst(FIXED[i1](name))} Your current site doesn't do that. Here it is again:`, "Is that something you'd want live?")
       : make('glanced-1b', re, `In case you only skimmed the mockup I sent for ${name}: it's built from your own services and photos, not a template. Here it is again:`, "Anything you'd change?");
@@ -233,7 +233,7 @@ function conceptFollowCopy(i: CopyInput, re: string, make: (variant: string, sub
     if (i.state === 'reached') return make('c-reached-1', re,
       `If you tried to email me from the ${name} mockup and it didn't go through, replying here gets me directly. It's still up:`, 'What can I answer for you?');
     if (i.state === 'read' || i.state === 'tried') return make('c-read-1', re,
-      `If you got a chance to go through the ${name} mockup, here's how it works if you want it: you send me the real menu, hours and photos, I finish it, hook up your domain, host it and keep it updated. $97 a month, nothing upfront. Still here:`, 'Any questions I can answer?');
+      `If you got a chance to go through the ${name} mockup, here's how it works if you want it: you send me the real menu, hours and photos, I finish it, hook up your domain, host it and keep it updated. $197 a month, nothing upfront. Still here:`, 'Any questions I can answer?');
     if (i.state === 'glanced') return make('c-glanced-1', re,
       `In case you only skimmed the mockup I sent for ${name}: the menu, hours and photos on it are placeholders until you send me the real ones, and the look is easy to change. Here it is again:`, "Anything you'd change?");
     const [p1, close] = pick(seed, 4, [
