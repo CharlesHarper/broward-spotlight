@@ -67,6 +67,10 @@ const fuStopped = (await db.prepare(`SELECT h.business_id, b.name, h.fu_stop FRO
 // The "what did you think?" note: how many have gone, and to whom lately.
 const nudges = (await db.prepare(`SELECT b.name, h.fu_nudge_at FROM hgs_prospects h JOIN businesses b ON b.id = h.business_id WHERE h.fu_nudge_at IS NOT NULL ORDER BY h.fu_nudge_at DESC LIMIT 8`).all<{ name: string; fu_nudge_at: string }>().catch(() => ({ results: [] }))).results;
 const nudgeCount = (await db.prepare(`SELECT COUNT(*) AS n FROM hgs_prospects WHERE fu_nudge_at IS NOT NULL`).first<{ n: number }>().catch(() => null))?.n ?? 0;
+const nudgeTick = await (async () => {
+  try { const v = (await db.prepare(`SELECT value FROM import_state WHERE key = 'hgs_nudge_tick'`).first<{ value: string }>())?.value; return v ? (JSON.parse(v) as { at: string; note: string }) : null; } catch { return null; }
+})();
+const TICK_WORDS: Record<string, string> = { off: 'switched off', holiday: 'a holiday, so nothing goes out today', 'outside hours': 'outside 9 am to 7 pm, so it waits for morning', 'nobody due': 'nobody had just read a preview' };
 const fuStates = fuPlan.reduce((m, x) => { m[x.state] = (m[x.state] ?? 0) + 1; return m; }, {} as Record<string, number>);
 const auto = await autoSettings(db);
 // Hand-built concept sites for new food businesses (lib/concepts.ts): put in the list once, then shown with where each stands.
@@ -197,6 +201,7 @@ const link = (p: Record<string, string>) => `/admin/hgs?${new URLSearchParams({ 
           <div class="stack" style="gap:6px;border-top:1px solid var(--line);padding-top:12px">
             <p style="margin:0"><strong>"What did you think?" note is {fu.nudge ? (fu.on ? 'ON' : 'on, waiting for follow-ups to be on') : 'OFF'}.</strong> {nudgeCount} sent so far.</p>
             <p class="small muted" style="margin:0">About five minutes after a real person opens their preview and scrolls it (email scanners never count), they get one short email asking what they think, as a reply to your first email. Once per business, 9 am to 7 pm Eastern any day but the holidays above, and it takes the place of their next follow-up, so nobody gets more than three. It doesn't say you saw them looking. The follow-up after it waits at least three days.</p>
+            <p class="small" style="margin:0">{nudgeTick ? <>Last looked {whenEt(nudgeTick.at.replace('T', ' ').slice(0, 19))}: {TICK_WORDS[nudgeTick.note] ?? nudgeTick.note}.</> : 'It looks every five minutes; the first look has not been recorded yet.'}</p>
             {nudges.length > 0 && <p class="small" style="margin:0">Latest: {nudges.map((x) => `${x.name} (${whenEt(x.fu_nudge_at)})`).join(' · ')}</p>}
             <form method="post" action="/api/admin/hgs" class="row-actions">
               <input type="hidden" name="action" value="nudge" />

@@ -614,6 +614,8 @@ export default {
       return ctx.waitUntil((async () => {
         try {
           const n = await runNudges(env);
+          // A heartbeat for admin: when this last looked and what it found. (It sends rarely, so "is it running?" needs an answer.)
+          await env.DB.prepare(`INSERT INTO import_state (key, value) VALUES ('hgs_nudge_tick', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1`).bind(JSON.stringify({ at: new Date().toISOString(), note: n.note.slice(0, 200) })).run();
           // Logged only when there was someone to look at, so the run list isn't filled with empty ticks.
           if (n.read) await env.DB.prepare(`INSERT INTO import_runs (kind, started_at, finished_at, rows_read, rows_kept, note) VALUES ('hgs-nudges', datetime('now'), datetime('now'), ?, ?, ?)`).bind(n.read, n.kept, n.note.slice(0, 400)).run();
         } catch (e) { console.log('hgs nudges failed', String(e)); }
