@@ -2,13 +2,12 @@
 import Base from '../layouts/Base.astro';
 import Subscribe from '../components/Subscribe.astro';
 import { weeklyItems } from '../lib/digest';
-import { subscriberCount } from '../lib/newsletter';
 import { env } from '../lib/util';
 
 // The web version of the weekly email, and its signup page.
 const e = env(Astro.locals);
 const site = e.SITE_URL.replace(/\/$/, '');
-const [items, subs] = await Promise.all([weeklyItems(e.DB, site), subscriberCount(e.DB)]);
+const items = await weeklyItems(e.DB, site);
 const insp = items.find((i) => i.kind === 'inspections');
 const events = items.filter((i) => i.kind === 'event');
 const news = items.filter((i) => i.kind === 'news');
@@ -42,7 +41,7 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=900');
     )}
     <section class="panel panel-sunk stack">
       <h2>Sponsor this email</h2>
-      <p class="small">One labeled sponsor spot per week, seen by {subs > 50 ? `${subs.toLocaleString()} Broward subscribers` : 'a growing list of Broward readers'}. <a href="/advertise#newsletter">Ask about the sponsor spot</a>.</p>
+      <p class="small">One labeled sponsor spot per week. <a href="/advertise#newsletter">Ask about the sponsor spot</a>.</p>
     </section>
   </div>
 </Base>
